@@ -1,6 +1,6 @@
+import { dom } from "./support/domBeforeReact";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ModelSettings } from "../src/ModelSettings";
@@ -9,13 +9,10 @@ import type { ClientApi } from "../shared/clientTypes";
 import { parseModelSettingsChange, type ModelSettingsChange, type ModelSettings as Settings } from "../shared/modelSettings";
 
 test("model settings retain keys by default, explicitly clear them, test drafts and keep failed drafts", async()=>{
-  const dom=new JSDOM('<div id="root"></div>',{url:"https://zotigo.test"});
-  const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true};
-  const previous=Object.fromEntries(Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
-  for(const [key,value] of Object.entries(globals))Object.defineProperty(globalThis,key,{value,configurable:true});
   const settings:Settings={web_search:{provider:"deepseek",has_tavily_key:true,has_deepseek_key:true},revision:"revision-1",defaults:{context_window:200000,max_output_tokens:120000},default_profile:"gpt-5.6-sol",profiles:[{name:"gpt-5.6-sol",provider:"deepseek",model:"example",base_url:"",thinking_level:"",context_window:0,max_output_tokens:null,mode:"",has_api_key:true}]};
   const changes:ModelSettingsChange[]=[];let tested=0;let fail=false;
   const api={getModelSettings:async(host?:string)=>{assert.equal(host,"selected-host");return settings;},updateModelSettings:async(change:ModelSettingsChange,host?:string)=>{assert.equal(host,"selected-host");changes.push(change);if(fail)throw new Error("conflict");return settings;},testModelSettings:async(_change:ModelSettingsChange,host?:string)=>{assert.equal(host,"selected-host");tested++;return {ok:true};}} as unknown as ClientApi;
+  document.body.innerHTML='<div id="root"></div>';
   const root=createRoot(document.getElementById("root")!);
   const click=async(text:string)=>{const button=[...document.querySelectorAll<HTMLButtonElement>("button")].find(b=>b.textContent===text);assert.ok(button,`missing ${text}`);await act(async()=>button.click());};
   try {
@@ -33,9 +30,9 @@ test("model settings retain keys by default, explicitly clear them, test drafts 
     const deepSeekKey = document.querySelector<HTMLInputElement>('[aria-label="DeepSeek API key"]')!;
     await act(async()=>{
       deepSeekKey.focus();
-      // Bypass React's value tracker; its legacy change polyfill notices on keydown.
+      // The prototype setter bypasses React's value tracker, as typing does.
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,"value")!.set!.call(deepSeekKey,"new-key");
-      deepSeekKey.dispatchEvent(new dom.window.KeyboardEvent("keydown",{key:"y",bubbles:true}));
+      deepSeekKey.dispatchEvent(new dom.window.Event("input",{bubbles:true}));
     });
     await act(async()=>searchForm.requestSubmit());
     assert.deepEqual(changes.shift(),{revision:"revision-1",action:"web_search",web_search:{provider:"deepseek",deepseek_key:"new-key"}}, "a changed form still saves on Enter");
@@ -69,8 +66,7 @@ test("model settings retain keys by default, explicitly clear them, test drafts 
     await click("Edit");fail=true;await click("Save");assert.ok(document.querySelector("form"));assert.match(document.querySelector('[role=alert]')!.textContent!,/conflict/);
     await click("Cancel");await click("Add model");assert.equal(document.querySelector<HTMLInputElement>("form input")!.disabled,false);
   } finally {
-    await act(async()=>root.unmount());dom.window.close();
-    for(const [key,descriptor] of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}
+    await act(async()=>root.unmount());
   }
 });
 
@@ -81,10 +77,7 @@ test("model changes reject malformed data and forward only known fields",()=>{
 });
 
 test("model settings display and preserve saved thinking levels, including max and unknown values", async () => {
-  const dom = new JSDOM('<div id="root"></div>', { url: "https://zotigo.test" });
-  const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true };
-  const previous = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true });
+  document.body.innerHTML = '<div id="root"></div>';
   const root = createRoot(document.getElementById("root")!);
   const click = async (text: string) => {
     const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text);
@@ -111,19 +104,11 @@ test("model settings display and preserve saved thinking levels, including max a
     }
   } finally {
     await act(async () => root.unmount());
-    dom.window.close();
-    for (const [key, descriptor] of Object.entries(previous)) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
   }
 });
 
 test("model settings show the actual load failure and allow retry", async () => {
-  const dom = new JSDOM('<div id="root"></div>', { url: "https://zotigo.test" });
-  const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true };
-  const previous = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true });
+  document.body.innerHTML = '<div id="root"></div>';
   let fail = true;
   const api = { getModelSettings: async () => {
     if (fail) throw new Error("invalid configuration field types");
@@ -142,10 +127,5 @@ test("model settings show the actual load failure and allow retry", async () => 
     assert.match(document.body.textContent!, /Add model/);
   } finally {
     await act(async () => root.unmount());
-    dom.window.close();
-    for (const [key, descriptor] of Object.entries(previous)) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
   }
 });

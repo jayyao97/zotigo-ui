@@ -1,3 +1,4 @@
+import "./support/domBeforeReact";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
@@ -176,10 +177,9 @@ test("connection Save follows and includes prompt settings", async () => {
     const domain = document.querySelector<HTMLInputElement>('input[placeholder="fsopen.bytedance.net"]')!;
     assert.equal(domain.value, "mobile.example.org");
     await act(async () => {
-      Object.assign(domain, { attachEvent() {}, detachEvent() {} });
       domain.focus();
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(domain, "");
-      domain.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+      domain.dispatchEvent(new window.Event("input", { bubbles: true }));
       domain.blur();
     });
     await act(async () => click(button(actions, "Save")));
@@ -745,9 +745,9 @@ test("connection Save includes progress detail and bind aliases picked from Work
     const name = rows[1].querySelector<HTMLInputElement>("input")!;
     await act(async () => {
       name.focus();
-      // Bypass React's value tracker; its legacy change polyfill notices on keydown.
+      // The prototype setter bypasses React's value tracker, as typing does.
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(name, "oncall");
-      name.dispatchEvent(new window.KeyboardEvent("keydown", { key: "x", bubbles: true }));
+      name.dispatchEvent(new window.Event("input", { bubbles: true }));
     });
     await act(async () => click(rows[1].querySelector(".searchable-select-trigger")!));
     const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
