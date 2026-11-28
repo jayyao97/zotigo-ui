@@ -22,14 +22,22 @@ test("model settings retain keys by default, explicitly clear them, test drafts 
     await act(async()=>root.render(<ClientContext.Provider value={{api,kind:"web"}}><ModelSettings hostId="selected-host"/></ClientContext.Provider>));
     const search = document.querySelector<HTMLSelectElement>("form select")!;
     assert.equal(search.value,"deepseek");
-    assert.equal(document.querySelector<HTMLInputElement>('input[type=password]')!.value,"");
-    const clearDeepSeek = [...document.querySelectorAll("label")].find(label => label.textContent === "Clear saved DeepSeek API key")?.querySelector("input");
+    const keys = () => [...document.querySelectorAll<HTMLInputElement>(".model-search-settings input[type=password]")].map(input => input.getAttribute("aria-label"));
+    // Only the provider in use shows its key, and nothing waits to be saved.
+    assert.deepEqual(keys(), ["DeepSeek API key"]);
+    assert.equal(document.querySelector(".model-search-settings button[type=submit]"), null);
+    const clearDeepSeek = document.querySelector<HTMLButtonElement>('[aria-label="Clear saved DeepSeek API key"]');
     assert.ok(clearDeepSeek);
     await act(async()=>clearDeepSeek.click());
+    assert.equal(document.querySelector<HTMLInputElement>('[aria-label="DeepSeek API key"]')!.disabled, true);
+    assert.match(document.querySelector(".model-search-settings")!.textContent!, /removed when you save/);
     await act(async()=>{ search.value="tavily"; search.dispatchEvent(new dom.window.Event("change",{bubbles:true})); });
+    // The pending clear stays visible after switching away from DeepSeek.
+    assert.deepEqual(keys(), ["Tavily API key", "DeepSeek API key"]);
     await click("Save");
     assert.deepEqual(changes.shift(),{revision:"revision-1",action:"web_search",web_search:{provider:"tavily",deepseek_key:""}});
-    assert.equal(document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.disabled, true, "a successful save resets the draft even if the host returns the same revision");
+    assert.equal(document.querySelector(".model-search-settings button[type=submit]"), null, "a successful save resets the draft even if the host returns the same revision");
+    assert.deepEqual(keys(), ["DeepSeek API key"], "the host still reports DeepSeek, so its key is shown again");
     // The host name is shown by the settings page header around this panel.
     await click("Edit");
     assert.equal(document.querySelector<HTMLSelectElement>("form select")!.value,"deepseek");

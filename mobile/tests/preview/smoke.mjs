@@ -133,14 +133,21 @@ try {
       await bodyIncludes("Enter a DeepSeek API key or set DEEPSEEK_API_KEY on this host.");
       await input("DeepSeek API key", "fixture-search-key"); await click("Save");
       await bodyIncludes("Clear saved DeepSeek API key");
-      await input("Tavily API key", "   "); await click("Save");
-      await wait(`document.querySelector('[aria-label="Tavily API key"]')?.value === ''`, "same-revision save cleared the password field");
-      await bodyIncludes("Clear saved Tavily API key");
+      // Only the provider in use shows its key until another has an unsaved change.
+      assert.equal(await evaluate(`!!document.querySelector('[aria-label="Tavily API key"]')`), false, 'an unused provider hides its key');
+      await input("DeepSeek API key", "   "); await click("Save");
+      await wait(`document.querySelector('[aria-label="DeepSeek API key"]')?.value === ''`, "same-revision save cleared the password field");
       await evaluate("document.querySelector('[aria-label=\"Clear saved DeepSeek API key\"]').click()");
-      await click("Search provider"); await click("Tavily"); await click("Save");
-      await wait("!document.querySelector('[aria-label=\"Clear saved DeepSeek API key\"]')", "inactive DeepSeek credential was cleared");
+      await click("Search provider"); await click("Tavily");
+      await bodyIncludes("The saved key is removed when you save.");
+      await shot("02b-search-settings-pending");
+      await click("Save");
       await bodyIncludes("Clear saved Tavily API key");
-      checks.push("Changing the search provider can clear the previous provider’s credential and keep the selected one");
+      await click("Search provider"); await click("DeepSeek");
+      await wait("!document.querySelector('[aria-label=\"Clear saved DeepSeek API key\"]')", "inactive DeepSeek credential was cleared");
+      await click("Cancel");
+      await bodyIncludes("Clear saved Tavily API key");
+      checks.push("Changing the search provider can clear the previous provider’s credential and keep the selected one; a pending clear stays visible");
       await shot("02b-search-settings");
     }
     await back();
