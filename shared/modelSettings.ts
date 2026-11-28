@@ -21,6 +21,20 @@ export interface SearchSettingsChange {
   web_search: { provider: string; tavily_key?: string; deepseek_key?: string };
 }
 export const searchProviders = ["tavily", "deepseek"] as const;
+export type SearchProvider = (typeof searchProviders)[number];
+
+// The daemon only reads the key of the provider in use; no choice means Tavily.
+export function searchKeyProvider(provider: string): SearchProvider {
+  return searchProviders.find(id => id === provider) ?? "tavily";
+}
+
+// The provider in use always shows its key; another shows it only while it
+// has an unsaved change, so a pending clear is never hidden.
+export function shownSearchKeys(draft: SearchSettingsChange["web_search"]): SearchProvider[] {
+  const current = searchKeyProvider(draft.provider);
+  return [current, ...searchProviders.filter(id => id !== current && draft[`${id}_key`] !== undefined)];
+}
+
 export type SettingsUpdate = ModelSettingsChange | SearchSettingsChange;
 export function parseSettingsUpdate(value: unknown): SettingsUpdate {
   if (!value || typeof value !== "object" || !("action" in value) || value.action !== "web_search") return parseModelSettingsChange(value);
