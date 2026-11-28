@@ -26,6 +26,20 @@ test("model settings retain keys by default, explicitly clear them, test drafts 
     // Only the provider in use shows its key, and nothing waits to be saved.
     assert.deepEqual(keys(), ["DeepSeek API key"]);
     assert.equal(document.querySelector(".model-search-settings button[type=submit]"), null);
+    // Enter in the only password field submits the form even with Save hidden.
+    const searchForm = document.querySelector<HTMLFormElement>(".model-search-settings form")!;
+    await act(async()=>searchForm.requestSubmit());
+    assert.equal(changes.length, 0, "an unchanged form is not saved");
+    const deepSeekKey = document.querySelector<HTMLInputElement>('[aria-label="DeepSeek API key"]')!;
+    await act(async()=>{
+      deepSeekKey.focus();
+      // Bypass React's value tracker; its legacy change polyfill notices on keydown.
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,"value")!.set!.call(deepSeekKey,"new-key");
+      deepSeekKey.dispatchEvent(new dom.window.KeyboardEvent("keydown",{key:"y",bubbles:true}));
+    });
+    await act(async()=>searchForm.requestSubmit());
+    assert.deepEqual(changes.shift(),{revision:"revision-1",action:"web_search",web_search:{provider:"deepseek",deepseek_key:"new-key"}}, "a changed form still saves on Enter");
+    assert.equal(document.querySelector(".model-search-settings button[type=submit]"), null);
     const clearDeepSeek = document.querySelector<HTMLButtonElement>('[aria-label="Clear saved DeepSeek API key"]');
     assert.ok(clearDeepSeek);
     await act(async()=>clearDeepSeek.click());

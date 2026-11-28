@@ -13,6 +13,8 @@ export function SearchSettings({ settings, busy, onSave }: { settings: Settings;
     <p className="model-search-description">{t("models.searchHelp")}</p>
     <form className="settings-card" onSubmit={async event => {
       event.preventDefault();
+      // Enter in the key field submits the form even while Save is hidden.
+      if (!changed || busy) return;
       const saved = await onSave(draft);
       if (saved) setDraft({ provider: saved.provider });
     }}>
