@@ -6,28 +6,34 @@ import { ArrowLeft, ArrowUpRight, Bot, CheckCircle2, CircleAlert, Folder, Messag
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { createPortal } from "react-dom";
-import { defaultFeishuCOTDomain, canConfigureChannelGroup, channelGroupName, channelProgressDetails, type ChannelConnection, type ChannelConnectionInput, type ChannelConversation, type ChannelConversationInput, type ChannelGroup, type ChannelSender } from "../../shared/channels";
+import { defaultFeishuCOTDomain, canConfigureChannelGroup, channelGroupName, channelProgressDetails, type ChannelConnection, type ChannelConnectionInput, type ChannelConversation, type ChannelConversationInput, type ChannelGroup, type ChannelSender, type ChannelRuntime } from "../../shared/channels";
 import type { DesktopConversation, DesktopProject, DesktopWorkspace } from "../../shared/clientTypes";
-import type { AgentCatalogEntry, AgentModel, RuntimeProfile, ZotigoSession } from "../../shared/zotigod";
+import type { AgentCatalogEntry, RuntimeProfile, ZotigoSession } from "../../shared/zotigod";
 import { useClient } from "../ClientContext";
 import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { useToast } from "../Toast";
 import { ProjectDisclosureIcon } from "../SidebarDisclosureIcons";
 import { SidebarCollapse } from "../SidebarCollapse";
 import { WorkspaceSessionList } from "../WorkspaceSessionList";
-import { compatibleReasoningEffort, RuntimeSettingsPicker } from "../conversation/ConversationComposer";
+import { ChannelDefaultRuntime, ChannelRuntimePicker, runtimeLabel } from "./ChannelRuntimeSetting";
 import { SearchableSelect, type SearchableOption } from "../SearchableSelect";
 
 const defaultApprovalInstructions = "Only auto-approve actions necessary for the request that are reversible and confined to the bound workspace. Request owner approval for destructive changes, credential access, external publishing or messaging, permission changes, and ambiguity with material impact.";
 // Saves only aliases with both a name and a target; a half-filled row is a draft.
 export const completeBindAliases = (aliases: NonNullable<ChannelConnectionInput["bind_aliases"]>) =>
-  aliases.map((alias) => ({ name: alias.name.trim(), target: alias.target.trim() })).filter((alias) => alias.name && alias.target);
+  aliases.map((alias) => ({ name: alias.name.trim(), target: alias.target.trim(), ...(alias.runtime ? { runtime: alias.runtime } : {}) })).filter((alias) => alias.name && alias.target);
 const emptyConnection = (): ChannelConnectionInput => ({ provider: "feishu", name: t("channelsPage.feishu"), app_id: "", app_secret: "", enabled: false, allow_chat_ids: [], agent_instructions: "", approval_instructions: defaultApprovalInstructions, approval_policy: "auto", review_all_tools: true, progress_mode: "auto", progress_detail: "brief", bind_aliases: [] });
-const connectionInput = (connection: ChannelConnection): ChannelConnectionInput => ({ provider: "feishu", name: connection.name, app_id: connection.app_id, enabled: connection.enabled, allow_chat_ids: [], agent_instructions: connection.agent_instructions, approval_instructions: connection.approval_instructions, approval_policy: connection.approval_policy || "auto", review_all_tools: connection.review_all_tools, progress_mode: connection.progress_mode, cot_domain: connection.cot_domain,
+const connectionInput = (connection: ChannelConnection): ChannelConnectionInput => ({ provider: "feishu", name: connection.name, app_id: connection.app_id, enabled: connection.enabled, allow_chat_ids: [], agent_instructions: connection.agent_instructions, approval_instructions: connection.approval_instructions, approval_policy: connection.approval_policy || "auto", review_all_tools: connection.review_all_tools, progress_mode: connection.progress_mode, cot_domain: connection.cot_domain, default_runtime: connection.default_runtime ?? undefined,
   // Only daemons that report these settings can store them. A level this
   // client does not know is left out, so the daemon keeps it.
   ...(connection.progress_detail ? { ...(connection.progress_detail_unrecognized ? {} : { progress_detail: connection.progress_detail }), bind_aliases: connection.bind_aliases ?? [] } : {}) });
-const conversationInput = (conversation: ChannelConversation): ChannelConversationInput => ({ display_name: channelGroupName([conversation], conversation.chat_id), session_strategy: conversation.session_strategy, session_id: conversation.session_id ?? "", workspace_id: conversation.workspace_id ?? "", enabled: conversation.enabled, sender_policy: conversation.sender_policy ?? "selected", allowed_sender_ids: conversation.allowed_sender_ids, agent: conversation.agent, profile_name: conversation.profile_name, model: conversation.model, reasoning_effort: conversation.reasoning_effort, agent_instructions_mode: conversation.agent_instructions_mode, agent_instructions: conversation.agent_instructions, approval_instructions_mode: conversation.approval_instructions_mode, approval_instructions: conversation.approval_instructions, approval_policy: conversation.approval_policy || "", review_all_tools: conversation.review_all_tools ?? undefined, progress_detail: conversation.progress_detail_unrecognized ? undefined : conversation.progress_detail ?? "" });
+const conversationInput = (conversation: ChannelConversation): ChannelConversationInput => ({ display_name: channelGroupName([conversation], conversation.chat_id), runtime_mode: conversation.runtime_mode, session_strategy: conversation.session_strategy, session_id: conversation.session_id ?? "", workspace_id: conversation.workspace_id ?? "", enabled: conversation.enabled, sender_policy: conversation.sender_policy ?? "selected", allowed_sender_ids: conversation.allowed_sender_ids, agent: conversation.agent, profile_name: conversation.profile_name, model: conversation.model, reasoning_effort: conversation.reasoning_effort, agent_instructions_mode: conversation.agent_instructions_mode, agent_instructions: conversation.agent_instructions, approval_instructions_mode: conversation.approval_instructions_mode, approval_instructions: conversation.approval_instructions, approval_policy: conversation.approval_policy || "", review_all_tools: conversation.review_all_tools ?? undefined, progress_detail: conversation.progress_detail_unrecognized ? undefined : conversation.progress_detail ?? "" });
+function groupRuntimeDraft(conversation: ChannelConversation): ChannelConversationInput {
+  const draft = conversationInput(conversation);
+  const runtime = conversation.runtime_override;
+  return runtime ? { ...draft, agent: runtime.agent, profile_name: runtime.profile_name ?? "", model: runtime.model ?? "", reasoning_effort: runtime.reasoning_effort ?? "" } : draft;
+}
+
 // The select value standing for a level this client does not know, left unchanged on save.
 const unrecognizedLevel = "__unrecognized";
 
@@ -39,6 +45,15 @@ export function droppedGroupCommandSettings(input: ChannelConnectionInput, saved
 function assertRuntimeSaved(input: ChannelConversationInput, saved: ChannelConversation) {
   if (saved.session_strategy !== input.session_strategy) throw new Error(t("channelsPage.thisZotigodVersionDoesNotSupportSharedChannel"));
   if ((saved.sender_policy ?? "selected") !== input.sender_policy) throw new Error(t("channelsPage.thisZotigodVersionDoesNotSupportChannelSender"));
+  if (input.runtime_mode && saved.runtime_mode !== input.runtime_mode && !saved.session_id) throw new Error(t("channelsPage.runtimeUnsupported"));
+  if (input.runtime_override) {
+    const expected = input.runtime_override, actual = saved.runtime_override;
+    if (expected.agent !== actual?.agent || (expected.profile_name ?? "") !== (actual.profile_name ?? "") ||
+        (expected.model ?? "") !== (actual.model ?? "") || (expected.reasoning_effort ?? "") !== (actual.reasoning_effort ?? "")) {
+      throw new Error(t("channelsPage.runtimeUnsupported"));
+    }
+  }
+  if (input.runtime_mode === "inherit" || (saved.runtime_source === "session" && saved.session_id)) return;
   if (saved.agent !== input.agent || saved.profile_name !== input.profile_name || saved.model !== input.model || saved.reasoning_effort !== input.reasoning_effort) {
     throw new Error(t("channelsPage.thisZotigodVersionDoesNotSupportChannelRuntime"));
   }
@@ -164,8 +179,22 @@ export function ChannelsPage({ favorites, hostName, projects, workspaces, agents
     && (session.id === groupConversation?.session_id || (!session.working && (session.state === "created" || session.state === "offline" || session.state === "running")))
     && (session.id === groupConversation?.session_id || !lacksChannelTools(session))
     && (!boundSessionIds.has(session.id) || session.id === groupConversation?.session_id)), [boundSessionIds, groupConversation?.session_id, sessionWorkspaceById, sessions, selectedWorkspace]);
-  const codexModels: AgentModel[] = agents.find((agent) => agent.id === "codex")?.models ?? [];
-  const runtimeValid = groupDraft?.agent !== "codex" || Boolean(groupDraft.model && groupDraft.reasoning_effort);
+  const supportsRuntimeDefaults = editingConnection ? editingConnection.default_runtime !== undefined
+    : connections.length === 0 || connections.some(connection => connection.default_runtime !== undefined);
+  const botRuntime = connectionDraft.default_runtime?.agent ? connectionDraft.default_runtime : undefined;
+  const boundAlias = selectedConnection?.bind_aliases?.find(alias => alias.name.toLowerCase() === groupConversation?.bind_alias?.toLowerCase() && alias.target === groupDraft?.workspace_id);
+  const inheritedRuntime = boundAlias?.runtime ?? selectedConnection?.default_runtime ?? undefined;
+  // Keep the new-session default in the draft while previewing an existing session.
+  const chosenSession = groupDraft?.session_id ? sessions.find(session => session.id === groupDraft.session_id) : undefined;
+  const boundRuntime: ChannelRuntime | undefined = groupDraft?.session_id && groupDraft.session_id === groupConversation?.session_id
+    ? groupConversation : chosenSession ? { agent: chosenSession.agent ?? "zotigo", profile_name: chosenSession.profile ?? "", model: chosenSession.model ?? "", reasoning_effort: chosenSession.reasoning_effort ?? "" } : undefined;
+  const editedSource = groupDraft?.session_id ? "session" : groupDraft?.runtime_mode === "replace" ? "group"
+    : boundAlias?.runtime ? "alias" : selectedConnection?.default_runtime ? "connection" : "workspace";
+  const source = groupDraft?.runtime_mode === groupConversation?.runtime_mode && groupDraft?.workspace_id === groupConversation?.workspace_id && groupDraft?.session_id === (groupConversation?.session_id ?? "")
+    ? groupConversation?.runtime_source ?? editedSource : editedSource;
+  const validRuntime = (runtime?: ChannelRuntime) => runtime?.agent !== "codex" || Boolean(runtime.model && runtime.reasoning_effort);
+  const connectionRuntimeValid = validRuntime(botRuntime) && bindAliases.every(alias => !alias.name.trim() || !alias.target.trim() || validRuntime(alias.runtime?.agent ? alias.runtime : undefined));
+  const runtimeValid = groupDraft?.runtime_mode === "inherit" || groupDraft?.agent !== "codex" || Boolean(groupDraft.model && groupDraft.reasoning_effort);
   const selectableGroupMembers = useMemo(() => {
     const byID = new Map(groupMembers.map((member) => [member.id, member]));
     for (const id of groupDraft?.allowed_sender_ids ?? []) {
@@ -274,7 +303,7 @@ export function ChannelsPage({ favorites, hostName, projects, workspaces, agents
   useEffect(() => { if (!creatingConnection) setConnectionDraft(selectedConnection ? connectionInput(selectedConnection) : emptyConnection()); }, [creatingConnection, selectedConnectionId, selectedConnectionConfig]);
   useEffect(() => {
     if (!groupConversation || !selectedConnection) { setGroupDraft(null); setGroupProjectId(""); return; }
-    const draft = conversationInput(groupConversation);
+    const draft = groupRuntimeDraft(groupConversation);
     setGroupDraft(draft);
     setGroupProjectId(draft.workspace_id ? workspaceById.get(draft.workspace_id)?.project_id ?? "" : "");
   }, [groupConversationConfig, selectedConnectionId, workspaceById]);
@@ -305,7 +334,7 @@ export function ChannelsPage({ favorites, hostName, projects, workspaces, agents
       return next;
     });
     setGroups((values) => values.map((value) => value.chat_id === saved.chat_id ? { ...value, session_strategy: saved.session_strategy, session_id: saved.session_id, workspace_id: saved.workspace_id, enabled: saved.enabled, sender_policy: saved.sender_policy, allowed_sender_ids: saved.allowed_sender_ids, agent: saved.agent, profile_name: saved.profile_name, model: saved.model, reasoning_effort: saved.reasoning_effort } : value));
-    setGroupDraft(conversationInput(saved));
+    setGroupDraft(groupRuntimeDraft(saved));
     setGroupProjectId(saved.workspace_id ? workspaceById.get(saved.workspace_id)?.project_id ?? "" : "");
   };
   const saveConnection = async () => {
@@ -314,23 +343,27 @@ export function ChannelsPage({ favorites, hostName, projects, workspaces, agents
     if (!input.app_secret) delete input.app_secret;
     // Omission preserves a domain changed on another device while this form was open.
     if (!supportsCOTDomain || input.cot_domain?.trim() === editingConnection?.cot_domain) delete input.cot_domain;
+    if (editingConnection?.default_runtime && !input.default_runtime) input.default_runtime = {};
     const saved = editingConnection
       ? await api.updateChannelConnection(editingConnection.id, input)
       : await api.createChannelConnection(input);
     await load(saved.id, true);
     if (input.cot_domain?.trim() && saved.cot_domain === undefined) throw new Error(t("channelsPage.cotDomainUnsupported"));
+    if ((input.default_runtime?.agent || input.bind_aliases?.some(alias => alias.runtime)) && saved.default_runtime === undefined) throw new Error(t("channelsPage.runtimeUnsupported"));
     if (droppedGroupCommandSettings(input, saved)) throw new Error(t("channelsPage.groupCommandsUnsupported"));
     setStatus(t("channelsPage.connectionSaved"), "success");
   };
   const saveGroup = async () => {
     if (!selectedGroup || !groupConversation || !groupDraft) return;
-    const input = { ...groupDraft, display_name: selectedGroup.name || selectedGroup.chat_id, session_id: groupDraft.session_strategy === "shared" ? groupDraft.session_id : "", enabled: true };
+    const { agent, profile_name, model, reasoning_effort } = groupDraft;
+    const override = boundRuntime && groupDraft.runtime_mode === "replace" ? { agent, profile_name, model, reasoning_effort } : undefined;
+    const input = { ...groupDraft, ...(override && { runtime_override: override }), ...(boundRuntime && { agent: boundRuntime.agent, profile_name: boundRuntime.profile_name ?? "", model: boundRuntime.model ?? "", reasoning_effort: boundRuntime.reasoning_effort ?? "" }), display_name: selectedGroup.name || selectedGroup.chat_id, session_id: groupDraft.session_strategy === "shared" ? groupDraft.session_id : "", enabled: true };
     const saved = await api.updateChannelConversation(groupConversation.id, input);
     try {
       assertRuntimeSaved(input, saved);
     } catch (compatibilityError) {
       try {
-        const restored = await api.updateChannelConversation(groupConversation.id, conversationInput(groupConversation));
+        const restored = await api.updateChannelConversation(groupConversation.id, { ...conversationInput(groupConversation), runtime_override: groupConversation.runtime_override });
         reconcileGroup(restored);
       } catch {
         await refreshGroups();
@@ -356,7 +389,9 @@ export function ChannelsPage({ favorites, hostName, projects, workspaces, agents
   const renderGroup = (group: ChannelGroup) => {
     const workspace = group.workspace_id ? workspaceById.get(group.workspace_id) : undefined;
     const groupBinding = conversations.find((conversation) => conversation.id === group.conversation_id);
-    const topics = group.session_strategy === "shared" && groupBinding?.session_id ? [{ ...groupBinding, display_name: t("channelsPage.sharedSession") }] : topicsByChat.get(group.chat_id) ?? [];
+    const previousTopics = topicsByChat.get(group.chat_id) ?? [];
+    const topics = group.session_strategy === "shared" && groupBinding?.session_id
+      ? [{ ...groupBinding, display_name: t("channelsPage.sharedSession") }, ...previousTopics] : previousTopics;
     const open = !collapsedGroupIds.has(group.chat_id);
     return <section className="workspace-group channels-chat-group" key={group.chat_id}>
       <div className="workspace-row-shell">
@@ -397,18 +432,23 @@ export function ChannelsPage({ favorites, hostName, projects, workspaces, agents
             <label>{t("channelsPage.appSecret")}<input type="password" value={connectionDraft.app_secret ?? ""} placeholder={!creatingConnection && selectedConnection?.has_secret ? t("channelsPage.savedLeaveBlankToKeep") : t("channelsPage.requiredToEnable")} autoComplete="new-password" onChange={(event) => setConnectionDraft({ ...connectionDraft, app_secret: event.target.value })} /></label>
             {!creatingConnection && <label>{t("channelsPage.applicationOwner")}<input readOnly value={ownerSenderIDs.join(", ")} placeholder={selectedConnection?.status === "starting" ? t("channelsPage.resolvingFromFeishu") : t("directoryBrowser.unavailable")} /><small>{t("channelsPage.resolvedFromTheFeishuApplicationOwnerWhenThe")}</small></label>}
             {supportsCOTDomain && <label>{t("channelsPage.cotDomain")}<input autoCapitalize="none" spellCheck={false} placeholder={defaultFeishuCOTDomain} value={connectionDraft.cot_domain ?? ""} onChange={event => setConnectionDraft({ ...connectionDraft, cot_domain: event.target.value })} /></label>}
+            {supportsRuntimeDefaults && <ChannelDefaultRuntime label={t("channelsPage.botDefaultRuntime")} value={botRuntime}
+              agents={agents} favorites={favorites} disabled={busy} onChange={(default_runtime) => setConnectionDraft({ ...connectionDraft, default_runtime })} />}
             <label>{t("channelsPage.executionDisplay")}<select value={connectionDraft.progress_mode} onChange={(event) => setConnectionDraft({ ...connectionDraft, progress_mode: event.target.value as ChannelConnectionInput["progress_mode"] })}><option value="auto">{t("channelsPage.cotWithCardFallback")}</option><option value="cot">{t("channelsPage.requireCot")}</option><option value="interactive_card">{t("channelsPage.interactiveCard")}</option></select><small>{t("channelsPage.autoFallsBackOnlyWhenFeishuRejectsCot")}</small></label>
             {supportsGroupCommands && <label>{t("channelsPage.progressDetail")}<select value={connectionDraft.progress_detail ?? (connectionUnrecognized ? unrecognizedLevel : "brief")} onChange={(event) => setConnectionDraft({ ...connectionDraft, progress_detail: event.target.value === unrecognizedLevel ? undefined : event.target.value as NonNullable<ChannelConnectionInput["progress_detail"]> })}>{connectionUnrecognized && <option value={unrecognizedLevel}>{t("channelsPage.progressDetailUnrecognized", { level: connectionUnrecognized })}</option>}{channelProgressDetails.map((level) => <option key={level} value={level}>{t(`channelsPage.progressDetail.${level}`)}</option>)}</select><small>{t("channelsPage.progressDetailHelp")}</small></label>}
             <label className="channels-check"><input type="checkbox" role="switch" checked={connectionDraft.enabled} onChange={(event) => setConnectionDraft({ ...connectionDraft, enabled: event.target.checked })} />{t("channelsPage.enableLongConnection")}</label>
           </section>
           {supportsGroupCommands && <section className="channels-card"><header><h2>{t("channelsPage.groupCommands")}</h2><p className="channels-help">{t("channelsPage.groupCommandsHelp")}</p></header>
-            <p className="channels-command-help">{t("channelsPage.bindCommands")}</p>
+            <p className="channels-command-help">{t(supportsRuntimeDefaults ? "channelsPage.bindingModesHelp" : "channelsPage.bindCommands")}</p>
             <div className="channels-alias-field"><span>{t("channelsPage.bindAliases")}</span>
               {bindAliases.map((alias, index) => <div className="channels-alias-row" key={index}>
                 <input aria-label={t("channelsPage.bindAliasName")} placeholder={t("channelsPage.bindAliasName")} value={alias.name} onChange={(event) => setBindAliases(bindAliases.map((value, position) => position === index ? { ...value, name: event.target.value } : value))} />
                 <SearchableSelect value={alias.target} options={bindTargetOptionsFor(alias.target)} nestedLimit={5} moreText={(count) => t("channelsPage.moreBindTargetSessions", { count })} disabled={busy} ariaLabel={t("channelsPage.bindAliasTarget")} placeholder={t("channelsPage.chooseBindTarget")} searchPlaceholder={t("channelsPage.searchBindTargets")} emptyText={t("channelsPage.noMatchingBindTargets")}
-                  onChange={(target) => setBindAliases(bindAliases.map((value, position) => position === index ? { ...value, target } : value))} />
+                  onChange={(target) => setBindAliases(bindAliases.map((value, position) => position === index ? { ...value, target, runtime: undefined } : value))} />
                 <button type="button" className="channels-alias-remove" disabled={busy} aria-label={t("channelsPage.removeBindAlias", { name: alias.name || String(index + 1) })} title={t("channelsPage.removeBindAlias", { name: alias.name || String(index + 1) })} onClick={() => setBindAliases(bindAliases.filter((_, position) => position !== index))}><X size={14} /></button>
+                {supportsRuntimeDefaults && (workspaceById.has(alias.target) || alias.target.startsWith("workspace_")) && <ChannelDefaultRuntime
+                  label={t("channelsPage.aliasRuntime")} inherited={botRuntime} value={alias.runtime?.agent ? alias.runtime : undefined} disabled={busy} workspaceRoot={workspaceById.get(alias.target)?.root_path}
+                  agents={agents} favorites={favorites} onChange={(runtime) => setBindAliases(bindAliases.map((entry, position) => position === index ? { ...entry, runtime: runtime ?? {} } : entry))} />}
               </div>)}
               <button type="button" className="channels-alias-add" disabled={busy} onClick={() => setBindAliases([...bindAliases, { name: "", target: "" }])}><Plus size={14} />{t("channelsPage.addBindAlias")}</button>
               <small>{t("channelsPage.bindAliasesHelp")}</small>
@@ -421,7 +461,7 @@ export function ChannelsPage({ favorites, hostName, projects, workspaces, agents
             <label className="channels-check"><input type="checkbox" role="switch" checked={connectionDraft.review_all_tools} onChange={(event) => setConnectionDraft({ ...connectionDraft, review_all_tools: event.target.checked })} />{t("channelsPage.enableAutomaticApprovalReviewInAutoMode")}</label>
             <p className="channels-help">{t("channelsPage.zotigoReviewsOtherwiseSafeToolCallsCodexAutomatically")}</p>
             <div className="channels-capability"><CheckCircle2 size={15} /><span>{t("channelsPage.cotExecutionDisplaySupported")}</span><small>{t("channelsPage.theFinalAnswerIsSentSeparatelyInThe")}</small></div>
-            <div className="channels-actions channels-form-actions"><button className="primary" disabled={busy} onClick={() => run(saveConnection)}><Save size={14} />{t("app.save")}</button>{!creatingConnection && selectedConnection && <button disabled={busy} onClick={() => { setStatus(""); setDeleteTarget(selectedConnection); }}><Trash2 size={14} />{t("app.delete")}</button>}<small>{t("channelsPage.savesTheConnectionPromptAndApprovalSettingsAbove")}</small></div>
+            <div className="channels-actions channels-form-actions"><button className="primary" disabled={busy || !connectionRuntimeValid} onClick={() => run(saveConnection)}><Save size={14} />{t("app.save")}</button>{!creatingConnection && selectedConnection && <button disabled={busy} onClick={() => { setStatus(""); setDeleteTarget(selectedConnection); }}><Trash2 size={14} />{t("app.delete")}</button>}<small>{t("channelsPage.savesTheConnectionPromptAndApprovalSettingsAbove")}</small></div>
           </section>
         </div>}
         {selectedGroup && groupConversation && groupDraft && <div className="channels-grid">
@@ -430,32 +470,21 @@ export function ChannelsPage({ favorites, hostName, projects, workspaces, agents
             <label>{t("channelsPage.sessionStrategy")}<select value={groupDraft.session_strategy} onChange={(event) => setGroupDraft({ ...groupDraft, session_strategy: event.target.value as ChannelConversationInput["session_strategy"], session_id: "" })}><option value="topic">{t("channelsPage.newSessionPerTopic")}</option><option value="shared" disabled={topicModeGroup}>{t("channelsPage.sharedSessionInGroup")}</option></select><small>{topicModeGroup ? t("channelsPage.feishuTopicGroupsUseOneSessionPerTopic") : groupDraft.session_strategy === "shared" ? t("channelsPage.everyMentionContinuesOneSessionAllRepliesStay") : t("channelsPage.aTopLevelMentionCreatesASessionReplies")}</small></label>
             <label>{t("app.project")}<select value={groupProjectId} onChange={(event) => { setGroupProjectId(event.target.value); setGroupDraft({ ...groupDraft, workspace_id: "", session_id: "" }); }}><option value="">{t("channelsPage.selectAProject")}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
             <label>{t("channelsPage.workspace")}<select value={groupDraft.workspace_id} disabled={!groupProjectId} onChange={(event) => setGroupDraft({ ...groupDraft, workspace_id: event.target.value, session_id: "", profile_name: "" })}><option value="">{t("channelsPage.selectAReadyWorkspace")}</option>{visibleWorkspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.title}</option>)}</select><small>{t("channelsPage.changingThisAffectsNewlyCreatedChannelSessionsExisting")}</small></label>
-            {groupDraft.session_strategy === "shared" && <label>{t("channelsPage.sharedSession2")}<select value={groupDraft.session_id} disabled={!selectedWorkspace} onChange={(event) => { const sessionID = event.target.value; if (!sessionID) { setGroupDraft({ ...groupDraft, session_id: "" }); return; } const session = sessions.find((value) => value.id === sessionID); setGroupDraft({ ...groupDraft, session_id: sessionID, agent: session?.agent ?? groupDraft.agent, profile_name: session?.profile ?? "", model: session?.model ?? "", reasoning_effort: session?.reasoning_effort ?? "" }); }}><option value="">{t("channelsPage.createOnFirstMention")}</option>{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{sessionTitleById.get(session.id)?.trim() || t("app.newSession")} {"·"}{" "}{session.id}{session.profile || session.model ? ` · ${session.profile || session.model}` : ""}</option>)}</select><small>{t("channelsPage.existingSessionsMustBeIdleAndNotConnected")}</small></label>}
-            <div className="channels-runtime-setting"><span>{t("favoriteModelSettings.runtime2")}</span><RuntimeSettingsPicker
-              favorites={{ ...favorites, select: (favorite) => setGroupDraft(favorite.agent === "codex"
-                ? { ...groupDraft, agent: "codex", model: favorite.model, reasoning_effort: favorite.reasoningEffort, profile_name: "" }
-                : { ...groupDraft, agent: "zotigo", profile_name: favorite.profile, model: "", reasoning_effort: "" }) }}
-              agents={agents}
-              selectedAgent={groupDraft.agent}
-              onSelectAgent={(agent) => {
-                if (agent === "zotigo") { setGroupDraft({ ...groupDraft, agent, model: "", reasoning_effort: "" }); return; }
-                const model = codexModels.find((value) => value.is_default) ?? codexModels[0];
-                setGroupDraft({ ...groupDraft, agent, profile_name: "", model: model?.id ?? "", reasoning_effort: compatibleReasoningEffort(model?.supported_reasoning_efforts ?? [], groupDraft.reasoning_effort) });
-              }}
-              profiles={profiles}
-              selectedProfile={groupDraft.profile_name}
-              onSelectProfile={(profile_name) => setGroupDraft({ ...groupDraft, profile_name })}
-              codexModels={codexModels}
-              selectedCodexModel={groupDraft.model}
-              onSelectCodexModel={(modelID) => { const model = codexModels.find((value) => value.id === modelID); setGroupDraft({ ...groupDraft, model: modelID, reasoning_effort: compatibleReasoningEffort(model?.supported_reasoning_efforts ?? [], groupDraft.reasoning_effort) }); }}
-              selectedCodexReasoningEffort={groupDraft.reasoning_effort}
-              onSelectCodexReasoningEffort={(reasoning_effort) => setGroupDraft({ ...groupDraft, reasoning_effort })}
-              allowDefaultProfile
-              defaultProfileLabel={defaultProfile ? t("channels.workspaceDefault", { profile: defaultProfile }) : t("channelsPage.workspaceDefault2")}
-              profileDisabled={profilesLoading}
-              codexSettingsDisabled={codexModels.length === 0}
-              disabled={busy || !groupDraft.workspace_id || Boolean(groupDraft.session_id)}
-            /><small>{groupDraft.session_strategy === "shared" ? t("channelsPage.usedIfZotigoCreatesTheSharedSessionOn") : t("channelsPage.usedWhenANewFeishuTopicCreatesA")}</small></div>
+            {groupDraft.session_strategy === "shared" && <label>{t("channelsPage.sharedSession2")}<select value={groupDraft.session_id} disabled={!selectedWorkspace} onChange={(event) => setGroupDraft({ ...groupDraft, session_id: event.target.value })}><option value="">{t("channelsPage.createOnFirstMention")}</option>{groupDraft.session_id && !compatibleSessions.some(session => session.id === groupDraft.session_id) && <option value={groupDraft.session_id}>{sessionTitleById.get(groupDraft.session_id) || groupDraft.session_id}</option>}{compatibleSessions.map((session) => <option key={session.id} value={session.id}>{sessionTitleById.get(session.id)?.trim() || t("app.newSession")} {"·"}{" "}{session.id}{session.profile || session.model ? ` · ${session.profile || session.model}` : ""}</option>)}</select><small>{t("channelsPage.existingSessionsMustBeIdleAndNotConnected")}</small></label>}
+            <div className="channels-runtime-setting">
+              {groupDraft.runtime_mode && !groupDraft.session_id
+                ? <label>{t("favoriteModelSettings.runtime2")}<select value={groupDraft.runtime_mode} disabled={busy || !selectedWorkspace}
+                    onChange={(event) => setGroupDraft({ ...groupDraft, runtime_mode: event.target.value === "inherit" ? "inherit" : "replace" })}>
+                    <option value="inherit">{t("channelsPage.inheritRuntime")}</option><option value="replace">{t("channelsPage.overrideRuntime")}</option>
+                  </select></label> : <span>{t("favoriteModelSettings.runtime2")}</span>}
+              {groupDraft.runtime_mode !== "inherit" || groupDraft.session_id ? <ChannelRuntimePicker favorites={favorites} agents={agents}
+                runtime={boundRuntime ?? groupDraft} onChange={(runtime) => setGroupDraft({ ...groupDraft, agent: runtime.agent,
+                  profile_name: runtime.profile_name ?? "", model: runtime.model ?? "", reasoning_effort: runtime.reasoning_effort ?? "" })}
+                profiles={profiles} defaultProfile={defaultProfile} profilesLoading={profilesLoading} disabled={busy || !groupDraft.workspace_id || Boolean(groupDraft.session_id)} />
+                : <strong>{runtimeLabel(groupConversation?.runtime_mode === "inherit" && groupDraft.workspace_id === groupConversation.workspace_id && !groupConversation.session_id
+                  ? groupConversation : inheritedRuntime)}</strong>}
+              {groupDraft.runtime_mode && <small>{t(`channelsPage.runtimeSource.${source}`)}{source === "alias" && groupConversation?.bind_alias ? ` · ${groupConversation.bind_alias}` : ""}</small>}
+              <small>{groupDraft.session_strategy === "shared" ? t("channelsPage.usedIfZotigoCreatesTheSharedSessionOn") : t("channelsPage.usedWhenANewFeishuTopicCreatesA")}</small></div>
             <label>{t("channelsPage.whoCanTrigger")}<select value={groupDraft.sender_policy} onChange={(event) => setGroupDraft({ ...groupDraft, sender_policy: event.target.value as ChannelConversationInput["sender_policy"], allowed_sender_ids: event.target.value === "selected" ? groupDraft.allowed_sender_ids : [] })}><option value="owners">{t("channelsPage.applicationOwnerOnly")}</option><option value="all">{t("channelsPage.allGroupMembers")}</option><option value="selected">{t("channelsPage.selectedGroupMembers")}</option></select><small>{t("channelsPage.thisPolicyAppliesImmediatelyToExistingChannelSessions")}</small></label>
             {groupDraft.sender_policy === "selected" && <div className="channels-member-field"><span>{t("channelsPage.groupMembers")}</span><div className="channels-member-picker">{selectableGroupMembers.map((member) => { const selected = groupDraft.allowed_sender_ids.includes(member.id); return <label className="channels-member-option" key={member.id}><input type="checkbox" disabled={groupMembersLoading || Boolean(groupMembersError)} checked={selected} onChange={() => setGroupDraft({ ...groupDraft, allowed_sender_ids: selected ? groupDraft.allowed_sender_ids.filter((id) => id !== member.id) : [...groupDraft.allowed_sender_ids, member.id] })} /><span>{member.display_name || member.id}</span></label>; })}</div><small>{groupMembersLoading ? t("channelsPage.loadingMembersFromFeishu") : groupMembersError ? t("channelsPage.existingSelectionsArePreservedGrantImChatMembers", { p0: groupMembersError }) : t("channelsPage.selectOneOrMoreMembers")}</small></div>}
             <div className="channels-trigger"><strong>{t("channelsPage.trigger")}</strong><span>{t("channelsPage.mentionRequired")}</span><small>{groupDraft.session_strategy === "shared" ? t("channelsPage.everyAcceptedGroupMessageRequiresAMentionAnd") : t("channelsPage.aTopLevelMentionStartsASessionTopic")}</small></div>

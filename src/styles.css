@@ -5283,6 +5283,9 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
 .channels-alias-field { display: grid; gap: 8px; margin-bottom: 18px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
 .channels-alias-field > small { color: var(--text-dim); font-weight: 400; line-height: 1.45; }
 .channels-alias-row { display: grid; grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) 30px; align-items: center; gap: 8px; }
+.channels-alias-row > .channels-runtime-setting { grid-column: 1 / -1; margin: 0 0 6px; }
+.channels-runtime-setting > label { width: 100%; margin: 0; }
+.channels-runtime-setting > strong { color: var(--text); font-weight: 500; }
 .channels-alias-remove, .channels-alias-add { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; }
 .channels-alias-remove:hover:not(:disabled), .channels-alias-add:hover:not(:disabled) { background: var(--surface-row); color: var(--text); }
 .channels-alias-remove:disabled, .channels-alias-add:disabled { opacity: .45; cursor: default; }

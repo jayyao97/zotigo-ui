@@ -26,6 +26,9 @@ type HostState = {
   repositories?: import("@zotigo/shared/clientTypes").ManagedRepository[];
   cancelledNotifications?: Set<string>;
   cotDomain?: string;
+  channelRuntime?: { agent?: string; profile_name?: string; model?: string; reasoning_effort?: string };
+  channelAliases?: { name: string; target: string; runtime?: HostState["channelRuntime"] }[];
+  groupRuntime?: HostState["channelRuntime"];
   channelPolicies?: Record<string, string>;
   fault: Fault;
   pins: { kind: string; id: string }[];
@@ -933,79 +936,79 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       sizeBytes: host.file.content.length,
     });
   }
-  if (
-    method === "PUT" &&
-    [
-      "/channels/connections/channel-1",
-      "/channels/conversations/channel-room",
-    ].includes(path)
-  ) {
-    if (path === "/channels/connections/channel-1" && typeof body.cot_domain === "string") host.cotDomain = body.cot_domain;
-    host.channelPolicies ??= {};
-    host.channelPolicies[path] = String(body.approval_policy ?? "");
-    return envelope({
-      ...body,
-      id: path.split("/").at(-1),
+  if (path === "/channels/connections" || path === "/channels/connections/channel-1" ||
+      path === "/channels/conversations" || path === "/channels/conversations/channel-room") {
+    if (method === "PUT") {
+      host.channelPolicies ??= {};
+      host.channelPolicies[path] = String(body.approval_policy ?? "");
+      if (path === "/channels/connections/channel-1") {
+        if (typeof body.cot_domain === "string") host.cotDomain = body.cot_domain;
+        if (body.default_runtime) host.channelRuntime = body.default_runtime as HostState["channelRuntime"];
+        if (Array.isArray(body.bind_aliases)) host.channelAliases = body.bind_aliases.map(alias => ({ ...alias, runtime: alias.runtime?.agent ? alias.runtime : undefined }));
+      } else if (body.runtime_mode === "inherit") host.groupRuntime = undefined;
+      else if (body.runtime_mode === "replace") host.groupRuntime = {
+        agent: String(body.agent), profile_name: String(body.profile_name || ""),
+        model: String(body.model || ""), reasoning_effort: String(body.reasoning_effort || ""),
+      };
+    }
+    const initialRuntime = host.channelRuntime ?? { agent: "codex", model: "gpt-5.3-codex", reasoning_effort: "medium" };
+    const botRuntime = initialRuntime.agent ? initialRuntime : null;
+    const aliases = host.channelAliases ?? [{ name: "oncall", target: "workspace-main" }];
+    const aliasRuntime = aliases.find(a => a.name === "oncall")?.runtime;
+    const runtime = host.groupRuntime ?? aliasRuntime ?? botRuntime ?? { agent: "zotigo" };
+    const connection = {
+      id: "channel-1",
+      approval_policy:
+        host.channelPolicies?.["/channels/connections/channel-1"] ?? "auto",
+      app_id: "fixture-app",
+      allow_chat_ids: [],
+      owner_sender_ids: [],
+      agent_instructions: "",
+      approval_instructions: "",
+      review_all_tools: false,
+      progress_mode: "auto",
+      cot_domain: host.cotDomain ?? "",
+      progress_detail: "detailed",
+      default_runtime: botRuntime,
+      bind_aliases: aliases,
+      name: "Development bot",
+      provider: "feishu",
+      enabled: true,
+      status: "connected",
+      bot_name: "Zotigo",
+      has_secret: true,
+    };
+    const group = {
+      id: "channel-room",
+      approval_policy:
+        host.channelPolicies?.["/channels/conversations/channel-room"] ??
+        "",
+      allowed_sender_ids: [],
+      profile_name: "",
+      model: "",
+      reasoning_effort: "",
+      agent_instructions_mode: "inherit",
+      agent_instructions: "",
+      approval_instructions_mode: "inherit",
+      approval_instructions: "",
       connection_id: "channel-1",
       chat_id: "engineering",
+      display_name: "Mobile client review",
+      chat_name: "Engineering",
       chat_type: "group",
-    });
+      enabled: true,
+      session_strategy: "topic",
+      workspace_id: "workspace-main",
+      progress_detail: "",
+      bind_alias: "oncall",
+      runtime_mode: host.groupRuntime ? "replace" : "inherit",
+      runtime_source: host.groupRuntime ? "group" : aliasRuntime ? "alias" : botRuntime ? "connection" : "workspace",
+      ...runtime,
+    };
+    if (path === "/channels/connections") return envelope({ connections: [connection] });
+    if (path === "/channels/conversations") return envelope({ conversations: [group] });
+    return envelope(path.endsWith("channel-1") ? connection : group);
   }
-  if (path === "/channels/connections")
-    return envelope({
-      connections: [
-        {
-          id: "channel-1",
-          approval_policy:
-            host.channelPolicies?.["/channels/connections/channel-1"] ?? "auto",
-          app_id: "fixture-app",
-          allow_chat_ids: [],
-          owner_sender_ids: [],
-          agent_instructions: "",
-          approval_instructions: "",
-          review_all_tools: false,
-          progress_mode: "auto",
-          cot_domain: host.cotDomain ?? "",
-          progress_detail: "detailed",
-          bind_aliases: [{ name: "mobile", target: "session-shared" }],
-          name: "Development bot",
-          provider: "feishu",
-          enabled: true,
-          status: "connected",
-          bot_name: "Zotigo",
-          has_secret: true,
-        },
-      ],
-    });
-  if (path === "/channels/conversations")
-    return envelope({
-      conversations: [
-        {
-          id: "channel-room",
-          approval_policy:
-            host.channelPolicies?.["/channels/conversations/channel-room"] ??
-            "",
-          allowed_sender_ids: [],
-          profile_name: "",
-          model: "",
-          reasoning_effort: "",
-          agent_instructions_mode: "inherit",
-          agent_instructions: "",
-          approval_instructions_mode: "inherit",
-          approval_instructions: "",
-          connection_id: "channel-1",
-          chat_id: "engineering",
-          display_name: "Mobile client review",
-          chat_name: "Engineering",
-          chat_type: "group",
-          enabled: true,
-          agent: "codex",
-          session_strategy: "topic",
-          session_id: "session-shared",
-          progress_detail: "",
-        },
-      ],
-    });
   if (path === "/channels/conversations/channel-room/messages")
     return envelope({
       messages: [

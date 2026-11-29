@@ -1,7 +1,7 @@
 import { withHost } from "../backend/hosts";
 import { createClientUpdater, acknowledgeDesktopUpdate } from "../backend/clientUpdates";
 import { configureDaemonImageAuth } from "./daemonImageAuth";
-import { app, session, BrowserWindow, ipcMain, Menu, screen, shell, type Rectangle } from "electron";
+import { app, session, BrowserWindow, ipcMain, Menu, nativeTheme, screen, shell, type Rectangle } from "electron";
 import { imageContextMenu } from "./imageContextMenu";
 import path from "node:path";
 import { createApplicationService } from "../backend/applicationService";
@@ -42,6 +42,8 @@ app.on("second-instance", () => {
 
 async function createMainWindow(): Promise<void> {
   const bounds = initialWindowBounds();
+  // Match the native sidebar material to the renderer’s dark palette.
+  if (process.platform === "darwin") nativeTheme.themeSource = "dark";
 
   mainWindow = new BrowserWindow({
     ...bounds,

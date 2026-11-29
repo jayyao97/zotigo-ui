@@ -11,8 +11,17 @@ export type ChannelSenderPolicy = "owners" | "all" | "selected";
 export type ChannelProgressDetail = "brief" | "detailed" | "full";
 export const channelProgressDetails: readonly ChannelProgressDetail[] = ["brief", "detailed", "full"];
 
+export interface ChannelRuntime {
+  agent: AgentKind;
+  profile_name?: string;
+  model?: string;
+  reasoning_effort?: string;
+}
+
+export type ChannelRuntimeSource = "group" | "alias" | "connection" | "workspace" | "session";
+
 /** Lets an owner run "/bind <name>" in a group instead of pasting a Session or Workspace ID. */
-export interface ChannelBindAlias { name: string; target: string }
+export interface ChannelBindAlias { name: string; target: string; runtime?: ChannelRuntime }
 
 export interface ChannelConnection {
   approval_policy?: "auto" | "bypass_permissions" | "";
@@ -38,6 +47,7 @@ export interface ChannelConnection {
   progress_detail?: ChannelProgressDetail;
   /** A level from a newer daemon this client does not know; progress_detail is then brief. */
   progress_detail_unrecognized?: string;
+  default_runtime?: ChannelRuntime | null;
   bind_aliases?: ChannelBindAlias[];
   created_at: string;
   updated_at: string;
@@ -59,7 +69,8 @@ export interface ChannelConnectionInput {
   cot_domain?: string;
   progress_mode: ChannelProgressMode;
   progress_detail?: ChannelProgressDetail;
-  bind_aliases?: ChannelBindAlias[];
+  default_runtime?: ChannelRuntime | { agent?: never };
+  bind_aliases?: (Omit<ChannelBindAlias, "runtime"> & { runtime?: ChannelRuntime | { agent?: never } })[];
 }
 
 export interface ChannelSender { id: string; display_name?: string }
@@ -73,6 +84,9 @@ export interface ChannelGroup {
   external?: boolean;
   available: boolean;
   conversation_id: string;
+  runtime_mode?: ChannelOverrideMode;
+  runtime_source?: ChannelRuntimeSource;
+  bind_alias?: string;
   session_strategy: ChannelSessionStrategy;
   session_id?: string;
   workspace_id?: string;
@@ -88,6 +102,7 @@ export interface ChannelGroup {
 }
 
 export interface ChannelConversation {
+  runtime_override?: ChannelRuntime;
   approval_policy?: "auto" | "bypass_permissions" | "";
   id: string;
   connection_id: string;
@@ -98,6 +113,9 @@ export interface ChannelConversation {
   chat_mode?: ChannelChatMode;
   chat_name?: string;
   display_name: string;
+  runtime_mode?: ChannelOverrideMode;
+  runtime_source?: ChannelRuntimeSource;
+  bind_alias?: string;
   session_strategy: ChannelSessionStrategy;
   session_id?: string;
   workspace_id?: string;
@@ -124,8 +142,10 @@ export interface ChannelConversation {
 }
 
 export interface ChannelConversationInput {
+  runtime_override?: ChannelRuntime;
   approval_policy?: "auto" | "bypass_permissions" | "";
   display_name: string;
+  runtime_mode?: ChannelOverrideMode;
   session_strategy: ChannelSessionStrategy;
   session_id: string;
   workspace_id: string;

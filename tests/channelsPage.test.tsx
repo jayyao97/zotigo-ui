@@ -153,7 +153,7 @@ test("connection Save follows and includes prompt settings", async () => {
       listChannelConversations: async () => [],
       updateChannelConnection: async (_id: string, input: ChannelConnectionInput) => {
         savedInput = input;
-        configured = { ...configured, ...input, cot_domain: input.cot_domain ?? configured.cot_domain };
+        configured = { ...configured, agent_instructions: input.agent_instructions, approval_instructions: input.approval_instructions, cot_domain: input.cot_domain ?? configured.cot_domain };
         return configured;
       },
     } as unknown as ClientApi;
@@ -491,7 +491,7 @@ test("group Save includes prompt overrides shown below workspace settings", asyn
 test("group settings can bind one shared Session", async () => {
   const restore = installDom();
   try {
-    const connected = conversation({ id: "group-connected", workspace_id: workspace.id, enabled: true });
+    const connected = conversation({ id: "group-connected", workspace_id: workspace.id, enabled: true, runtime_mode: "inherit", agent: "zotigo", profile_name: "group-default" });
     const sharedSession: ZotigoSession = { id: "session-shared", state: "running", live: true, working_directory: workspace.root_path, agent: "codex", model: "gpt-channel", reasoning_effort: "high", channel_tools_eligible: true, created_at: "", working: false };
     const boundSession: ZotigoSession = { ...sharedSession, id: "session-bound" };
     const archivedSession: ZotigoSession = { ...sharedSession, id: "session-archived", state: "offline" };
@@ -517,9 +517,10 @@ test("group settings can bind one shared Session", async () => {
     await flush();
 
     const selects = [...document.querySelectorAll<HTMLSelectElement>("#root select")];
+    await act(async () => changeSelect(document.querySelector(".channels-runtime-setting select")!, "replace"));
     const strategy = selects.find((value) => value.textContent?.includes("Shared Session in group"))!;
     await act(async () => changeSelect(strategy, "shared"));
-	assert.match(document.querySelector("#root")!.textContent ?? "", /all replies stay in the main group/);
+	assert.match(document.querySelector("#root")!.textContent ?? "", /Replies in bound topics continue their own sessions/);
     const session = [...document.querySelectorAll<HTMLSelectElement>("#root select")].find((value) => value.textContent?.includes("session-shared"))!;
     assert.match(session.textContent ?? "", /Investigate session labels · session-shared · gpt-channel/);
     assert.doesNotMatch(session.textContent ?? "", /session-bound/);
@@ -531,6 +532,7 @@ test("group settings can bind one shared Session", async () => {
     await act(async () => click(button(document.querySelector("#root")!, "Save")));
     await flush();
 
+    assert.deepEqual(savedInput?.runtime_override, {agent: "zotigo", profile_name: "group-default", model: "", reasoning_effort: ""});
     assert.deepEqual(savedInput && {
       strategy: savedInput.session_strategy,
       session: savedInput.session_id,
@@ -929,4 +931,81 @@ test("alias targets leave out Codex Sessions without Channel tools but keep a sa
     assert.deepEqual(labels, ["Codex legacy", "Workspace One", "Codex ready", "Zotigo"]);
     await act(async () => root.unmount());
   } finally { restore(); }
+});
+
+test("an inherited group runtime displays the daemon's effective model and its source", async () => {
+  const restore = installDom();
+  const root = createRoot(document.querySelector("#root")!);
+  try {
+    const bot = { ...connection("connection-1", "Oncall"), default_runtime: { agent: "zotigo" as const } };
+    const channel = conversation({ id: "group-connected", enabled: true, workspace_id: workspace.id, agent: "codex", model: "gpt-oncall", reasoning_effort: "high", runtime_mode: "inherit", runtime_source: "alias", bind_alias: "oncall" });
+    const api = {
+      listChannelConnections: async () => [bot],
+      listChannelGroups: async () => [{ ...groupRuntime, chat_id: channel.chat_id, name: "Connected group", available: true, conversation_id: channel.id, workspace_id: workspace.id, enabled: true, allowed_sender_ids: ["owner-1"] }],
+      listChannelConversations: async () => [channel],
+      getProfiles: async () => ({ profiles: [], default_profile: "" }),
+    } as unknown as ClientApi;
+    await act(async () => root.render(<ClientContext.Provider value={{ api, kind: "web" }}><ChannelsPage favorites={{ items: [] }} hostName="Local" projects={[project]} workspaces={[workspace]} navigationRoot={document.querySelector("#navigation")!} navigationButtonRef={createRef<HTMLButtonElement>()} navigationOpen sessionVisible={false} onOpenNavigation={() => {}} onShowConfiguration={() => {}} onBack={() => {}} onOpenSession={async () => {}} /></ClientContext.Provider>));
+    await flush();
+    await act(async () => click(document.querySelector('[aria-label="Configure Connected group"]')!));
+    await flush();
+    const setting = document.querySelector(".channels-runtime-setting")!;
+    assert.match(setting.textContent!, /gpt-oncall/);
+    assert.match(setting.textContent!, /binding alias.*oncall/);
+    assert.equal(setting.querySelector("select")?.value, "inherit");
+    await act(async () => changeSelect(setting.querySelector("select")!, "replace"));
+    assert.match(setting.textContent!, /Set for this group/);
+    assert.ok(setting.querySelector(".runtime-settings-trigger"));
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
+
+test("a group can preview a mixed-case alias and restore a shared session with its own runtime", async () => {
+  const restore = installDom();
+  const root = createRoot(document.querySelector("#root")!);
+  try {
+    const alias = { name: "OnCall", target: workspace.id, runtime: { agent: "codex" as const, model: "gpt-oncall", reasoning_effort: "high" } };
+    const bot = { ...connection("connection-1", "Oncall"), default_runtime: null, bind_aliases: [alias] };
+    const channel = conversation({ id: "group-connected", enabled: true, workspace_id: workspace.id, sender_policy: "owners", runtime_mode: "replace", runtime_source: "group", bind_alias: "oncall" });
+    const updates: ChannelConversationInput[] = [];
+    const api = {
+      listChannelConnections: async () => [bot],
+      listChannelGroups: async () => [{ ...groupRuntime, chat_id: channel.chat_id, name: "Connected group", available: true, conversation_id: channel.id, workspace_id: workspace.id, enabled: true, allowed_sender_ids: [] }],
+      listChannelConversations: async () => [channel],
+      getProfiles: async () => ({ profiles: [], default_profile: "" }),
+      updateChannelConversation: async (_id: string, input: ChannelConversationInput) => {
+        updates.push(input);
+        if (input.session_strategy === "topic") return { ...channel, ...input };
+        return { ...channel, ...input, runtime_override: { agent: "zotigo", profile_name: "group-default" }, session_id: "sess_shared", runtime_source: "session", agent: "codex", model: "gpt-restored", reasoning_effort: "high" };
+      },
+    } as unknown as ClientApi;
+    await act(async () => root.render(<ClientContext.Provider value={{ api, kind: "web" }}><ChannelsPage favorites={{ items: [] }} hostName="Local" projects={[project]} workspaces={[workspace]} navigationRoot={document.querySelector("#navigation")!} navigationButtonRef={createRef<HTMLButtonElement>()} navigationOpen sessionVisible={false} onOpenNavigation={() => {}} onShowConfiguration={() => {}} onBack={() => {}} onOpenSession={async () => {}} /></ClientContext.Provider>));
+    await flush();
+    await act(async () => click(document.querySelector('[aria-label="Configure Connected group"]')!));
+    await flush();
+    const setting = document.querySelector(".channels-runtime-setting")!;
+    await act(async () => changeSelect(setting.querySelector("select")!, "inherit"));
+    assert.match(setting.textContent!, /gpt-oncall/);
+    assert.match(setting.textContent!, /binding alias.*oncall/);
+    await act(async () => changeSelect(setting.querySelector("select")!, "replace"));
+    const mode = [...document.querySelectorAll("select")].find(select => [...select.options].some(option => option.value === "topic"))!;
+    await act(async () => changeSelect(mode, "shared"));
+    await act(async () => click(button(document.querySelector(".channels-form-actions")!, "Save")));
+    await flush();
+    assert.equal(updates.length, 1, "a different runtime from the restored session must not trigger a rollback");
+    assert.equal(updates[0].runtime_mode, "replace");
+    assert.match(setting.textContent!, /gpt-restored/);
+    assert.equal(document.querySelector<HTMLOptionElement>('option[value="sess_shared"]')?.selected, true);
+    await act(async () => changeSelect(mode, "topic"));
+    await act(async () => click(button(document.querySelector(".channels-form-actions")!, "Save")));
+    await flush();
+    assert.equal(updates[1].agent, "zotigo");
+    assert.equal(updates[1].profile_name, "group-default");
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
 });

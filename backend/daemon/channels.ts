@@ -1,5 +1,5 @@
 import type { AgentKind } from "../../shared/zotigod";
-import { channelProgressDetails, type ChannelBindAlias, type ChannelConnection, type ChannelConnectionInput, type ChannelConversation, type ChannelConversationInput, type ChannelGroup, type ChannelMessage, type ChannelProgressDetail } from "../../shared/channels";
+import { channelProgressDetails, type ChannelBindAlias, type ChannelConnection, type ChannelConnectionInput, type ChannelConversation, type ChannelConversationInput, type ChannelGroup, type ChannelMessage, type ChannelProgressDetail, type ChannelRuntime, type ChannelRuntimeSource } from "../../shared/channels";
 import { expectRecord, expectArray, expectStringList, expectBoolean, expectString, expectOptionalNumber, expectOptionalString, expectOptionalBoolean } from "./validation";
 import { ZotigodRequestError, UnsupportedChannelsError, jsonRequest, requestJSON } from "./http";
 
@@ -53,6 +53,21 @@ function parseChannelApprovalPolicy(value: unknown): "auto" | "bypass_permission
   throw new Error("invalid channel approval_policy");
 }
 
+function parseChannelRuntime(value: unknown, context: string): ChannelRuntime {
+  const record = expectRecord(value, context);
+  return {
+    agent: parseChannelAgent(record.agent, context),
+    profile_name: expectOptionalString(record.profile_name, context),
+    model: expectOptionalString(record.model, context),
+    reasoning_effort: expectOptionalString(record.reasoning_effort, context),
+  };
+}
+
+function parseRuntimeSource(value: unknown): ChannelRuntimeSource | undefined {
+  if (value === "session" || value === "group" || value === "alias" || value === "connection" || value === "workspace") return value;
+  return undefined;
+}
+
 function parseChannelConnection(value: unknown, context: string): ChannelConnection {
   const record = expectRecord(value, context);
   const provider = expectString(record.provider, `${context} provider`);
@@ -70,6 +85,7 @@ function parseChannelConnection(value: unknown, context: string): ChannelConnect
     cot_domain: expectOptionalString(record.cot_domain, `${context} cot_domain`),
     cot_available: expectBoolean(record.cot_available, `${context} cot_available`), progress_mode: progressMode,
     progress_detail: parseChannelProgressDetail(record.progress_detail), progress_detail_unrecognized: unrecognizedProgressDetail(record.progress_detail),
+    ...(record.default_runtime === undefined ? {} : { default_runtime: record.default_runtime === null ? null : parseChannelRuntime(record.default_runtime, context + " default_runtime") }),
     bind_aliases: record.bind_aliases == null ? undefined : expectArray(record.bind_aliases, `${context} bind_aliases`).map((alias, index) => parseChannelBindAlias(alias, `${context} bind_aliases[${index}]`)),
     created_at: expectString(record.created_at, `${context} created_at`), updated_at: expectString(record.updated_at, `${context} updated_at`),
   };
@@ -83,6 +99,9 @@ function parseChannelGroup(value: unknown, context: string): ChannelGroup {
     avatar: expectOptionalString(record.avatar, `${context} avatar`), description: expectOptionalString(record.description, `${context} description`),
     external: expectOptionalBoolean(record.external, `${context} external`), available: expectBoolean(record.available, `${context} available`),
     conversation_id: expectOptionalString(record.conversation_id, `${context} conversation_id`) ?? "", workspace_id: expectOptionalString(record.workspace_id, `${context} workspace_id`),
+    runtime_mode: record.runtime_mode == null ? undefined : parseChannelOverrideMode(record.runtime_mode, context),
+    runtime_source: parseRuntimeSource(record.runtime_source),
+    bind_alias: expectOptionalString(record.bind_alias, context + " bind_alias"),
     session_strategy: parseChannelSessionStrategy(record.session_strategy, `${context} session_strategy`), session_id: expectOptionalString(record.session_id, `${context} session_id`),
 		enabled: expectBoolean(record.enabled, `${context} enabled`), allowed_sender_ids: parseChannelStringList(record.allowed_sender_ids, `${context} allowed_sender_ids`),
 		sender_policy: parseChannelSenderPolicy(record.sender_policy, `${context} sender_policy`),
@@ -115,7 +134,7 @@ function unrecognizedProgressDetail(value: unknown): string | undefined {
 
 function parseChannelBindAlias(value: unknown, context: string): ChannelBindAlias {
   const record = expectRecord(value, context);
-  return { name: expectString(record.name, `${context} name`), target: expectString(record.target, `${context} target`) };
+  return { ...(record.runtime == null ? {} : { runtime: parseChannelRuntime(record.runtime, context + " runtime") }), name: expectString(record.name, `${context} name`), target: expectString(record.target, `${context} target`) };
 }
 
 function parseChannelConversation(value: unknown, context: string): ChannelConversation {
@@ -131,6 +150,10 @@ function parseChannelConversation(value: unknown, context: string): ChannelConve
     thread_id: expectOptionalString(record.thread_id, `${context} thread_id`), chat_type: chatType,
     chat_mode: parseChannelChatMode(record.chat_mode, `${context} chat_mode`),
     chat_name: expectOptionalString(record.chat_name, `${context} chat_name`), display_name: expectString(record.display_name, `${context} display_name`),
+    runtime_override: record.runtime_override == null ? undefined : parseChannelRuntime(record.runtime_override, context),
+    runtime_mode: record.runtime_mode == null ? undefined : parseChannelOverrideMode(record.runtime_mode, context),
+    runtime_source: parseRuntimeSource(record.runtime_source),
+    bind_alias: expectOptionalString(record.bind_alias, context + " bind_alias"),
     session_strategy: parseChannelSessionStrategy(record.session_strategy, `${context} session_strategy`),
     session_id: expectOptionalString(record.session_id, `${context} session_id`), workspace_id: expectOptionalString(record.workspace_id, `${context} workspace_id`),
 		enabled: expectBoolean(record.enabled, `${context} enabled`), allowed_sender_ids: parseChannelStringList(record.allowed_sender_ids, `${context} allowed_sender_ids`),
