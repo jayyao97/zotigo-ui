@@ -10,7 +10,7 @@ import type {
   MessageImageInput,
 } from "../shared/zotigod";
 
-import { channelProgressDetails, type ChannelConnectionInput, type ChannelConversationInput, type ChannelOverrideMode, type ChannelProgressDetail, type ChannelProgressMode, type ChannelSessionStrategy } from "../shared/channels";
+import { channelProgressDetails, type ChannelConnectionInput, type ChannelConversationInput, type ChannelOverrideMode, type ChannelProgressDetail, type ChannelProgressMode, type ChannelSessionStrategy, type ChannelRuntime } from "../shared/channels";
 
 export function assertString(value: unknown, name: string): string {
   if (typeof value !== "string") {
@@ -319,6 +319,17 @@ function assertChannelApprovalPolicy(value: unknown): "auto" | "bypass_permissio
   throw new Error("approval_policy must be auto or bypass_permissions");
 }
 
+function assertChannelRuntime(value: unknown, context: string): ChannelRuntime {
+  const record = assertRecord(value, context);
+  const agent = assertAgentKind(record.agent, context + ".agent");
+  return {
+    agent,
+    ...(record.profile_name === undefined ? {} : { profile_name: assertString(record.profile_name, context + ".profile_name") }),
+    ...(record.model === undefined ? {} : { model: assertString(record.model, context + ".model") }),
+    ...(record.reasoning_effort === undefined ? {} : { reasoning_effort: assertString(record.reasoning_effort, context + ".reasoning_effort") }),
+  };
+}
+
 export function assertChannelConnectionInput(value: unknown): ChannelConnectionInput {
 	const input = assertRecord(value, "channel connection");
 	if (input.provider !== "feishu") throw new Error("provider must be feishu");
@@ -338,9 +349,10 @@ export function assertChannelConnectionInput(value: unknown): ChannelConnectionI
 		cot_domain: input.cot_domain === undefined ? undefined : assertString(input.cot_domain, "cot_domain"),
 		progress_mode: assertChannelProgressMode(input.progress_mode, "progress_mode"),
 		progress_detail: input.progress_detail === undefined ? undefined : assertChannelProgressDetail(input.progress_detail, "progress_detail"),
+		...(input.default_runtime === undefined ? {} : { default_runtime: Object.keys(assertRecord(input.default_runtime, "default_runtime")).length ? assertChannelRuntime(input.default_runtime, "default_runtime") : {} }),
 		bind_aliases: input.bind_aliases === undefined ? undefined : assertArray(input.bind_aliases, "bind_aliases").map((alias, index) => {
 			const record = assertRecord(alias, `bind_aliases[${index}]`);
-			return { name: assertString(record.name, `bind_aliases[${index}].name`), target: assertString(record.target, `bind_aliases[${index}].target`) };
+			return { ...(record.runtime === undefined ? {} : { runtime: Object.keys(assertRecord(record.runtime, "alias runtime")).length ? assertChannelRuntime(record.runtime, `bind_aliases[${index}].runtime`) : {} }), name: assertString(record.name, `bind_aliases[${index}].name`), target: assertString(record.target, `bind_aliases[${index}].target`) };
 		}),
 	};
 }
@@ -369,6 +381,8 @@ export function assertChannelConversationInput(value: unknown): ChannelConversat
 	const input = assertRecord(value, "channel conversation");
 	return {
 		display_name: assertString(input.display_name, "display_name"),
+		...(input.runtime_override === undefined ? {} : { runtime_override: assertChannelRuntime(input.runtime_override, "runtime_override") }),
+		...(input.runtime_mode === undefined ? {} : { runtime_mode: assertChannelOverrideMode(input.runtime_mode, "runtime_mode") }),
 		session_strategy: assertChannelSessionStrategy(input.session_strategy, "session_strategy"),
 		session_id: assertString(input.session_id, "session_id"),
 		workspace_id: assertString(input.workspace_id, "workspace_id"),

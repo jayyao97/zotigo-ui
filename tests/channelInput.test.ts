@@ -26,3 +26,20 @@ test("channel conversation input accepts an inherited or explicit progress detai
   assert.equal(assertChannelConversationInput({ ...conversation, progress_detail: "detailed" }).progress_detail, "detailed");
   assert.throws(() => assertChannelConversationInput({ ...conversation, progress_detail: "verbose" }), /progress_detail/);
 });
+
+test("channel settings carry runtime inheritance through desktop and web IPC", () => {
+  const runtime = { agent: "codex", model: "gpt-example", reasoning_effort: "high" };
+  const alias = { name: "oncall", target: "workspace_1", runtime };
+  const edited = assertChannelConnectionInput({ ...connection, default_runtime: runtime, bind_aliases: [alias] });
+  assert.deepEqual(edited.default_runtime, runtime);
+  assert.deepEqual(edited.bind_aliases, [alias]);
+  const resetAlias = { ...alias, runtime: {} };
+  assert.deepEqual(assertChannelConnectionInput({ ...connection, bind_aliases: [resetAlias] }).bind_aliases, [resetAlias]);
+  const legacyAlias = { name: alias.name, target: alias.target };
+  assert.deepEqual(assertChannelConnectionInput({ ...connection, bind_aliases: [legacyAlias] }).bind_aliases, [legacyAlias]);
+  assert.deepEqual(assertChannelConnectionInput({ ...connection, default_runtime: {} }).default_runtime, {});
+  assert.equal(assertChannelConnectionInput(connection).default_runtime, undefined);
+  assert.deepEqual(assertChannelConversationInput({ ...conversation, runtime_mode: "replace", runtime_override: runtime }).runtime_override, runtime);
+  assert.equal(assertChannelConversationInput({ ...conversation, runtime_mode: "inherit" }).runtime_mode, "inherit");
+  assert.throws(() => assertChannelConversationInput({ ...conversation, runtime_mode: "unknown" }), /runtime_mode/);
+});

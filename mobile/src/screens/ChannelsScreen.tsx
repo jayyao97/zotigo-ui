@@ -1,4 +1,5 @@
-import { defaultFeishuCOTDomain } from "@zotigo/shared/channels";
+import { ChannelRuntimeSheet, runtimeLabel, type RuntimeTarget } from "./ChannelRuntimeSheet";
+import { type ChannelRuntime, defaultFeishuCOTDomain } from "@zotigo/shared/channels";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
 import { BottomSheet, ChoiceRow } from "../components/BottomSheet";
@@ -52,6 +53,7 @@ export function ChannelsScreen({
     kind: "connection" | "conversation";
     id: string;
   }>();
+  const [runtimeTarget, setRuntimeTarget] = useState<RuntimeTarget>();
   const [domainEdit, setDomainEdit] = useState<{ id: string; initial: string; value: string }>();
   const [selected, setSelected] = useState<ChannelConversation>();
   const [messages, setMessages] = useState<ChannelMessage[]>([]);
@@ -164,6 +166,34 @@ export function ChannelsScreen({
       ))}
     </BottomSheet>
   );
+  const editRuntime = (target: RuntimeTarget) => { setError(""); setRuntimeTarget(target); };
+  async function saveRuntime(target: RuntimeTarget, runtime?: ChannelRuntime) {
+    if (target.groupId) {
+      const group = (await client.channelConversations()).find(item => item.id === target.groupId);
+      if (!group || group.session_id || group.workspace_id !== target.workspaceId || group.root_id || group.bind_alias !== selected?.bind_alias)
+        throw new Error(t("mobile.conversationUnavailableRefreshAndTryAgain"));
+      const saved = await client.updateChannelConversation(group.id, {
+        ...conversationPermissions(group, group.approval_policy || ""),
+        runtime_mode: runtime ? "replace" : "inherit",
+        ...(runtime && { agent: runtime.agent, profile_name: runtime.profile_name || "", model: runtime.model || "", reasoning_effort: runtime.reasoning_effort || "" }),
+      });
+      if (alive.current) setSelected(v => v?.id === saved.id ? saved : v);
+    } else {
+      const connection = (await client.connections()).find(item => item.id === target.connectionId);
+      if (!connection || connection.default_runtime === undefined) throw new Error(t("mobile.connectionUnavailableRefreshAndTryAgain"));
+      const input = connectionPermissions(connection, connection.approval_policy || "auto");
+      if (target.alias) {
+        const alias = connection.bind_aliases?.find(item => item.name === target.alias && item.target === target.workspaceId);
+        if (!alias) throw new Error(t("mobile.connectionUnavailableRefreshAndTryAgain"));
+        input.bind_aliases = connection.bind_aliases?.map(item => item === alias ? { ...item, runtime: runtime ?? {} } : item);
+      } else input.default_runtime = runtime ?? {};
+      await client.updateConnection(connection.id, input);
+    }
+    await load();
+    if (alive.current) setRuntimeTarget(undefined);
+  }
+  const runtimeSheet = runtimeTarget && <ChannelRuntimeSheet target={runtimeTarget} busy={busy} error={error}
+    onClose={() => setRuntimeTarget(undefined)} onSave={value => void run(() => saveRuntime(runtimeTarget, value))} />;
   const refresh = () => void run(() => (selected ? open(selected) : load()));
   const selectedProgress = selected
     ? channelProgressDetailLabel(
@@ -213,6 +243,7 @@ export function ChannelsScreen({
         ListHeaderComponent={
           <View style={{ gap: space.md }}>
             {permissionSheet}
+            {runtimeSheet}
             <Section
               footer={`${selected.enabled ? t("channelsPage.enabled") : t("channelsPage.disabled")} · ${selected.agent} · ${selected.session_strategy}`}
             >
@@ -232,6 +263,10 @@ export function ChannelsScreen({
                   }
                   onPress={() => setPermissionTarget({ kind: "conversation", id: selected.id })}
                 />
+                {selected.runtime_source && <ListRow title={t("favoriteModelSettings.runtime2")} subtitle={runtimeLabel(selected) + "\n" + [t(`channelsPage.runtimeSource.${selected.runtime_source}`), selected.runtime_source === "alias" && selected.bind_alias].filter(Boolean).join(" · ")}
+                  disabled={busy || !!selected.session_id || !!selected.root_id || !selected.workspace_id}
+                  onPress={() => editRuntime({connectionId: selected.connection_id, groupId: selected.id,
+                    workspaceId: selected.workspace_id, effective: selected, inherited: selected.runtime_mode === "inherit", title: t("favoriteModelSettings.runtime2")})} />}
                 {selectedProgress && (
                   <ListRow icon={Activity} title={t("channelsPage.progressDetail")} subtitle={selectedProgress} chevron={false} />
                 )}
@@ -294,6 +329,7 @@ export function ChannelsScreen({
       ListHeaderComponent={
         <View style={{ gap: space.md, paddingBottom: space.sm }}>
           {permissionSheet}
+            {runtimeSheet}
           <BottomSheet visible={!!domainEdit} disabled={busy} title={t("channelsPage.cotDomain")} onClose={() => setDomainEdit(undefined)}>
             <Notice text={error} error />
             <TextField label={t("channelsPage.cotDomain")} placeholder={defaultFeishuCOTDomain}
@@ -332,6 +368,14 @@ export function ChannelsScreen({
                     value={channelPermissionLabel(connection.approval_policy)}
                     onPress={() => setPermissionTarget({ kind: "connection", id: connection.id })}
                   />,
+                  connection.default_runtime !== undefined && <ListRow key={connection.id + "-runtime"} title={t("channelsPage.botDefaultRuntime")}
+                    subtitle={runtimeLabel(connection.default_runtime)} disabled={busy}
+                    onPress={() => editRuntime({connectionId: connection.id, effective: connection.default_runtime, inherited: !connection.default_runtime, title: t("channelsPage.botDefaultRuntime")})} />,
+                  ...(connection.default_runtime === undefined ? [] : (connection.bind_aliases ?? []).filter(alias => alias.target.startsWith("workspace")).map(alias =>
+                    <ListRow key={connection.id + "-alias-" + alias.name} title={t("mobile.aliasRuntime", { name: alias.name })}
+                      subtitle={runtimeLabel(alias.runtime ?? connection.default_runtime)} value={alias.runtime ? undefined : t("channelsPage.inheritRuntime")} disabled={busy}
+                      onPress={() => editRuntime({connectionId: connection.id, alias: alias.name, workspaceId: alias.target,
+                        effective: alias.runtime ?? connection.default_runtime, inherited: !alias.runtime, title: t("mobile.aliasRuntime", { name: alias.name })})} />)),
                   connection.cot_domain !== undefined && <ListRow key={connection.id + "-domain"} title={t("channelsPage.cotDomain")}
                     value={connection.cot_domain || defaultFeishuCOTDomain}
                     onPress={() => { setError(""); setDomainEdit({ id: connection.id, initial: connection.cot_domain ?? "", value: connection.cot_domain ?? "" }); }} />,

@@ -62,6 +62,7 @@ export function conversationPermissions(
   return {
     display_name,
     session_strategy,
+    ...(value.runtime_mode && { runtime_mode: value.runtime_mode }),
     session_id: session_id ?? "",
     workspace_id: workspace_id ?? "",
     enabled,

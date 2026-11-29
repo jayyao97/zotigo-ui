@@ -167,6 +167,12 @@ try {
   await input('Feishu COT domain', 'cot.example.org');
   await shot('02d-channel-domain'); await click('Save'); await bodyIncludes('cot.example.org');
   await click('Mobile client review'); await bodyIncludes('Follow the connection (Detailed: tool arguments and interim replies)');
+  await bodyIncludes('Using the bot default.');
+  await click('Runtime'); await click('Zotigo · Workspace default');
+  await bodyIncludes('Set for this group.');
+  await click('Runtime'); await click('Inherit');
+  await bodyIncludes('Using the bot default.');
+  checks.push('A group can override the bot runtime and restore inheritance');
   await shot('02c-channel-progress'); await back(); await back();
   checks.push('Channels show the connection progress detail and a group following it');
   await click('Files'); await click('README.md'); await wait(`document.querySelector('[aria-label="File content"]')?.value.includes('export function connect')`, 'file opens in the editor');
