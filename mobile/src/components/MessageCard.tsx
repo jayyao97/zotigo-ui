@@ -41,7 +41,7 @@ import { codexUserText } from "@zotigo/shared/codexUserMessage";
 import * as Clipboard from "expo-clipboard";
 import type { DisplayItem } from "@zotigo/shared/zotigod";
 import { useDaemon } from "../platform/context";
-import { Action, IconButton, colors, errorText, Notice, styles } from "./ui";
+import { Action, IconButton, colors, errorText, Notice, space, styles, type } from "./ui";
 
 function Detail({
   label,
@@ -346,6 +346,8 @@ export const MessageCard = memo(function MessageCard({
 
   const user = item.type === "user_message" || item.type === "steering_message";
   const parts = item.content ?? [];
+  const failed = item.type === "error" || item.type === "turn_failed";
+  const failureReason = failed && (item.error?.trim() || item.turn?.reason?.trim());
   const timestamp = messageTimestamp(item.created_at);
   const userText = user
     ? codexUserText(
@@ -581,8 +583,13 @@ export const MessageCard = memo(function MessageCard({
             />
           ) : null,
         )}
-      {item.error && <Notice text={item.error} error />}
-      {!user && !parts.length && !!eventLabel(item) && (
+      {failed ? (
+        <View accessibilityRole="alert" style={{ borderLeftWidth: 2, borderLeftColor: colors.warning, marginVertical: space.sm, paddingLeft: space.md, gap: space.xs }}>
+          <Text style={{ ...type.section, color: colors.warning }}>{t("conversationTimeline.sessionError")}</Text>
+          {!!failureReason && <Text selectable style={styles.muted}>{failureReason}</Text>}
+        </View>
+      ) : item.error && <Notice text={item.error} error />}
+      {!failed && !user && !parts.length && !!eventLabel(item) && (
         <Text style={styles.muted}>{eventLabel(item)}</Text>
       )}
       {!live && turnAction && (

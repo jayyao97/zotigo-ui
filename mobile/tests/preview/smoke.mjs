@@ -72,6 +72,10 @@ try {
   // The fixture remembers Home as the last device, so launch connects directly.
   await bodyIncludes('Home: Multi-host mobile architecture'); await shot('01-home');
   checks.push('Last-used device connects on launch and Home renders populated data');
+  await click('Implement persistent drafts');
+  await wait(`[...document.querySelectorAll('[role="alert"]')].some(e => e.textContent.includes('Session error') && e.textContent.includes('Model provider refused this request: example explanation.'))`, 'failed turn shows the session error heading and provider explanation');
+  await shot('01a-provider-refusal');
+  await back();
   await click('Switch device'); await bodyIncludes('Work Linux'); await shot('01b-device-switcher');
   // A device that does not answer must not trap the user: every row stays usable while it connects.
   await evaluate(`__ZOTIGO_PREVIEW__.fault('work','unreachable')`);

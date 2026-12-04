@@ -34,12 +34,6 @@ export function eventLabel(item: DisplayItem): string {
         : item.command?.type === "pause"
           ? item.command.reason ? t("conversationTimeline.pauseRequested", { p0: item.command.reason }) : t("conversationTimeline.pauseRequested2")
           : t("conversationTimeline.sessionCommand");
-    case "turn_failed":
-      return item.error
-        ? ""
-        : (item.turn?.reason ?? t("mobile.turnFailed"));
-    case "error":
-      return "";
     default:
       return stateLabel(item.turn?.status ?? "");
   }

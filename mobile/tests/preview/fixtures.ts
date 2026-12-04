@@ -417,7 +417,9 @@ function makeHost(work: boolean): HostState {
                 }],
               },
             })] : []),
-            ...(i === 1 ? [] : [display(8, "turn_completed", { turn: { id: "complete" } })]),
+            ...(i === 2 ? [display(8, "turn_failed", {
+              turn: { id: "complete", reason: "Model provider refused this request: example explanation." },
+            })] : i === 1 ? [] : [display(8, "turn_completed", { turn: { id: "complete" } })]),
           ]
         : history(work),
       pinned: i === 0,
