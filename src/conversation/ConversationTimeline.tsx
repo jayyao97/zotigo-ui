@@ -1504,9 +1504,28 @@ function formatToolResultSummary(result: DisplayToolResult | undefined): string 
   return hasOutput ? t("conversationTimeline.toolReturnedOutput") : t("conversationTimeline.toolFinished");
 }
 
+function toolResultSpecialStatus(result: DisplayToolResult | undefined): "background_running" | "exit_status_unknown" | undefined {
+  if (!result?.json || typeof result.json !== "object" || Array.isArray(result.json)) {
+    return undefined;
+  }
+  const status = (result.json as Record<string, unknown>).status;
+  if (status === "background_running" || status === "exit_status_unknown") {
+    return status;
+  }
+  return undefined;
+}
+
 function formatFullToolResult(result: DisplayToolResult | undefined): string {
   if (!result) {
     return t("conversationTimeline.noOutput");
+  }
+
+  const special = toolResultSpecialStatus(result);
+  if (special === "background_running") {
+    return t("toolResult.backgroundRunning");
+  }
+  if (special === "exit_status_unknown") {
+    return t("toolResult.exitStatusNotReceived");
   }
 
   if (result.result_type === "execution-denied") {
@@ -1537,6 +1556,14 @@ export function formatDisplayToolCall(call: DisplayToolCall | undefined): string
 export function formatDisplayToolResult(result: DisplayToolResult | undefined): string {
   if (!result) {
     return t("conversationTimeline.noOutput");
+  }
+
+  const special = toolResultSpecialStatus(result);
+  if (special === "background_running") {
+    return t("toolResult.backgroundRunning");
+  }
+  if (special === "exit_status_unknown") {
+    return t("toolResult.exitStatusNotReceived");
   }
 
   if (result.result_type === "execution-denied") {

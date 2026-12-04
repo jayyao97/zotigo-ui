@@ -317,6 +317,17 @@ export interface TranslationResult {
   model?: string;
 }
 
+export interface CompletionTriggerItem {
+  id: string;
+  title: string;
+  on_fire: string;
+  watch_session_id?: string;
+  expires_at: string;
+  state?: "pending" | "fired" | "cancelled" | "expired";
+  delivery_mode?: "queue" | "steer";
+  callback_state?: "waiting" | "queued" | "delivered" | "cancelled" | "expired";
+}
+
 export interface ClientApi {
   diagnostics?: import("./diagnostics").DiagnosticsApi;
   closeWindow?: () => Promise<void>;
@@ -344,7 +355,7 @@ export interface ClientApi {
   getDaemonConfig(): Promise<DaemonConfig>;
   getProfiles(workingDirectory?: string, scope?: "global", hostId?: string): Promise<ProfilesResponse>;
   getModelSettings(hostId?: string): Promise<import("./modelSettings").ModelSettings>;
-  updateComponent(target: "client" | "daemon", action: import("./updates").UpdateAction, channel?: import("./updates").UpdateChannel, hostId?: string): Promise<import("./updates").UpdateStatus>;
+  updateComponent(target: "client" | "daemon", action: import("./updates").UpdateAction, channel?: import("./updates").UpdateChannel, hostId?: string, interruptBackgroundTasks?: boolean): Promise<import("./updates").UpdateStatus>;
   updateModelSettings(change: import("./modelSettings").SettingsUpdate, hostId?: string): Promise<import("./modelSettings").ModelSettings>;
   testModelSettings(change: import("./modelSettings").ModelSettingsChange, hostId?: string): Promise<import("./modelSettings").ModelTestResult>;
   listSkills(sessionId?: string, forceReload?: boolean): Promise<SkillsResponse>;
@@ -407,7 +418,7 @@ export interface ClientApi {
   startConversationSession(conversationId: string): Promise<DesktopActionResult>;
   sendConversationMessage(input: SendConversationMessageInput): Promise<DesktopActionResult>;
   listQueuedInputs(id: string): Promise<import("./zotigod").QueuedInput[] | null>;
-  listCompletionTriggers(id: string, targetId?: string): Promise<{ id: string; title: string; on_fire: string; watch_session_id?: string; expires_at: string; state?: "pending" | "fired" | "cancelled" | "expired" }[] | null>;
+  listCompletionTriggers(id: string, targetId?: string): Promise<CompletionTriggerItem[] | null>;
   cancelCompletionTrigger(id: string, triggerId: string): Promise<void>;
   editQueuedInput(id: string, itemId: string, revision: number, text: string, imageIndices?: number[]): Promise<void>;
   deleteQueuedInput(id: string, itemId: string, revision: number): Promise<void>;

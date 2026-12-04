@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useClient } from "./ClientContext";
 import { t } from "../shared/i18n";
-import type { UpdateAction, UpdateChannel, UpdateStatus } from "../shared/updates";
+import { isBackgroundTasksConflictError, type UpdateAction, type UpdateChannel, type UpdateStatus } from "../shared/updates";
 import type { ClientApi } from "../shared/clientTypes";
 import type { HostProfile } from "../shared/hosts";
 
@@ -58,6 +58,7 @@ function UpdateCard({ api, target, title, hostId, machineId, onState }: { api: C
   const [status, setStatus] = useState<UpdateStatus>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmInterruptTasks, setConfirmInterruptTasks] = useState<NonNullable<UpdateStatus["affected_background_tasks"]>>([]);
   const generation = useRef(0);
   const updateKey = `${target}:${hostId ?? "client"}`;
   const updating = useSyncExternalStore(subscribeUpdates, () => runningUpdates.has(updateKey));
@@ -110,17 +111,26 @@ function UpdateCard({ api, target, title, hostId, machineId, onState }: { api: C
     return () => { stopped = true; clearTimeout(timer); };
   }, [api, target, hostId, active, updating, machineRunning]);
 
-  async function perform(action: UpdateAction, channel?: UpdateChannel) {
+  async function perform(
+    action: UpdateAction,
+    channel?: UpdateChannel,
+    interruptBackgroundTasks = false,
+  ) {
     if (inFlight.current || (runningUpdates.has(updateKey) && action !== "cancel")) return;
     if (action === "apply" && target === "client" && kind === "desktop" && !window.dispatchEvent(new Event("zotigo:before-update", {cancelable: true}))) {
       if (!window.confirm(t("updates.unsaved"))) return;
     }
+    if (action === "apply" && target === "daemon" && !interruptBackgroundTasks && status?.affected_background_tasks?.length) {
+      setConfirmInterruptTasks(status.affected_background_tasks);
+      return;
+    }
     const id = generation.current;
     inFlight.current = true;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setConfirmInterruptTasks([]);
+    let attemptedApply = action === "apply";
     try {
       if (action !== "cancel") markUpdate(updateKey, true);
-      let value = await api.updateComponent(target, action, channel, hostId);
+      let value = await api.updateComponent(target, action, channel, hostId, interruptBackgroundTasks);
       if (action === "prepare") {
         // Keep the explicit destination and request alive when this card unmounts.
         while (value.phase === "preparing") {
@@ -129,10 +139,20 @@ function UpdateCard({ api, target, title, hostId, machineId, onState }: { api: C
           value = await api.updateComponent(target, "status", undefined, hostId);
         }
         if (value.phase === "ready") {
+          if (target === "daemon" && value.affected_background_tasks?.length) {
+            if (generation.current === id) {
+              setStatus(value);
+              setConfirmInterruptTasks(value.affected_background_tasks);
+            }
+            return;
+          }
           const canRestart = target !== "client" || kind !== "desktop"
             || window.dispatchEvent(new Event("zotigo:before-update", {cancelable: true}))
             || window.confirm(t("updates.unsaved"));
-          if (canRestart) value = await api.updateComponent(target, "apply", undefined, hostId);
+          if (canRestart) {
+            attemptedApply = true;
+            value = await api.updateComponent(target, "apply", undefined, hostId);
+          }
         }
       }
       if (generation.current !== id) return;
@@ -141,7 +161,23 @@ function UpdateCard({ api, target, title, hostId, machineId, onState }: { api: C
         value = await api.updateComponent(target, "check", undefined, hostId);
         if (generation.current === id) setStatus(value);
       }
-    } catch (err) { if (generation.current === id) setError(err instanceof Error ? err.message : String(err)); }
+    } catch (err) {
+      if (generation.current !== id) return;
+      if (attemptedApply && target === "daemon" && isBackgroundTasksConflictError(err)) {
+        try {
+          const fresh = await api.updateComponent(target, "status", undefined, hostId);
+          if (generation.current === id) {
+            setStatus(fresh);
+            setConfirmInterruptTasks(fresh.affected_background_tasks ?? []);
+            setError("");
+            return;
+          }
+        } catch {
+          // Fall through to report original error.
+        }
+      }
+      setError(err instanceof Error ? err.message : String(err));
+    }
     finally {
       if (action !== "cancel") markUpdate(updateKey, false);
       if (generation.current === id) { inFlight.current = false; setBusy(false); }
@@ -170,6 +206,16 @@ function UpdateCard({ api, target, title, hostId, machineId, onState }: { api: C
         </div>
       </>}
       {!status && <div className="settings-row"><span><strong>{t("updates.unchecked")}</strong></span>{actionButton}</div>}
+      {confirmInterruptTasks.length > 0 && <div className="settings-row" role="alertdialog" aria-label={t("updates.interruptBackgroundTitle")}>
+        <span>
+          <strong>{t("updates.interruptBackgroundTitle")}</strong>
+          <small>{[...new Set(confirmInterruptTasks.map(task => task.session_title || task.session_id))].join(" · ")}</small>
+        </span>
+        <span style={{ display: "inline-flex", gap: 8 }}>
+          <button type="button" className="settings-secondary-button" disabled={busy} onClick={() => setConfirmInterruptTasks([])}>{t("updates.later")}</button>
+          <button type="button" className="settings-secondary-button" disabled={busy} onClick={() => void perform("apply", undefined, true)}>{t("updates.interruptAndUpgrade")}</button>
+        </span>
+      </div>}
     </div>
     {(error || status?.error) && <p className="settings-section-note error" role="alert">{error || status?.error}</p>}
     {!status && error && <p className="settings-section-note">{t("updates.statusUnavailable")}</p>}

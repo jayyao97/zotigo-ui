@@ -1,6 +1,6 @@
 import type { HostProfile } from "../shared/hosts";
 import type { ClientApi } from "../shared/clientTypes";
-import type { UpdateStatus } from "../shared/updates";
+import { isBackgroundTasksConflictError, type AffectedBackgroundTask, type UpdateStatus } from "../shared/updates";
 import { t } from "../shared/i18n";
 
 export interface UpdateMachine { id: string; host?: HostProfile; includeClient: boolean; }
@@ -35,8 +35,15 @@ function publish(hostId: string, job: MachineJob) {
 }
 const active = (s: UpdateStatus) => ["preparing", "waiting", "applying", "verifying"].includes(s.phase);
 
-export async function updateMachine(api: ClientApi, machine: UpdateMachine, beforeClientApply: () => boolean,
-  pause: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 2000))) {
+export type BackgroundInterruptConfirmer = (tasks: AffectedBackgroundTask[]) => boolean | Promise<boolean>;
+
+export async function updateMachine(
+  api: ClientApi,
+  machine: UpdateMachine,
+  beforeClientApply: () => boolean,
+  pause: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 2000)),
+  confirmBackgroundInterrupt?: BackgroundInterruptConfirmer,
+) {
   const hostId = machine.host?.id;
   const targets: Array<"daemon" | "client"> = [...(machine.host ? ["daemon" as const] : []), ...(machine.includeClient ? ["client" as const] : [])];
   const key = (target: string) => `${target}:${target === "daemon" ? hostId : "client"}`;
@@ -44,8 +51,12 @@ export async function updateMachine(api: ClientApi, machine: UpdateMachine, befo
   for (const target of targets) markUpdate(key(target), true);
   publish(machine.id, {running:true});
   let current: "daemon" | "client" = "daemon";
-  const request = (target: "daemon" | "client", action: "status" | "prepare" | "apply") =>
-    api.updateComponent(target, action, undefined, target === "daemon" ? hostId : undefined);
+  const request = (
+    target: "daemon" | "client",
+    action: "status" | "prepare" | "apply",
+    interruptBackgroundTasks?: boolean,
+  ) =>
+    api.updateComponent(target, action, undefined, target === "daemon" ? hostId : undefined, interruptBackgroundTasks || undefined);
   async function poll(target: "daemon" | "client", done: (s: UpdateStatus) => boolean) {
     let failures = 0;
     while (true) {
@@ -55,6 +66,15 @@ export async function updateMachine(api: ClientApi, machine: UpdateMachine, befo
       catch (error) { if (++failures >= 60) throw error; continue; }
       if (done(value)) return value;
     }
+  }
+  async function confirmInterrupt(tasks: AffectedBackgroundTask[]): Promise<boolean> {
+    if (confirmBackgroundInterrupt) {
+      return await confirmBackgroundInterrupt(tasks);
+    }
+    const list = [...new Set(tasks.map(task => task.session_title || task.session_id))].join(", ");
+    return typeof window !== "undefined" && typeof window.confirm === "function"
+      ? window.confirm(`${t("updates.interruptBackgroundTitle")}\n${list}`)
+      : false;
   }
   try {
     const prepared = new Map<"daemon" | "client", UpdateStatus>();
@@ -81,9 +101,26 @@ export async function updateMachine(api: ClientApi, machine: UpdateMachine, befo
       const ready = prepared.get(target)!;
       if (ready.phase !== "ready") continue;
       if (target === "client" && !beforeClientApply()) throw new Error(t("updates.restartCancelled"));
-      let value: UpdateStatus;
-      try { value = await request(target,"apply"); }
-      catch { value = await poll(target, s => !active(s)); }
+      let interrupt = false;
+      if (target === "daemon" && ready.affected_background_tasks?.length) {
+        if (!(await confirmInterrupt(ready.affected_background_tasks))) throw new Error(t("updates.backgroundInterruptCancelled"));
+        interrupt = true;
+      }
+      let value: UpdateStatus | undefined;
+      try {
+        value = await request(target, "apply", interrupt);
+      } catch (applyErr) {
+        if (target === "daemon" && !interrupt && isBackgroundTasksConflictError(applyErr)) {
+          // A background command started after the status read; ask once, then apply.
+          const latest = await request(target, "status");
+          if (!(await confirmInterrupt(latest.affected_background_tasks ?? []))) throw new Error(t("updates.backgroundInterruptCancelled"));
+          try { value = await request(target, "apply", true); }
+          catch { value = await poll(target, s => !active(s)); }
+        } else {
+          value = await poll(target, s => !active(s));
+        }
+      }
+      if (!value) throw new Error(t("updates.notCompleted"));
       if (active(value)) value = await poll(target, s => !active(s));
       if (value.phase !== "completed" || value.version !== ready.target!.version || value.commit !== ready.target!.commit) {
         throw new Error(value.error || t("updates.notCompleted"));

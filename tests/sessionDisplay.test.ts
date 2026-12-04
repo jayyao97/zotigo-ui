@@ -699,3 +699,34 @@ test("completion notification remains outside collapsed following commands", () 
     assert.deepEqual(projection.resultsByCall.get(contentLocation("callback", 0))?.json, { trigger_id: "cb_1" });
   }
 });
+
+test("late tool_result after turn_completed overrides provisional background_running result", () => {
+  const items = [
+    assistant("call-1", 1, [{ type: "tool_call", tool_call: { id: "exec-1", name: "shell" } }]),
+    assistant("bg-res", 2, [{ type: "tool_result", tool_result: { tool_call_id: "exec-1", tool_name: "shell", text: "Running in background", json: { status: "background_running", process_id: "4200" } } }]),
+    { id: "turn-done", sequence: 3, type: "turn_completed" as const, created_at: "2026-12-02T00:00:00Z" },
+    assistant("late-res", 4, [{ type: "tool_result", tool_result: { tool_call_id: "exec-1", tool_name: "shell", text: "WATCHER_DONE", json: { status: "completed", exit_code: 0 } } }]),
+  ];
+  const projection = buildToolRenderProjection(items);
+  const resolved = projection.resultsByCall.get(contentLocation("call-1", 0));
+  assert.equal(resolved?.text, "WATCHER_DONE");
+  assert.equal(projection.consumedResults.has(contentLocation("late-res", 0)), true);
+});
+
+test("a provisional exit-status-unknown result is replaced by later running and real results", () => {
+  const result = (id: string, sequence: number, text: string, json: Record<string, unknown>) =>
+    assistant(id, sequence, [{ type: "tool_result", tool_result: { tool_call_id: "exec-2", tool_name: "shell", text, json } }]);
+  const items = [
+    assistant("call-2", 1, [{ type: "tool_call", tool_call: { id: "exec-2", name: "shell" } }]),
+    result("unknown", 2, "Exit status not received", { status: "exit_status_unknown" }),
+    { id: "turn-done", sequence: 3, type: "turn_completed" as const, created_at: "2026-12-02T00:00:00Z" },
+    result("running", 4, "Running in background", { status: "background_running", process_id: "77" }),
+  ];
+  const call = contentLocation("call-2", 0);
+  assert.equal(buildToolRenderProjection(items).resultsByCall.get(call)?.text, "Running in background");
+  const done = [...items, result("done", 5, "done", { status: "completed", exit_code: 0 })];
+  const projection = buildToolRenderProjection(done);
+  assert.equal(projection.resultsByCall.get(call)?.text, "done");
+  assert.equal(projection.consumedResults.has(contentLocation("running", 0)), true);
+  assert.equal(projection.consumedResults.has(contentLocation("done", 0)), true);
+});

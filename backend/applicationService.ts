@@ -183,9 +183,9 @@ addWorkspaceSourceToCatalog,
   const settingsHost = <T>(hostId: unknown, run: () => T): T => hostId === undefined || hostId === null
     ? run() : withHost(assertNonEmptyString(hostId, "hostId"), run);
   handle("daemon:get-model-settings", (hostId) => settingsHost(hostId, () => getModelSettings()));
-  handle("updates:component", (target, action, channel, hostId) => {
+  handle("updates:component", (target, action, channel, hostId, interruptBackgroundTasks) => {
     const request = parseUpdateRequest(action, channel);
-    if (target === "daemon") return settingsHost(hostId, () => updateDaemon(request.action, request.channel));
+    if (target === "daemon") return settingsHost(hostId, () => updateDaemon(request.action, request.channel, interruptBackgroundTasks === true));
     if (target !== "client") throw new Error("Invalid update target");
     if (!platform.updateClient) throw new Error("Client updates are unavailable in this installation.");
     return platform.updateClient(request.action, request.channel);

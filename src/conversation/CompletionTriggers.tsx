@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Clock3 } from "lucide-react";
-import type { ClientApi } from "../../shared/clientTypes";
-import { getLocale, t } from "../../shared/i18n";
+import type { ClientApi, CompletionTriggerItem } from "../../shared/clientTypes";
+import { getLocale, t, type MessageKey } from "../../shared/i18n";
 import { useLocale } from "../i18n";
 
-type Trigger = NonNullable<Awaited<ReturnType<ClientApi["listCompletionTriggers"]>>>[number];
+type Trigger = CompletionTriggerItem;
+type TriggerState = "pending" | "fired" | "cancelled" | "expired";
+
+// A fired trigger becomes queued input; show where that callback is.
+function stateLabel(item: Trigger, state: TriggerState): { key: MessageKey; tone: TriggerState } {
+  if (state === "pending") return { key: "completionTriggers.waitingCallback", tone: "pending" };
+  if (state !== "fired") return { key: `completionTriggers.${state}`, tone: state };
+  switch (item.callback_state) {
+    case "queued": return { key: "completionTriggers.callbackQueued", tone: "fired" };
+    case "delivered": return { key: "completionTriggers.callbackDelivered", tone: "fired" };
+    case "cancelled": return { key: "completionTriggers.cancelled", tone: "cancelled" };
+    default: return { key: "completionTriggers.fired", tone: "fired" };
+  }
+}
 
 export function CompletionTriggers({ client, sessionId, active, triggerId, focusRequest }: { client: Pick<ClientApi, "listCompletionTriggers" | "cancelCompletionTrigger">; sessionId: string; active: boolean; triggerId?: string; focusRequest?: object }) {
   useLocale();
@@ -53,9 +66,10 @@ export function CompletionTriggers({ client, sessionId, active, triggerId, focus
       {triggerId && !items.some(item => item.id === triggerId) && <p role="status">{t("completionTriggers.unavailable")}</p>}
       {!items.length && !triggerId && <p>{t("completionTriggers.empty")}</p>}
       {items.map(item => {
-        const state = (item.state ?? "pending") === "pending" && Date.parse(item.expires_at) <= Date.now() ? "expired" : item.state ?? "pending";
+        const state: TriggerState = (item.state ?? "pending") === "pending" && Date.parse(item.expires_at) <= Date.now() ? "expired" : item.state ?? "pending";
+        const label = stateLabel(item, state);
         return <article key={item.id} ref={item.id === triggerId ? focused : undefined} className={`completion-card ${item.id === triggerId ? "selected" : ""}`}>
-          <header><strong>{item.title}</strong><span className={`completion-state ${state}`}>{t(`completionTriggers.${state}`)}</span></header>
+          <header><strong>{item.title}</strong><span className={`completion-state ${label.tone}`}>{t(label.key)}</span></header>
           {item.watch_session_id && <p>{t("completionTriggers.watching", { p0: item.watch_session_id })}</p>}
           <div className="completion-followup"><span>{t("completionTriggers.followup")}</span><p>{item.on_fire}</p></div>
           <footer><small title={t("completionTriggers.expires", { p0: new Date(item.expires_at).toLocaleString(getLocale()) })}><Clock3 size={12} />{t("completionTriggers.expires", { p0: new Date(item.expires_at).toLocaleString(getLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) })}</small>

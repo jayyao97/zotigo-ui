@@ -6,12 +6,22 @@ import { expectRecord, expectArray, expectStringArray, expectBoolean, expectStri
 import { ZotigodRequestError, requestJSON } from "./http";
 import { parseAgentKind } from "./sessionParsers";
 
-export async function updateDaemon(action: UpdateAction, channel?: UpdateChannel) {
+export async function updateDaemon(
+  action: UpdateAction,
+  channel?: UpdateChannel,
+  interruptBackgroundTasks?: boolean,
+) {
   try {
-    return parseUpdateStatus(await requestJSON("/updates", action === "status" ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({action, channel})}));
+    const body: Record<string, unknown> = { action };
+    if (channel !== undefined) body.channel = channel;
+    if (interruptBackgroundTasks) body.interrupt_background_tasks = true;
+    return parseUpdateStatus(await requestJSON("/updates", action === "status" ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}));
   } catch (error) {
     if (error instanceof ZotigodRequestError && (error.status === 404 || error.status === 405)) {
       throw new Error("This daemon does not support the update API. Upgrade it once with the current installer.");
+    }
+    if (error instanceof ZotigodRequestError && error.status === 409 && (error.code === "background_tasks_active" || error.body.includes("background_tasks_active"))) {
+      throw new Error(`background_tasks_active: ${error.body}`);
     }
     throw error;
   }
