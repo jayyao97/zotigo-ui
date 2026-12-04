@@ -548,6 +548,10 @@ export function buildToolRenderProjection(items: DisplayItem[]): ToolRenderProje
   const progressByCall = new Map<string, string>();
   const consumedResults = new Set<string>();
   let pending = new Map<string, string[]>();
+  // A command that outlived its turn first gets a provisional result
+  // (running in background, or exit status not received). Later results for
+  // the same call, even after the turn, replace it on the original call.
+  const provisionalCallLocations = new Map<string, string>();
 
   for (const item of items) {
     if (item.type === "turn_started" || isFinalTurnItem(item)) {
@@ -579,9 +583,21 @@ export function buildToolRenderProjection(items: DisplayItem[]): ToolRenderProje
         runningSpawns.delete(resultId);
         const calls = pending.get(resultId);
         const callLocation = calls?.shift();
+        const status = result.json && typeof result.json === "object" && !Array.isArray(result.json)
+          ? (result.json as Record<string, unknown>).status : undefined;
+        const provisional = status === "background_running" || status === "exit_status_unknown";
         if (callLocation) {
           resultsByCall.set(callLocation, result);
           consumedResults.add(location);
+          if (provisional) provisionalCallLocations.set(resultId, callLocation);
+          else provisionalCallLocations.delete(resultId);
+        } else {
+          const provisionalLocation = provisionalCallLocations.get(resultId);
+          if (provisionalLocation) {
+            resultsByCall.set(provisionalLocation, result);
+            consumedResults.add(location);
+            if (!provisional) provisionalCallLocations.delete(resultId);
+          }
         }
       }
     }

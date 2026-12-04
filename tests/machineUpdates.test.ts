@@ -114,3 +114,51 @@ test("a remote default daemon stays separate from the client machine",async()=>{
   assert.deepEqual(calls,[["daemon","status","local"],["daemon","prepare","local"],["daemon","apply","local"]]);
   assert.equal(machineJob("daemon:local")?.completed,true);
 });
+
+test("machine update confirms affected background tasks and handles late 409 conflict without treating as disconnect",async()=>{
+  const calls:Array<[string,string,boolean|undefined]>=[];
+  let confirmedTasks:string[]=[];
+  let state:UpdateStatus={...initial("daemon"),phase:"ready",affected_background_tasks:[{session_id:"s1",item_id:"exec-1",session_title:"Wait for 3 reviews"}]};
+  const api={updateComponent:async(target:string,action:string,_channel?:string,_hostId?:string,interrupt?:boolean)=>{
+    calls.push([target,action,interrupt]);
+    if(action==="apply"){
+      if(!interrupt) throw new Error("background_tasks_active: confirm interrupt_background_tasks");
+      state={...state,phase:"completed",version:"1.0.1",commit:"new",target:undefined,affected_background_tasks:undefined};
+    }
+    return state;
+  }} as unknown as ClientApi;
+
+  await updateMachine(api,remoteMachine,()=>true,noWait,(tasks)=>{
+    confirmedTasks=tasks.map(t=>t.session_title||t.session_id);
+    return true;
+  });
+  assert.deepEqual(confirmedTasks,["Wait for 3 reviews"]);
+  assert.deepEqual(calls,[["daemon","status",undefined],["daemon","apply",true]]);
+  assert.equal(machineJob("remote")?.completed,true);
+
+  // Late 409 case: status initially has no tasks, then apply returns 409 background_tasks_active.
+  calls.length=0;
+  confirmedTasks=[];
+  let lateState:UpdateStatus={...initial("daemon"),phase:"ready"};
+  let applyAttempt=0;
+  const lateApi={updateComponent:async(target:string,action:string,_channel?:string,_hostId?:string,interrupt?:boolean)=>{
+    calls.push([target,action,interrupt]);
+    if(action==="apply"){
+      applyAttempt++;
+      if(applyAttempt===1 && !interrupt){
+        lateState={...lateState,affected_background_tasks:[{session_id:"s2",item_id:"exec-2",session_title:"Late watcher"}]};
+        throw new Error("background_tasks_active: confirm interrupt_background_tasks");
+      }
+      lateState={...lateState,phase:"completed",version:"1.0.1",commit:"new",target:undefined,affected_background_tasks:undefined};
+    }
+    return lateState;
+  }} as unknown as ClientApi;
+
+  await updateMachine(lateApi,remoteMachine,()=>true,noWait,(tasks)=>{
+    confirmedTasks=tasks.map(t=>t.session_title||t.session_id);
+    return true;
+  });
+  assert.deepEqual(confirmedTasks,["Late watcher"]);
+  assert.deepEqual(calls,[["daemon","status",undefined],["daemon","apply",undefined],["daemon","status",undefined],["daemon","apply",true]]);
+  assert.equal(machineJob("remote")?.completed,true);
+});

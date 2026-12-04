@@ -231,3 +231,60 @@ test("reopening updates preserves a running job's terminal state and clears conn
     dom.window.close();
   }
 });
+
+test("single-card prepare auto-apply handles 409 background_tasks_active and applies after acknowledgement",async()=>{
+  const dom=new JSDOM('<div id="root"></div>',{url:"https://zotigo.test"});
+  const globals={window:dom.window,document:dom.window.document,Event:dom.window.Event,IS_REACT_ACT_ENVIRONMENT:true};
+  const previous=Object.fromEntries(Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
+  for(const [key,value] of Object.entries(globals))Object.defineProperty(globalThis,key,{value,configurable:true});
+  const root=createRoot(document.getElementById("root")!);
+  const hosts=[{id:"remote",name:"Remote",baseUrl:"https://remote.example:8766",hasToken:true}];
+  let daemonState:UpdateStatus={...status,component:"daemon",phase:"idle",target:{version:"1.0.1",commit:"new"},checked_at:new Date().toISOString()};
+  let acknowledged=false;
+  const api={updateComponent:async(target:string,action:string,_channel?:string,_hostId?:string,interrupt?:boolean)=>{
+    if(target!=="daemon") return {...status,component:"desktop",phase:"idle",checked_at:new Date().toISOString()};
+    if(action==="prepare"){
+      daemonState={...daemonState,phase:"ready"};
+      return daemonState;
+    }
+    if(action==="apply"){
+      if(!interrupt){
+        // Listener appeared right after prepare finished, before auto-apply landed.
+        daemonState={...daemonState,affected_background_tasks:[{session_id:"s9",item_id:"exec-late",session_title:"Fresh watcher"}]};
+        throw new Error("background_tasks_active: confirm interrupt_background_tasks");
+      }
+      acknowledged=true;
+      daemonState={...daemonState,phase:"completed",version:"1.0.1",commit:"new",target:undefined,affected_background_tasks:undefined};
+      return daemonState;
+    }
+    return daemonState;
+  }} as unknown as ClientApi;
+
+  try{
+    await act(async()=>root.render(<ClientContext.Provider value={{api,kind:"desktop"}}><UpdateSettings hosts={hosts} api={api}/></ClientContext.Provider>));
+    // Switch target dropdown to Remote daemon
+    const picker=document.querySelector<HTMLSelectElement>('[aria-label="Update target"]')!;
+    await act(async()=>{picker.value="remote";picker.dispatchEvent(new dom.window.Event("change",{bubbles:true}));});
+
+    // Click single-card "Update now" (triggers prepare -> auto-apply -> 409 -> confirmation dialog)
+    const visibleSection=[...document.querySelectorAll("section")].find(section=>!section.closest("[hidden]"))!;
+    const updateBtn=[...visibleSection.querySelectorAll<HTMLButtonElement>("button")].find(b=>b.textContent==="Update now")!;
+    await act(async()=>{updateBtn.click();});
+
+    // Confirmation dialog must appear with the newly detected watcher and NO raw error alert.
+    const dialog=visibleSection.querySelector('[role="alertdialog"]');
+    assert.ok(dialog,"expected confirmation dialog after prepare auto-apply 409");
+    assert.match(dialog!.textContent!,/Fresh watcher/);
+    assert.equal(visibleSection.querySelector('[role="alert"]'),null);
+
+    // Click "Upgrade and interrupt" -> applies with the acknowledgement and completes.
+    const confirmBtn=[...dialog!.querySelectorAll<HTMLButtonElement>("button")].find(b=>b.textContent==="Upgrade and interrupt")!;
+    await act(async()=>{confirmBtn.click();});
+    assert.equal(acknowledged,true);
+    assert.equal(visibleSection.querySelector('[role="alertdialog"]'),null);
+  } finally {
+    await act(async()=>root.unmount());markUpdate("daemon:remote",false);
+    for(const [key,descriptor] of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}
+    dom.window.close();
+  }
+});

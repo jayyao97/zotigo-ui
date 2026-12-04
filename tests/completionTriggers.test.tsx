@@ -25,6 +25,8 @@ test("completion API supports old daemons and validates results", async () => {
     assert.equal(await listCompletionTriggers("s"), null);
     status = 200; payload = { items: [{ id: "cb_1", title: "Build", on_fire: "Read the result", expires_at: "2030-01-01T00:00:00Z", policy: "private", token: "must-not-forward" }] };
     assert.deepEqual(await listCompletionTriggers("s"), [{ id: "cb_1", title: "Build", on_fire: "Read the result", expires_at: "2030-01-01T00:00:00Z" }]);
+    payload = { items: [{ id: "cb_1", title: "Build", on_fire: "Read the result", expires_at: "2030-01-01T00:00:00Z", state: "fired", delivery_mode: "queue", callback_state: "queued", listener_state: "running" }] };
+    assert.deepEqual(await listCompletionTriggers("s"), [{ id: "cb_1", title: "Build", on_fire: "Read the result", expires_at: "2030-01-01T00:00:00Z", state: "fired", delivery_mode: "queue", callback_state: "queued" }]);
     assert.equal(paths.at(-1), "GET /sessions/s/completion-triggers?include_history=true");
     await listCompletionTriggers("s", "old/id");
     assert.equal(paths.at(-1), "GET /sessions/s/completion-triggers?include_history=true&target=old%2Fid");
@@ -68,6 +70,29 @@ test("pending callback is visible, cancellable, and labelled as automation", asy
     assert.match(document.body.textContent!, /Cancelled/);
     assert.equal(document.querySelector("button"), null);
     assert.equal(formatChannelOrigin({ source: "completion_trigger", conversation_name: "Build", actor: { id: "cb_1", role: "automation" } }), "Background task notification · Build");
+  } finally {
+    await act(async () => root.unmount()); dom.window.close();
+    for (const [key, value] of Object.entries(previous)) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key); }
+  }
+});
+
+test("cards show where the callback is, without listener state", async () => {
+  const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true });
+  const globals = { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
+  const previous = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true });
+  const root = createRoot(document.getElementById("root")!);
+  const card = (id: string, state: "pending" | "fired", callback_state?: "waiting" | "queued" | "delivered" | "cancelled") =>
+    ({ id, title: id, on_fire: "go", expires_at: "2030-01-01T00:00:00Z", state, callback_state });
+  const client = {
+    listCompletionTriggers: async () => [card("waiting", "pending", "waiting"), card("queued", "fired", "queued"), card("delivered", "fired", "delivered"), card("removed", "fired", "cancelled")],
+    cancelCompletionTrigger: async () => {},
+  };
+  try {
+    await act(async () => root.render(<CompletionTriggers client={client} sessionId="session" active={true} />));
+    const labels = Object.fromEntries([...document.querySelectorAll("article")].map(article => [article.querySelector("strong")!.textContent, article.querySelector(".completion-state")!.textContent]));
+    assert.deepEqual(labels, { waiting: "Waiting for callback", queued: "Callback queued", delivered: "Callback delivered", removed: "Cancelled" });
+    assert.equal(document.querySelectorAll("button").length, 1, "only the pending card can cancel its notification");
   } finally {
     await act(async () => root.unmount()); dom.window.close();
     for (const [key, value] of Object.entries(previous)) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key); }
