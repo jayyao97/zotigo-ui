@@ -420,6 +420,12 @@ export interface ClientApi {
   listQueuedInputs(id: string): Promise<import("./zotigod").QueuedInput[] | null>;
   listCompletionTriggers(id: string, targetId?: string): Promise<CompletionTriggerItem[] | null>;
   cancelCompletionTrigger(id: string, triggerId: string): Promise<void>;
+  /** `null` when the daemon does not support schedules. */
+  listSchedules(filter?: import("./schedules").ScheduleFilter): Promise<import("./schedules").Schedule[] | null>;
+  createSchedule(input: import("./schedules").ScheduleCreateInput): Promise<import("./schedules").Schedule>;
+  updateSchedule(id: string, input: import("./schedules").ScheduleUpdateInput): Promise<import("./schedules").Schedule>;
+  deleteSchedule(id: string): Promise<void>;
+  runSchedule(id: string): Promise<import("./schedules").ScheduleRun>;
   editQueuedInput(id: string, itemId: string, revision: number, text: string, imageIndices?: number[]): Promise<void>;
   deleteQueuedInput(id: string, itemId: string, revision: number): Promise<void>;
   resumeInputQueue(id: string): Promise<void>;

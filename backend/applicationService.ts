@@ -67,6 +67,11 @@ import {
 	listChannelConversations,
 	updateChannelConversation,
 	listChannelMessages,
+  listSchedules,
+  createSchedule,
+  updateSchedule,
+  deleteSchedule,
+  runSchedule,
 } from "./zotigod";
 import { createFirstMessageDeliveries } from "./firstMessageDeliveries";
 import type {
@@ -104,6 +109,8 @@ import {
   assertInteractionAnswers,
   assertChannelConnectionInput,
   assertChannelConversationInput,
+  assertScheduleCreateInput,
+  assertScheduleUpdateInput,
   assertSessionItemsQuery,
   assertStringArray,
   assertRecord,
@@ -221,6 +228,17 @@ addWorkspaceSourceToCatalog,
 	handle("channels:list-conversations", (connectionId) => listChannelConversations(connectionId == null ? undefined : assertNonEmptyString(connectionId, "connectionId")));
 	handle("channels:update-conversation", (id, input) => updateChannelConversation(assertNonEmptyString(id, "id"), assertChannelConversationInput(input)));
 	handle("channels:list-messages", (id) => listChannelMessages(assertNonEmptyString(id, "id")));
+  handle("schedules:list", (filter) => {
+    const record = filter == null ? {} : assertRecord(filter, "schedule filter");
+    return listSchedules({
+      workspaceId: record.workspaceId == null ? undefined : assertNonEmptyString(record.workspaceId, "workspaceId"),
+      sessionId: record.sessionId == null ? undefined : assertNonEmptyString(record.sessionId, "sessionId"),
+    });
+  });
+  handle("schedules:create", (input) => createSchedule(assertScheduleCreateInput(input)));
+  handle("schedules:update", (id, input) => updateSchedule(assertNonEmptyString(id, "id"), assertScheduleUpdateInput(input)));
+  handle("schedules:delete", (id) => deleteSchedule(assertNonEmptyString(id, "id")));
+  handle("schedules:run", (id) => runSchedule(assertNonEmptyString(id, "id")));
   handle("sessions:list", () => listSessions());
   handle("sessions:get", (id) => getSession(assertString(id, "id")));
   handle("sessions:pause", (id, turnId) =>

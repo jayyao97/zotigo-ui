@@ -4,6 +4,10 @@ export interface ChannelsNavigation {
   channelsOpen: boolean;
   repositoriesOpen: boolean;
   setRepositoriesOpen: Dispatch<SetStateAction<boolean>>;
+  scheduledOpen: boolean;
+  setScheduledOpen: Dispatch<SetStateAction<boolean>>;
+  /** Leaves the repository library and Scheduled pages. */
+  closePages: () => void;
   channelsSidebarActive: boolean;
   channelsSessionVisible: boolean;
   setChannelsSessionVisible: Dispatch<SetStateAction<boolean>>;
@@ -16,11 +20,13 @@ export interface ChannelsNavigation {
   leaveChannelsImmediately: () => void;
 }
 
-// Owns the channels / repository-library page switch and the sidebar transition into and out of
+// Owns the channels / repository-library / Scheduled page switch and the sidebar transition into and out of
 // channels: the open flags, the transition timer and animation frames, and their cleanup on unmount.
 export function useChannelsNavigation(): ChannelsNavigation {
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [repositoriesOpen, setRepositoriesOpen] = useState(false);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
+  const closePages = useCallback(() => { setRepositoriesOpen(false); setScheduledOpen(false); }, []);
   const [channelsSidebarActive, setChannelsSidebarActive] = useState(false);
   const [channelsSessionVisible, setChannelsSessionVisible] = useState(false);
   const channelsTransitionTimer = useRef<number | null>(null);
@@ -34,7 +40,7 @@ export function useChannelsNavigation(): ChannelsNavigation {
     channelsEntryFrames.current = [];
   }, []);
   const openChannels = useCallback(() => {
-    setRepositoriesOpen(false);
+    closePages();
     if (channelsOpen && channelsSidebarActive) return;
     channelsNavigationRequest.current++;
     cancelChannelsTransition();
@@ -49,7 +55,7 @@ export function useChannelsNavigation(): ChannelsNavigation {
       channelsEntryFrames.current = [second];
     });
     channelsEntryFrames.current = [first];
-  }, [cancelChannelsTransition, channelsOpen, channelsSidebarActive]);
+  }, [cancelChannelsTransition, channelsOpen, channelsSidebarActive, closePages]);
   const closeChannels = useCallback(() => {
     channelsNavigationRequest.current++;
     cancelChannelsTransition();
@@ -62,20 +68,20 @@ export function useChannelsNavigation(): ChannelsNavigation {
     }, 200);
   }, [cancelChannelsTransition]);
   const leaveChannelsImmediately = useCallback(() => {
-    setRepositoriesOpen(false);
+    closePages();
     channelsNavigationRequest.current++;
     cancelChannelsTransition();
     setChannelsSidebarActive(false);
     setChannelsOpen(false);
     setChannelsSessionVisible(false);
-  }, [cancelChannelsTransition]);
+  }, [cancelChannelsTransition, closePages]);
   useEffect(() => () => {
     channelsNavigationRequest.current++;
     cancelChannelsTransition();
   }, [cancelChannelsTransition]);
 
   return {
-    channelsOpen, repositoriesOpen, setRepositoriesOpen, channelsSidebarActive, channelsSessionVisible, setChannelsSessionVisible,
+    channelsOpen, repositoriesOpen, setRepositoriesOpen, scheduledOpen, setScheduledOpen, closePages, channelsSidebarActive, channelsSessionVisible, setChannelsSessionVisible,
     channelsNavigationRequest, channelsEntryButton, openChannels, closeChannels, leaveChannelsImmediately,
   };
 }

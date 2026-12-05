@@ -61,7 +61,7 @@ export function health(signal?: AbortSignal): Promise<HealthResponse> {
   return requestJSON("/health", { signal }).then(parseHealthResponse);
 }
 
-export function jsonRequest(method: "POST" | "PUT", payload: Record<string, unknown>): RequestInit {
+export function jsonRequest(method: "POST" | "PUT" | "PATCH", payload: Record<string, unknown>): RequestInit {
   return { method, body: JSON.stringify(payload), headers: { "Content-Type": "application/json" } };
 }
 

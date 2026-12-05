@@ -5,25 +5,30 @@ import { t } from "../../shared/i18n/index";
 export function SidebarUtilityNav({
   channelsOpen,
   repositoriesOpen,
+  scheduledOpen,
   channelsEntryButton,
   onHome,
+  onScheduled,
   onChannels,
   onRepositories,
 }: {
   channelsOpen: boolean;
   repositoriesOpen: boolean;
+  scheduledOpen: boolean;
   channelsEntryButton: RefObject<HTMLButtonElement | null>;
   onHome: () => void;
+  onScheduled: () => void;
   onChannels: () => void;
   onRepositories: () => void;
 }) {
+  const home = !channelsOpen && !repositoriesOpen && !scheduledOpen;
   return (
         <nav className="utility-nav" aria-label={t("app.navigation")}>
-          <button type="button" aria-label={t("app.home")} aria-pressed={!channelsOpen && !repositoriesOpen} className={!channelsOpen && !repositoriesOpen ? "selected" : ""} onClick={onHome}>
+          <button type="button" aria-label={t("app.home")} aria-pressed={home} className={home ? "selected" : ""} onClick={onHome}>
             <House size={18} strokeWidth={1.8} />
             <span className="utility-nav-label">{t("app.home")}</span>
           </button>
-          <button type="button" aria-disabled="true" aria-label={t("app.scheduledNotAvailableYet")} className="utility-placeholder">
+          <button type="button" aria-label={t("app.scheduled")} aria-pressed={scheduledOpen} className={scheduledOpen ? "selected" : ""} onClick={onScheduled}>
             <CalendarClock size={15} strokeWidth={1.8} />
             <span className="utility-nav-label">{t("app.scheduled")}</span>
           </button>

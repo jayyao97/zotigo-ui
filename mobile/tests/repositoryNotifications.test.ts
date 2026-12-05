@@ -32,15 +32,15 @@ test("notification history and cancellation encode IDs; old daemons are unsuppor
   });
   assert.equal((await client.listCompletionTriggers("s/a"))?.[0].state, "fired");
   await client.cancelCompletionTrigger("s/a", "trigger/b");
-  assert.match(calls[0], /s%2Fa\/completion-triggers\?include_history=true$/);
-  assert.match(calls[1], /^DELETE .*s%2Fa\/completion-triggers\/trigger%2Fb$/);
+  assert.match(calls[0], /s%2Fa\/triggers\?include_history=true$/);
+  assert.match(calls[1], /^DELETE .*s%2Fa\/triggers\/trigger%2Fb$/);
   for (status of [404, 405]) assert.equal(await client.listCompletionTriggers("s"), null);
   status = 401;
   await assert.rejects(client.listCompletionTriggers("s"), error => error instanceof ApiError && error.status === 401);
 });
 
  test("unknown notification states and branch kinds fail at the transport boundary", async () => {
-   const client = new DaemonClient(host, async url => Response.json({ code: "ok", data: url.includes("completion-triggers") ? { items: [{ id: "a", title: "Build", on_fire: "Report", expires_at: "2099-01-01", state: "unknown" }] } : { branches: [{ name: "main", ref: "main", kind: "unknown" }] } }));
+   const client = new DaemonClient(host, async url => Response.json({ code: "ok", data: url.includes("/triggers") ? { items: [{ id: "a", title: "Build", on_fire: "Report", expires_at: "2099-01-01", state: "unknown" }] } : { branches: [{ name: "main", ref: "main", kind: "unknown" }] } }));
    await assert.rejects(client.listCompletionTriggers("s"), /Invalid completion triggers/);
    await assert.rejects(client.repositoryBranches("p", "s"), /Invalid repository branches/);
  });

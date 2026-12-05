@@ -132,3 +132,20 @@ test("queued messages edit and delete by revision and lock once sending", async 
     for (const [key, descriptor] of Object.entries(previous)) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); }
   }
 });
+
+test("trigger notifications in the queue have no edit action", async () => {
+  const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true });
+  const globals = { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
+  const previous = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true });
+  const root = createRoot(document.getElementById("root")!);
+  const item = (id: string): QueuedInput => ({ id, sequence: 0, type: "message", text: id, created_at: "", revision: 1, state: "queued", editable: true });
+  const client = { listQueuedInputs: async () => [item("trigger:tr_1"), item("user")], editQueuedInput: async () => {}, deleteQueuedInput: async () => {}, resumeInputQueue: async () => {}, sendQueuedInput: async () => {} };
+  try {
+    await act(async () => root.render(<InputQueue client={client} sessionId="s" refresh={0} active={false} pending={[]} />));
+    assert.equal(document.querySelectorAll('[aria-label="Edit queued message"]').length, 1);
+  } finally {
+    await act(async () => root.unmount()); dom.window.close();
+    for (const [key, value] of Object.entries(previous)) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key); }
+  }
+});

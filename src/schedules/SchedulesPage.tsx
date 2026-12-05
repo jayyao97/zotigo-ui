@@ -1,0 +1,394 @@
+import { CalendarClock, ChevronDown, ChevronRight, Pause, Pencil, Play, Plus, RotateCw, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import type { ChannelRuntime } from "../../shared/channels";
+import type { ClientApi, DaemonSessionBinding, DesktopConversation, DesktopProject, DesktopWorkspace } from "../../shared/clientTypes";
+import { t, type MessageKey } from "../../shared/i18n/index";
+import { browserTimeZone, describeScheduleFrequency, formatScheduleDate, frequencyTiming, scheduleFrequency, toLocalDateTimeInput, weekdayName, type ScheduleFrequency, type ScheduleFrequencyKind } from "../../shared/scheduleFrequency";
+import type { Schedule, ScheduleCreateInput, ScheduleRun, ScheduleUpdateInput } from "../../shared/schedules";
+import { approvalPolicyLabel } from "../../shared/approvalPolicy";
+import type { AgentCatalogEntry, ApprovalPolicy } from "../../shared/zotigod";
+import { ChannelDefaultRuntime, runtimeLabel } from "../channels/ChannelRuntimeSetting";
+import { ConfirmActionDialog } from "../ConfirmActionDialog";
+import { useLocale } from "../i18n";
+import type { ModelFavoritesControl } from "../modelFavorites";
+
+type ScheduleClient = Pick<ClientApi, "listSchedules" | "createSchedule" | "updateSchedule" | "deleteSchedule" | "runSchedule">;
+
+const refreshInterval = 30_000;
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+/** Polls `listSchedules` while active, pausing in hidden tabs. `null` items mean unsupported. */
+function useSchedules(client: Pick<ClientApi, "listSchedules">, active: boolean) {
+  const [items, setItems] = useState<Schedule[] | null>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const request = useRef(0);
+  const refresh = useCallback(async () => {
+    const current = ++request.current;
+    try {
+      const result = await client.listSchedules();
+      if (current !== request.current) return;
+      setItems(result); setError("");
+    } catch (err) {
+      if (current === request.current) setError(errorText(err));
+    } finally {
+      if (current === request.current) setLoaded(true);
+    }
+  }, [client]);
+  useEffect(() => {
+    if (!active) return;
+    void refresh();
+    const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") void refresh(); }, refreshInterval);
+    const visible = () => { if (document.visibilityState !== "hidden") void refresh(); };
+    document.addEventListener("visibilitychange", visible);
+    return () => { request.current++; window.clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
+  }, [active, refresh]);
+  return { items, loaded, error, refresh };
+}
+
+function scheduleRuntime(schedule: Schedule): ChannelRuntime | undefined {
+  if (!schedule.agent) return undefined;
+  return { agent: schedule.agent === "codex" ? "codex" : "zotigo", profile_name: schedule.profile, model: schedule.model, reasoning_effort: schedule.reasoning_effort };
+}
+
+function StateBadge({ schedule }: { schedule: Schedule }) {
+  const key: MessageKey = schedule.state === "active" ? "schedules.state.active" : schedule.state === "paused" ? "schedules.state.paused" : "schedules.state.completed";
+  return <span className={`schedule-state ${schedule.state}`} title={schedule.paused_reason || undefined}>{t(key)}</span>;
+}
+
+const runStatusKey = (run: ScheduleRun): MessageKey => `schedules.run.${run.status}`;
+
+
+interface SchedulesPageProps {
+  client: ScheduleClient;
+  projects: DesktopProject[];
+  workspaces: DesktopWorkspace[];
+  conversations: DesktopConversation[];
+  bindings: DaemonSessionBinding[];
+  favorites: Omit<ModelFavoritesControl, "select">;
+  agents: AgentCatalogEntry[];
+  sessionTitle: (sessionId: string) => string | undefined;
+  onOpenSession: (sessionId: string) => Promise<void>;
+}
+
+/** Global Scheduled page: every schedule on the host, grouped by project and workspace. */
+export function SchedulesPage({ client, projects, workspaces, conversations, bindings, favorites, agents, sessionTitle, onOpenSession }: SchedulesPageProps) {
+  useLocale();
+  const { items, loaded, error, refresh } = useSchedules(client, true);
+  const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
+  // Confirmations fade; errors stay until the next action.
+  useEffect(() => {
+    if (!status || status.error) return;
+    const timer = window.setTimeout(() => setStatus(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [editing, setEditing] = useState<Schedule | "new" | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Schedule | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const workspaceById = useMemo(() => new Map(workspaces.map(workspace => [workspace.id, workspace])), [workspaces]);
+  const groups = useMemo(() => {
+    const projectOrder = new Map(projects.map((project, index) => [project.id, index]));
+    const workspaceOrder = new Map(workspaces.map((workspace, index) => [workspace.id, index]));
+    const byProject = new Map<string, { id: string; name: string; workspaces: Map<string, { id: string; name: string; schedules: Schedule[] }> }>();
+    for (const schedule of items ?? []) {
+      const workspace = workspaceById.get(schedule.workspace_id);
+      const projectId = workspace?.project_id ?? "";
+      const project = byProject.get(projectId) ?? { id: projectId, name: projects.find(value => value.id === projectId)?.name || projectId || t("schedules.unknownProject"), workspaces: new Map() };
+      byProject.set(projectId, project);
+      const group = project.workspaces.get(schedule.workspace_id) ?? { id: schedule.workspace_id, name: workspace?.title || schedule.workspace_id, schedules: [] };
+      project.workspaces.set(schedule.workspace_id, group);
+      group.schedules.push(schedule);
+    }
+    const rank = (order: Map<string, number>, id: string) => order.get(id) ?? Number.MAX_SAFE_INTEGER;
+    return [...byProject.values()].sort((a, b) => rank(projectOrder, a.id) - rank(projectOrder, b.id))
+      .map(project => ({ ...project, workspaces: [...project.workspaces.values()].sort((a, b) => rank(workspaceOrder, a.id) - rank(workspaceOrder, b.id)) }));
+  }, [items, projects, workspaces, workspaceById]);
+
+  async function runAction<T>(schedule: Schedule, action: () => Promise<T>, success?: (result: T) => string) {
+    setBusyId(schedule.id); setStatus(null);
+    try {
+      const result = await action();
+      // A run is reported over a successful request; its own status decides.
+      const failed = (result as { status?: string } | undefined)?.status === "failed";
+      if (success) setStatus({ text: success(result), error: failed });
+    }
+    catch (err) { setStatus({ text: errorText(err), error: true }); }
+    finally { setBusyId(null); void refresh(); }
+  }
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setBusyId(deleteTarget.id); setDeleteError(null);
+    try { await client.deleteSchedule(deleteTarget.id); setDeleteTarget(null); }
+    catch (err) { setDeleteError(errorText(err)); }
+    finally { setBusyId(null); void refresh(); }
+  }
+  const openSession = (id: string) => { void onOpenSession(id).catch((err: unknown) => setStatus({ text: errorText(err), error: true })); };
+  const sessionLink = (id: string) => <button type="button" className="schedule-link" title={id} onClick={() => openSession(id)}>{sessionTitle(id) || id}</button>;
+
+  return <div className="schedules">
+    <div className="schedules-toolbar">
+      <button type="button" className="dialog-submit" disabled={items === null} onClick={() => setEditing("new")}><Plus size={14} />{t("schedules.new")}</button>
+    </div>
+    {error ? <p className="schedules-status error" role="alert">{error}</p>
+      : status && <p className={status.error ? "schedules-status error" : "schedules-status"} role={status.error ? "alert" : "status"}>{status.text}</p>}
+    {!loaded ? <p className="schedules-empty" role="status">{t("schedules.loading")}</p>
+      : items === null ? <p className="schedules-empty">{t("schedules.unsupported")}</p>
+        : items.length === 0 ? <div className="schedules-empty"><CalendarClock size={20} /><p>{t("schedules.empty")}</p></div>
+          : groups.map(project => <section key={project.id || "unknown"} className="schedule-project" aria-label={project.name}>
+            <h2>{project.name}</h2>
+            {project.workspaces.map(workspace => <div key={workspace.id} className="schedule-workspace">
+              <h3>{workspace.name}</h3>
+              {workspace.schedules.map(schedule => {
+                const busy = busyId === schedule.id;
+                const runs = [...schedule.runs].reverse();
+                const last = runs[0];
+                const open = expanded.has(schedule.id);
+                const runtime = schedule.target === "new_session" ? scheduleRuntime(schedule) : undefined;
+                return <article key={schedule.id} className="schedule-card" aria-label={schedule.title}>
+                  <header>
+                    <strong>{schedule.title}</strong>
+                    <StateBadge schedule={schedule} />
+                  </header>
+                  {schedule.state === "paused" && schedule.paused_reason && <p className="schedule-paused-reason">{t("schedules.pausedReason", { reason: schedule.paused_reason })}</p>}
+                  <p className="schedule-prompt">{schedule.prompt}</p>
+                  <dl className="schedule-meta">
+                    <div><dt>{t("schedules.frequency")}</dt><dd>{describeScheduleFrequency(schedule)}</dd></div>
+                    <div><dt>{t("schedules.target")}</dt><dd>{schedule.target === "this_session" && schedule.session_id
+                      ? <>{t("schedules.intoSessionLabel")} {sessionLink(schedule.session_id)}</>
+                      : <>{t("schedules.newSessionEachRun")}{runtime && <span className="schedule-runtime"> · {runtimeLabel(runtime)}</span>}{schedule.approval_policy && <span className="schedule-runtime"> · {approvalPolicyLabel(schedule.approval_policy as ApprovalPolicy)}</span>}</>}</dd></div>
+                    {schedule.created_by_session_id && <div><dt>{t("schedules.createdBy")}</dt><dd>{sessionLink(schedule.created_by_session_id)}</dd></div>}
+                    {schedule.next_run_at && schedule.state === "active" && <div><dt>{t("schedules.nextRun")}</dt><dd>{formatScheduleDate(schedule.next_run_at)}</dd></div>}
+                    {last && <div><dt>{t("schedules.lastRun")}</dt><dd><span className={`schedule-run-status ${last.status}`}>{t(runStatusKey(last))}</span> · {formatScheduleDate(last.at)}</dd></div>}
+                  </dl>
+                  <footer>
+                    {schedule.state !== "completed" && (schedule.state === "active"
+                      ? <button type="button" disabled={busy} onClick={() => void runAction(schedule, () => client.updateSchedule(schedule.id, { state: "paused" }))}><Pause size={14} />{t("schedules.pause")}</button>
+                      : <button type="button" disabled={busy} onClick={() => void runAction(schedule, () => client.updateSchedule(schedule.id, { state: "active" }))}><Play size={14} />{t("schedules.resume")}</button>)}
+                    <button type="button" disabled={busy || (schedule.state === "paused" && schedule.target === "this_session")}
+                      title={schedule.state === "paused" && schedule.target === "this_session" ? t("schedules.resumeToRun") : undefined}
+                      onClick={() => void runAction(schedule, () => client.runSchedule(schedule.id), run => run.status === "failed" || run.status === "skipped"
+                        ? t("schedules.runNotStarted", { title: schedule.title, reason: run.error || t(runStatusKey(run)) })
+                        : t(run.status === "queued" ? "schedules.runQueued" : "schedules.runStarted", { title: schedule.title }))}><RotateCw size={14} />{t("schedules.runNow")}</button>
+                    <button type="button" disabled={busy} onClick={() => setEditing(schedule)}><Pencil size={14} />{t("schedules.edit")}</button>
+                    <button type="button" className="schedule-delete" disabled={busy} onClick={() => { setDeleteError(null); setDeleteTarget(schedule); }}><Trash2 size={14} />{t("schedules.delete")}</button>
+                    {runs.length > 0 && <button type="button" className="schedule-history-toggle" aria-expanded={open} onClick={() => setExpanded(current => {
+                      const next = new Set(current);
+                      if (next.has(schedule.id)) next.delete(schedule.id); else next.add(schedule.id);
+                      return next;
+                    })}>{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{t("schedules.runHistoryCount", { count: runs.length })}</button>}
+                  </footer>
+                  {open && <ol className="schedule-runs" aria-label={t("schedules.runHistory")}>
+                    {runs.map((run, index) => <li key={`${run.at}:${index}`}>
+                      <span className={`schedule-run-status ${run.status}`}>{t(runStatusKey(run))}</span>
+                      <time dateTime={run.at}>{formatScheduleDate(run.at)}</time>
+                      {run.manual && <span className="schedule-run-manual">{t("schedules.run.manual")}</span>}
+                      {run.session_id && sessionLink(run.session_id)}
+                      {run.error && (run.status === "failed" || run.status === "skipped") && <p className="schedule-run-error">{run.error}</p>}
+                    </li>)}
+                  </ol>}
+                </article>;
+              })}
+            </div>)}
+          </section>)}
+    {editing && <ScheduleDialog client={client} schedule={editing === "new" ? undefined : editing} projects={projects} workspaces={workspaces}
+      conversations={conversations} bindings={bindings} favorites={favorites} agents={agents}
+      onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
+    {deleteTarget && <ConfirmActionDialog title={t("schedules.deleteTitle")} description={t("schedules.deleteDescription", { title: deleteTarget.title })}
+      action={t("schedules.delete")} busy={busyId === deleteTarget.id} error={deleteError}
+      onCancel={() => setDeleteTarget(null)} onConfirm={() => void confirmDelete()} />}
+  </div>;
+}
+
+const frequencyKinds: Array<{ kind: ScheduleFrequencyKind; label: MessageKey }> = [
+  { kind: "once", label: "schedules.preset.once" },
+  { kind: "hourly", label: "schedules.preset.hourly" },
+  { kind: "daily", label: "schedules.preset.daily" },
+  { kind: "weekdays", label: "schedules.preset.weekdays" },
+  { kind: "weekly", label: "schedules.preset.weekly" },
+  { kind: "cron", label: "schedules.preset.cron" },
+];
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+function changeKind(current: ScheduleFrequency, kind: ScheduleFrequencyKind): ScheduleFrequency {
+  const hour = "hour" in current ? current.hour : 9;
+  const minute = "minute" in current ? current.minute : 0;
+  switch (kind) {
+    case "once": return { kind, at: toLocalDateTimeInput(new Date(Date.now() + 3_600_000)) };
+    case "hourly": return { kind, minute };
+    case "daily": case "weekdays": return { kind, hour, minute };
+    case "weekly": return { kind, day: 1, hour, minute };
+    case "cron": return { kind, expression: current.kind === "once" ? `${minute} ${hour} * * *` : current.kind === "cron" ? current.expression : "" };
+  }
+}
+
+function ScheduleDialog({ client, schedule, projects, workspaces, conversations, bindings, favorites, agents, onClose, onSaved }: {
+  client: ScheduleClient; schedule?: Schedule;
+  projects: DesktopProject[]; workspaces: DesktopWorkspace[]; conversations: DesktopConversation[]; bindings: DaemonSessionBinding[];
+  favorites: Omit<ModelFavoritesControl, "select">; agents: AgentCatalogEntry[];
+  onClose: () => void; onSaved: () => void;
+}) {
+  useLocale();
+  const initialFrequency = useMemo<ScheduleFrequency>(() => schedule ? scheduleFrequency(schedule) : { kind: "daily", hour: 9, minute: 0 }, [schedule]);
+  const initialTimezone = schedule?.timezone || browserTimeZone();
+  const [title, setTitle] = useState(schedule?.title ?? "");
+  const [prompt, setPrompt] = useState(schedule?.prompt ?? "");
+  const [workspaceId, setWorkspaceId] = useState(schedule?.workspace_id ?? workspaces.find(workspace => workspace.status === "ready")?.id ?? workspaces[0]?.id ?? "");
+  const [target, setTarget] = useState<Schedule["target"]>(schedule?.target ?? "new_session");
+  const [sessionId, setSessionId] = useState(schedule?.session_id ?? "");
+  const [frequency, setFrequency] = useState<ScheduleFrequency>(initialFrequency);
+  const [timezone, setTimezone] = useState(initialTimezone);
+  const [runtime, setRuntime] = useState<ChannelRuntime | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const workspace = workspaces.find(value => value.id === workspaceId);
+  const projectName = (id: string) => projects.find(project => project.id === id)?.name;
+  const sessions = useMemo(() => conversations.filter(conversation => conversation.workspace_id === workspaceId).flatMap(conversation => {
+    const binding = bindings.find(value => value.conversation_id === conversation.id);
+    return binding ? [{ id: binding.daemon_session_id, title: conversation.title }] : [];
+  }), [bindings, conversations, workspaceId]);
+  const time = "hour" in frequency ? `${pad(frequency.hour)}:${pad(frequency.minute)}` : "";
+  const setTime = (value: string) => {
+    const [hour, minute] = value.split(":").map(Number);
+    if (Number.isInteger(hour) && Number.isInteger(minute)) setFrequency(current => "hour" in current ? { ...current, hour, minute } : current);
+  };
+  const valid = title.trim() && prompt.trim() && (schedule || workspaceId) && (schedule || target === "new_session" || sessionId)
+    && (frequency.kind !== "once" || frequency.at) && (frequency.kind !== "cron" || frequency.expression.trim());
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true); setError("");
+    try {
+      const timingChanged = !schedule || JSON.stringify(frequency) !== JSON.stringify(initialFrequency) || (frequency.kind !== "once" && timezone !== initialTimezone);
+      const timing = timingChanged ? frequencyTiming(frequency, timezone.trim() || browserTimeZone()) : {};
+      if (schedule) {
+        const input: ScheduleUpdateInput = { ...timing };
+        if (title.trim() !== schedule.title) input.title = title.trim();
+        if (prompt.trim() !== schedule.prompt) input.prompt = prompt.trim();
+        await client.updateSchedule(schedule.id, input);
+      } else {
+        const base = { title: title.trim(), prompt: prompt.trim(), ...timing };
+        const input: ScheduleCreateInput = target === "this_session" ? { ...base, session_id: sessionId } : {
+          ...base, workspace_id: workspaceId,
+          ...(runtime ? { agent: runtime.agent, ...(runtime.profile_name ? { profile: runtime.profile_name } : {}), ...(runtime.model ? { model: runtime.model } : {}), ...(runtime.reasoning_effort ? { reasoning_effort: runtime.reasoning_effort } : {}) } : {}),
+        };
+        await client.createSchedule(input);
+      }
+      onSaved();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const existingRuntime = schedule?.target === "new_session" ? scheduleRuntime(schedule) : undefined;
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }} onKeyDown={(event) => { if (event.key === "Escape" && !busy) onClose(); }}>
+    <form className="create-project-dialog create-workspace-dialog schedule-dialog" role="dialog" aria-modal="true" aria-labelledby="schedule-dialog-title" onSubmit={(event) => void submit(event)}>
+      <header>
+        <div>
+          <h2 id="schedule-dialog-title">{schedule ? t("schedules.editTitle") : t("schedules.newTitle")}</h2>
+          {schedule && <p>{[projectName(workspace?.project_id ?? ""), workspace?.title || schedule.workspace_id].filter(Boolean).join(" · ")}</p>}
+        </div>
+        <button type="button" className="dialog-close" onClick={onClose} disabled={busy} aria-label={t("app.close2")}><X size={15} strokeWidth={1.8} /></button>
+      </header>
+      <div className="workspace-dialog-body">
+        <label className="workspace-dialog-field">
+          <span>{t("schedules.titleField")}</span>
+          <input autoFocus value={title} maxLength={200} onChange={event => setTitle(event.target.value)} placeholder={t("schedules.titlePlaceholder")} disabled={busy} />
+        </label>
+        <label className="workspace-dialog-field">
+          <span>{t("schedules.prompt")}</span>
+          <textarea value={prompt} rows={4} onChange={event => setPrompt(event.target.value)} placeholder={t("schedules.promptPlaceholder")} disabled={busy} />
+        </label>
+        {!schedule && <>
+          <label className="workspace-dialog-field">
+            <span>{t("schedules.workspace")}</span>
+            <select value={workspaceId} disabled={busy} onChange={event => { setWorkspaceId(event.target.value); setSessionId(""); }}>
+              {workspaces.map(value => <option key={value.id} value={value.id}>{[projectName(value.project_id), value.title].filter(Boolean).join(" · ")}</option>)}
+            </select>
+          </label>
+          <fieldset className="workspace-dialog-field schedule-target">
+            <span>{t("schedules.target")}</span>
+            <label><input type="radio" name="schedule-target" checked={target === "new_session"} disabled={busy} onChange={() => setTarget("new_session")} />{t("schedules.newSessionEachRun")}</label>
+            <label><input type="radio" name="schedule-target" checked={target === "this_session"} disabled={busy} onChange={() => setTarget("this_session")} />{t("schedules.intoThisSession")}</label>
+          </fieldset>
+          {target === "this_session" && <label className="workspace-dialog-field">
+            <span>{t("schedules.session")}</span>
+            <select value={sessionId} disabled={busy} onChange={event => setSessionId(event.target.value)}>
+              <option value="">{sessions.length ? t("schedules.chooseSession") : t("schedules.noSessions")}</option>
+              {sessions.map(value => <option key={value.id} value={value.id}>{value.title || value.id}</option>)}
+            </select>
+          </label>}
+        </>}
+        <div className="workspace-dialog-grid schedule-frequency">
+          <label className="workspace-dialog-field">
+            <span>{t("schedules.frequency")}</span>
+            <select value={frequency.kind} disabled={busy} onChange={event => setFrequency(current => changeKind(current, event.target.value as ScheduleFrequencyKind))}>
+              {frequencyKinds.map(value => <option key={value.kind} value={value.kind}>{t(value.label)}</option>)}
+            </select>
+          </label>
+          {frequency.kind === "once" && <label className="workspace-dialog-field">
+            <span>{t("schedules.runAt")}</span>
+            <input type="datetime-local" value={frequency.at} disabled={busy} onChange={event => setFrequency({ kind: "once", at: event.target.value })} />
+          </label>}
+          {frequency.kind === "hourly" && <label className="workspace-dialog-field">
+            <span>{t("schedules.minute")}</span>
+            <input type="number" min={0} max={59} value={frequency.minute} disabled={busy} onChange={event => {
+              const minute = Math.min(59, Math.max(0, Math.trunc(Number(event.target.value) || 0)));
+              setFrequency({ kind: "hourly", minute });
+            }} />
+          </label>}
+          {(frequency.kind === "daily" || frequency.kind === "weekdays" || frequency.kind === "weekly") && <div className="schedule-time-fields">
+            {frequency.kind === "weekly" && <label className="workspace-dialog-field">
+              <span>{t("schedules.day")}</span>
+              <select value={frequency.day} disabled={busy} onChange={event => setFrequency({ ...frequency, day: Number(event.target.value) })}>
+                {[1, 2, 3, 4, 5, 6, 0].map(day => <option key={day} value={day}>{weekdayName(day)}</option>)}
+              </select>
+            </label>}
+            <label className="workspace-dialog-field">
+              <span>{t("schedules.time")}</span>
+              <input type="time" value={time} disabled={busy} onChange={event => setTime(event.target.value)} />
+            </label>
+          </div>}
+          {frequency.kind === "cron" && <label className="workspace-dialog-field">
+            <span>{t("schedules.cron")}</span>
+            <input className="mono" value={frequency.expression} placeholder="0 9 * * 1-5" disabled={busy} onChange={event => setFrequency({ kind: "cron", expression: event.target.value })} />
+          </label>}
+        </div>
+        {frequency.kind !== "once" && <label className="workspace-dialog-field">
+          <span>{t("schedules.timezone")}</span>
+          <input value={timezone} disabled={busy} onChange={event => setTimezone(event.target.value)} />
+          <small>{frequency.kind === "cron" ? t("schedules.cronHelp") : t("schedules.timezoneHelp")}</small>
+        </label>}
+        {!schedule && target === "new_session" && <ChannelDefaultRuntime label={t("schedules.runtime")} value={runtime} onChange={setRuntime}
+          workspaceRoot={workspace?.root_path} favorites={favorites} agents={agents} disabled={busy} />}
+        {existingRuntime && <p className="schedule-dialog-note">{t("schedules.runtimeFixed", { runtime: runtimeLabel(existingRuntime) })}</p>}
+        {error && <p className="dialog-error">{error}</p>}
+      </div>
+      <footer>
+        <button type="button" className="dialog-cancel" onClick={onClose} disabled={busy}>{t("app.cancel")}</button>
+        <button type="submit" className="dialog-submit" disabled={!valid || busy}>{busy ? t("confirmActionDialog.working") : schedule ? t("schedules.save") : t("schedules.create")}</button>
+      </footer>
+    </form>
+  </div>;
+}
+
+/** Compact list in the session's notification panel; hidden when the session has no schedules. */
+export function SessionSchedules({ client, sessionId, active, onOpenSchedules }: { client: Pick<ClientApi, "listSchedules">; sessionId: string; active: boolean; onOpenSchedules: () => void }) {
+  useLocale();
+  const { items } = useSchedules(client, active);
+  const related = (items ?? []).filter(schedule => schedule.session_id === sessionId || schedule.created_by_session_id === sessionId);
+  if (!related.length) return null;
+  return <div className="session-schedules" aria-label={t("schedules.sessionTitle")}>
+    <h2>{t("schedules.sessionTitle")}<span>{related.length}</span>
+      <button type="button" className="completion-open-link" onClick={onOpenSchedules}>{t("schedules.openPage")}</button></h2>
+    {related.map(schedule => <button key={schedule.id} type="button" className="session-schedule" onClick={onOpenSchedules}>
+      <span className="session-schedule-title"><strong>{schedule.title}</strong><StateBadge schedule={schedule} /></span>
+      <small>{t(schedule.session_id === sessionId ? "schedules.deliversHere" : "schedules.createdHere")} · {describeScheduleFrequency(schedule)}{schedule.next_run_at && schedule.state === "active" ? ` · ${t("schedules.nextRunAt", { time: formatScheduleDate(schedule.next_run_at) })}` : ""}</small>
+    </button>)}
+  </div>;
+}

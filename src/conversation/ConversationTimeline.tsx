@@ -1,4 +1,4 @@
-import { CompletionTriggerNavigation, createdCompletionTrigger } from "./CompletionTriggerNavigation";
+import { CompletionTriggerNavigation, createdCompletionTrigger, isSessionWatchCall } from "./CompletionTriggerNavigation";
 import { SubagentNavigation } from "./SubagentNavigation";
 import { interactionState } from "../../shared/interactionState";
 import { requestRetryLabel } from "../../shared/requestRetry";
@@ -56,7 +56,7 @@ import {
 import { codexUserText, userImageUrl } from "../../shared/codexUserMessage";
 import { approvalPolicyLabel } from "../../shared/approvalPolicy";
 import { formatApprovalArguments } from "../../shared/approvalDisplay";
-import { formatChannelOrigin } from "../../shared/channelOrigin";
+import { displayOriginText, formatChannelOrigin } from "../../shared/channelOrigin";
 import { buildInteractionAnswers, interactionAnswersComplete, type InteractionDrafts } from "../../shared/interactionAnswers";
 import type { ApprovalDecisionInput, CommandImageMetadata, DisplayContentPart, DisplayItem, DisplayToolCall, DisplayToolResult, ZotigoSession } from "../../shared/zotigod";
 import type { DaemonSessionBinding } from "../../shared/clientTypes";
@@ -503,7 +503,7 @@ const DisplayTimelineItem = memo(function DisplayTimelineItem({
   }
 
   if (item.type === "user_message" || item.type === "steering_message" || pendingSteering) {
-    const text = codexUserText(displayContentText(item.content) || (pendingSteering ? item.command?.text ?? "" : ""), item);
+    const text = displayOriginText(item.command?.request_context, codexUserText(displayContentText(item.content) || (pendingSteering ? item.command?.text ?? "" : ""), item));
     const images = displayItemImages(item, daemonUrl, sessionId);
     const skills = item.command?.skills ?? [];
     const hiddenImageCount = Math.max(0, (item.command?.images?.length ?? 0) - images.length);
@@ -1103,7 +1103,7 @@ function ToolProcess({ call, result, progress, active = false }: { call: Display
   const expandableRunningShell = running && language === "Shell";
 
   if (triggerId && openNotification && !isFailure) {
-    return <div className="completion-tool-result"><button type="button" className="completion-open-link" onClick={() => openNotification(triggerId)}><span className="process-icon" aria-hidden="true"><Bell size={13} strokeWidth={1.75} /></span><span>{t("completionTriggers.view")}</span><ChevronRight size={12} /></button></div>;
+    return <div className="completion-tool-result"><button type="button" className="completion-open-link" onClick={() => openNotification(triggerId)}><span className="process-icon" aria-hidden="true"><Bell size={13} strokeWidth={1.75} /></span><span>{t(isSessionWatchCall(call) ? "completionTriggers.viewWatch" : "completionTriggers.view")}</span><ChevronRight size={12} /></button></div>;
   }
 
   const subagentId = call?.name === "spawn" ? call.id : undefined;
