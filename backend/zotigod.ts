@@ -110,3 +110,4 @@ export {
   listDaemonDirectory,
 } from "./daemon/hostServices";
 export { getUsageActivity, getUsageSessionRows } from "./daemon/usage";
+export { listSchedules, createSchedule, updateSchedule, deleteSchedule, runSchedule } from "./daemon/schedules";

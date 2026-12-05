@@ -682,7 +682,7 @@ test("a durable push removes the optimistic prompt before the delayed send respo
 });
 
 test("completion notification remains outside collapsed following commands", () => {
-  const notification = assistant("callback", 1, [{ type: "tool_call", tool_call: { id: "callback", name: "zotigo.create_completion_trigger" } }]);
+  const notification = assistant("callback", 1, [{ type: "tool_call", tool_call: { id: "callback", name: "zotigo.watch_session" } }]);
   const receipt = assistant("receipt", 2, [{ type: "tool_result", tool_result: { tool_call_id: "callback", json: { trigger_id: "cb_1" } } }]);
   const commands = Array.from({ length: 5 }, (_, i) => assistant(`command-${i}`, i + 3, [
     { type: "tool_call", tool_call: { id: `shell-${i}`, name: "shell" } },

@@ -10,6 +10,7 @@ import type {
   MessageImageInput,
 } from "../shared/zotigod";
 
+import type { ScheduleCreateInput, ScheduleRuntimeInput, ScheduleTiming, ScheduleUpdateInput } from "../shared/schedules";
 import { channelProgressDetails, type ChannelConnectionInput, type ChannelConversationInput, type ChannelOverrideMode, type ChannelProgressDetail, type ChannelProgressMode, type ChannelSessionStrategy, type ChannelRuntime } from "../shared/channels";
 
 export function assertString(value: unknown, name: string): string {
@@ -442,4 +443,42 @@ export function assertRecord(value: unknown, name: string): Record<string, unkno
     throw new Error(`${name} must be an object`);
   }
   return value as Record<string, unknown>;
+}
+
+function assertScheduleTiming(record: Record<string, unknown>): ScheduleTiming {
+  return {
+    ...(record.at == null ? {} : { at: assertNonEmptyString(record.at, "at") }),
+    ...(record.cron == null ? {} : { cron: assertNonEmptyString(record.cron, "cron") }),
+    ...(record.timezone == null ? {} : { timezone: assertString(record.timezone, "timezone") }),
+  };
+}
+
+function assertScheduleRuntime(record: Record<string, unknown>): ScheduleRuntimeInput {
+  const runtime: ScheduleRuntimeInput = {};
+  for (const key of ["agent", "profile", "model", "reasoning_effort"] as const) {
+    if (record[key] != null && record[key] !== "") runtime[key] = assertString(record[key], key);
+  }
+  return runtime;
+}
+
+export function assertScheduleCreateInput(value: unknown): ScheduleCreateInput {
+  const record = assertRecord(value, "schedule");
+  const base = { title: assertNonEmptyString(record.title, "title"), prompt: assertNonEmptyString(record.prompt, "prompt"), ...assertScheduleTiming(record) };
+  if (record.session_id != null) {
+    if (record.workspace_id != null) throw new Error("schedule takes either workspace_id or session_id");
+    return { ...base, session_id: assertNonEmptyString(record.session_id, "session_id") };
+  }
+  return { ...base, workspace_id: assertNonEmptyString(record.workspace_id, "workspace_id"), ...assertScheduleRuntime(record) };
+}
+
+export function assertScheduleUpdateInput(value: unknown): ScheduleUpdateInput {
+  const record = assertRecord(value, "schedule update");
+  if (record.state != null && record.state !== "active" && record.state !== "paused") throw new Error("state must be active or paused");
+  return {
+    ...(record.title == null ? {} : { title: assertNonEmptyString(record.title, "title") }),
+    ...(record.prompt == null ? {} : { prompt: assertNonEmptyString(record.prompt, "prompt") }),
+    ...(record.state == null ? {} : { state: record.state as "active" | "paused" }),
+    ...assertScheduleTiming(record),
+    ...assertScheduleRuntime(record),
+  };
 }

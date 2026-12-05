@@ -137,6 +137,21 @@ with a retry option.
 The daemon's Codex discovery rules are described in the
 [daemon installation guide](https://github.com/jayyao97/zotigo/blob/master/docs/installation.md#codex-discovery-in-background-services).
 
+## Scheduled tasks
+
+The **Scheduled** page in the sidebar lists every schedule on the host, grouped
+by project and workspace. Each schedule runs a prompt either in a new session
+each run or by delivering it into an existing session. Create one with **New
+schedule** and pick a preset (once at a time, hourly, daily, weekdays, weekly)
+or a custom five-field cron expression; times use the browser time zone unless
+you change it. A new-session schedule may set its own runtime; otherwise it
+uses the workspace's default profile. Each schedule can be paused, resumed, run
+now, edited, or deleted, and its run history links to the sessions it started.
+You can also ask the agent in a session to create a schedule. The session's
+**Background notifications** panel lists schedules that deliver into or were
+created by that session, and messages a schedule delivers are labelled
+**Scheduled task**.
+
 ## Channels
 
 The **Channels** page in the sidebar connects a Feishu/Lark bot to the daemon,

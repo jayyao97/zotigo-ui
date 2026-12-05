@@ -1063,8 +1063,8 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       session = host.sessions.get(id);
     if (!session) return failure("Session missing.", 404);
     if (!action) return envelope(session.runtime);
-    if (action === "completion-triggers") return envelope({ items: [{ id: "notification-1", title: "Build checks", on_fire: "Summarize the build results when the checks finish.", expires_at: "2099-11-12T10:00:00Z", state: host.cancelledNotifications?.has(id) ? "cancelled" : "pending" }] });
-    if (action === "completion-triggers/notification-1" && method === "DELETE") {
+    if (action === "triggers") return envelope({ items: [{ id: "notification-1", title: "Build checks", on_fire: "Summarize the build results when the checks finish.", expires_at: "2099-11-12T10:00:00Z", state: host.cancelledNotifications?.has(id) ? "cancelled" : "pending" }] });
+    if (action === "triggers/notification-1" && method === "DELETE") {
       (host.cancelledNotifications ??= new Set()).add(id);
       return new Response(null, { status: 204 });
     }

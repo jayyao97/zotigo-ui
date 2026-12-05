@@ -18,7 +18,7 @@ test("tools before and after callbacks fold independently and late results updat
   const call = (id: string, sequence: number) => item(id, sequence, [{ type: "tool_call", tool_call: { id, name: "shell", arguments: '{"command":"pwd"}' } }]);
   const before = [call("first", 1), call("second", 2)];
   const callback = item("callback", 3, [
-    { type: "tool_call", tool_call: { id: "cb", name: "zotigo.create_completion_trigger" } },
+    { type: "tool_call", tool_call: { id: "cb", name: "zotigo_create_callback" } },
     { type: "tool_result", tool_result: { tool_call_id: "cb", json: { trigger_id: "cb_1" } } },
   ]);
   const after = [call("third", 6), call("fourth", 7)];
@@ -34,7 +34,7 @@ test("tools before and after callbacks fold independently and late results updat
   try {
     await render([...before, callback, ...after]);
     assert.equal(document.querySelectorAll(".historical-tool-group").length, 2);
-    assert.ok(document.querySelector(".completion-open-link"));
+    assert.equal(document.querySelector(".completion-open-link")?.textContent, "Callback registered");
     await act(async () => document.querySelector<HTMLButtonElement>(".historical-tool-group > button")!.click());
     assert.equal(document.querySelectorAll(".historical-tool-group .tool-disclosure").length, 0);
     const results = ["first", "second"].map((id, i) => item(`result-${id}`, 4 + i, [{ type: "tool_result", tool_result: { tool_call_id: id, text: `result for ${id}` } }]));

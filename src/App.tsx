@@ -6,7 +6,7 @@ import type { ChannelActivityMode } from "./activitySettings";
 import { loadSessionIntoState, mergeSessionPage, mergeCatalogStructure } from "../shared/sessionPages";
 import { discardUsageCache } from "./usage/useUsageData";
 import { observeLongTasks, traceInteraction, traceNextPaint } from "./performanceDiagnostics";
-import { LayoutGrid } from "lucide-react";
+import { CalendarClock, LayoutGrid } from "lucide-react";
 import { WorkspacePanelHome } from "./WorkspacePanelHome";
 import { PendingInteractionNotice } from "./conversation/PendingInteractionNotice";
 import { useLocale } from "./i18n";
@@ -20,6 +20,7 @@ import { InputQueue } from "./conversation/InputQueue";
 import { CompletionTriggerNavigation } from "./conversation/CompletionTriggerNavigation";
 import { SubagentNavigation, type SubagentNavigationValue } from "./conversation/SubagentNavigation";
 import { CompletionTriggers } from "./conversation/CompletionTriggers";
+import { SchedulesPage, SessionSchedules } from "./schedules/SchedulesPage";
 import { alternateSendMode, type SendMode } from "./sendMode";
 import { ConversationTools, ComposerReferences } from "./conversation/ConversationTools";
 import { AttachmentMenu } from "./conversation/AttachmentMenu";
@@ -318,24 +319,26 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
   const { searchOpen, setSearchOpen } = useSearchPaletteShortcut();
   const [webNavigationOpen, setWebNavigationOpen] = useState(false);
   const {
-    channelsOpen, repositoriesOpen, setRepositoriesOpen, channelsSidebarActive, channelsSessionVisible, setChannelsSessionVisible,
+    channelsOpen, repositoriesOpen, setRepositoriesOpen, scheduledOpen, setScheduledOpen, closePages, channelsSidebarActive, channelsSessionVisible, setChannelsSessionVisible,
     channelsNavigationRequest, channelsEntryButton, openChannels, closeChannels, leaveChannelsImmediately,
   } = useChannelsNavigation();
+  // The repository library and Scheduled pages replace the conversation and narrow the sidebar.
+  const pageOpen = repositoriesOpen || scheduledOpen;
   // The side panel belongs to the visible conversation, including one opened from Channels.
-  const sidePanelSurface = !repositoriesOpen && (!channelsOpen || channelsSessionVisible);
+  const sidePanelSurface = !pageOpen && (!channelsOpen || channelsSessionVisible);
   const [channelsSidebarRoot, setChannelsSidebarRoot] = useState<HTMLDivElement | null>(null);
   const webNavigationButton = useRef<HTMLButtonElement>(null);
   const channelsNavigationButton = useRef<HTMLButtonElement>(null);
-  const repositoriesNavigationButton = useRef<HTMLButtonElement>(null);
+  const pageNavigationButton = useRef<HTMLButtonElement>(null);
   const webNavigationCloseButton = useRef<HTMLButtonElement>(null);
   const previousWebNavigationOpen = useRef(false);
   useEffect(() => {
     if (webNavigationOpen) webNavigationCloseButton.current?.focus();
     else if (previousWebNavigationOpen.current) {
-      (repositoriesOpen ? repositoriesNavigationButton : channelsOpen ? channelsNavigationButton : webNavigationButton).current?.focus();
+      (pageOpen ? pageNavigationButton : channelsOpen ? channelsNavigationButton : webNavigationButton).current?.focus();
     }
     previousWebNavigationOpen.current = webNavigationOpen;
-  }, [channelsOpen, repositoriesOpen, webNavigationOpen]);
+  }, [channelsOpen, pageOpen, webNavigationOpen]);
   const [daemonUrl, setDaemonUrl] = useState("");
   const [connectionState, setConnectionState] = useState<ConnectionState>("checking");
   const [sessions, setSessions] = useState<ZotigoSession[]>(restoredHostState?.sessions ?? []);
@@ -733,6 +736,11 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
     );
   }, [selectedBinding, sessions]);
   const forkSourceBinding = desktopState.bindings.find((binding) => binding.daemon_session_id === selectedSession?.forked_from?.session_id);
+  // Watched sessions outside the loaded catalog fall back to their ID.
+  const watchedSessionTitle = (id: string) => {
+    const binding = desktopState.bindings.find((value) => value.daemon_session_id === id);
+    return binding && desktopState.conversations.find((value) => value.id === binding.conversation_id)?.title;
+  };
   const forkSourceConversation = forkSourceBinding
     ? desktopState.conversations.find((conversation) => conversation.id === forkSourceBinding.conversation_id)
     : undefined;
@@ -771,9 +779,9 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
   const pinnedKeys = pinnedItems.map(navigationKey);
   const isNavigationPinned = (kind: NavigationItem["kind"], id: string) => pinnedItems.some((item) => item.kind === kind && item.id === id);
   useEffect(() => {
-    if (!surfaceActive || repositoriesOpen || channelsOpen) navigationRevision.current++;
-  }, [surfaceActive, repositoriesOpen, channelsOpen]);
-  const reveal = surfaceActive && !recentSessionsOpen && !repositoriesOpen && !channelsOpen && !projectOverviewId && searchTarget && (searchTarget.kind === "session"
+    if (!surfaceActive || pageOpen || channelsOpen) navigationRevision.current++;
+  }, [surfaceActive, pageOpen, channelsOpen]);
+  const reveal = surfaceActive && !recentSessionsOpen && !pageOpen && !channelsOpen && !projectOverviewId && searchTarget && (searchTarget.kind === "session"
     ? selectedConversation?.id === searchTarget.id
     : !selectedConversation && selectedWorkspace?.id === searchTarget.id) ? searchTarget : null;
   const revealSessionPinned = reveal?.kind === "session" && isNavigationPinned("session", reveal.id);
@@ -904,7 +912,7 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
     updateVisibility();
     window.addEventListener("resize", updateVisibility);
     return () => window.removeEventListener("resize", updateVisibility);
-  }, [sidePanelOpen, sidePanelExpanded, channelsOpen, channelsSessionVisible, repositoriesOpen, webNavigationOpen, selectedConversation?.id]);
+  }, [sidePanelOpen, sidePanelExpanded, channelsOpen, channelsSessionVisible, pageOpen, webNavigationOpen, selectedConversation?.id]);
 
   useEffect(() => { manualUnread.current = null; }, [selectedConversation?.id]);
 
@@ -941,9 +949,9 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
   const visibleWorkspaces = useVisibleWorkspaces(navigationScrollRef, `${revealWorkspaceId ?? ""}:${recentSessionsOpen}:${desktopState.workspaces.map(item => item.id).join(",")}:${[...collapsedProjectIds].join(",")}:${[...collapsedWorkspaceIds].join(",")}`);
   const pagedNavigation = useSessionPages({ client, enabled: desktopState.sessionQueryVersion === 1,
     workingSessionIds: hostActivity?.keys() ?? sessions.filter(session => session.working && sessionAllowsActiveTurn(session.state)).map(session => session.id),
-    activity: recentSessionsOpen && !channelsOpen && !repositoriesOpen, channel: activityChannelMode,
+    activity: recentSessionsOpen && !channelsOpen && !pageOpen, channel: activityChannelMode,
     workspaces: desktopState.workspaces.filter(workspace => visibleWorkspaces.has(workspace.id) && (!collapsedWorkspaceIds.has(workspace.id) || revealWorkspaceId === workspace.id) && (!collapsedProjectIds.has(workspace.project_id) || revealProjectId === workspace.project_id || isNavigationPinned("workspace", workspace.id))).map(workspace => workspace.id),
-    active: surfaceActive && !channelsOpen && !repositoriesOpen,
+    active: surfaceActive && !channelsOpen && !pageOpen,
     onConnection: online => setConnectionState(online ? "online" : "offline"),
     onPage: page => {
       setDesktopState(current => mergeSessionPage(current, page));
@@ -1694,7 +1702,7 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
 
   async function selectProject(id: string | null) {
     const revision = ++navigationRevision.current;
-    setRepositoriesOpen(false);
+    closePages();
     setWebNavigationOpen(false);
     setMessage(null);
     if (client.saveSelection) {
@@ -1728,7 +1736,7 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
   }
 
   async function selectWorkspace(id: string) {
-    setRepositoriesOpen(false);
+    closePages();
     setWebNavigationOpen(false);
     setProjectOverviewId(null);
     setMessage(null);
@@ -1855,14 +1863,14 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
       : selectedWorkspace ? { kind: "workspace" as const, id: selectedWorkspace.id } : null;
     if (!target) return;
     showRecentSessions(false);
-    setRepositoriesOpen(false);
+    closePages();
     setProjectOverviewId(null);
     setSearchTarget(target);
   }
 
   function revealSession(id: string, sourceState = desktopState) {
     showRecentSessions(false);
-    setRepositoriesOpen(false);
+    closePages();
     setProjectOverviewId(null);
     selectConversation(id, sourceState);
     setSearchTarget({ kind: "session", id });
@@ -1887,6 +1895,27 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
       revealSession(binding.conversation_id, state);
     }).catch((error: unknown) => { if (current()) setMessage(errorMessage(error)); });
   }, [openSessionRequest]);
+
+  function openScheduled() {
+    leaveChannelsImmediately();
+    setScheduledOpen(true);
+    setProjectOverviewId(null);
+    setWebNavigationOpen(false);
+    setConversationContextMenu(null);
+    setDetailsOpen(false);
+    setSidePanelOpen(false);
+  }
+
+  // Scheduled runs may open sessions outside the loaded catalog pages.
+  async function openScheduledSession(id: string) {
+    const revision = navigationRevision.current;
+    const { state, page } = await loadSessionIntoState(desktopState, id, client.querySessions);
+    if (navigationRevision.current !== revision) return;
+    if (page) { applyDesktopState(state); mergeLoadedSessions(page.sessions); }
+    const binding = state.bindings.find((value) => value.daemon_session_id === id);
+    if (!binding || !state.conversations.some((value) => value.id === binding.conversation_id)) throw new Error(t("app.sessionNotInCatalog"));
+    revealSession(binding.conversation_id, state);
+  }
 
   async function openNewConversationForWorkspace(workspace: DesktopWorkspace) {
     leaveChannelsImmediately();
@@ -3295,7 +3324,7 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
     <SubagentNavigation.Provider value={subagentNavigation}>
     <main
       ref={appFrameRef}
-      className={`app-frame ${isSidebarResizing ? "resizing-sidebar" : ""} ${channelsOpen ? "channels-mode" : ""} ${repositoriesOpen ? "repositories-mode" : ""} ${webNavigationOpen ? "web-navigation-open" : ""} ${sidePanelSurface && sidePanelOpen ? "has-subagent-panel" : ""} ${sidePanelSurface && sidePanelExpanded ? "side-panel-expanded" : ""} ${sidePanelSurface && isSidePanelResizing ? "resizing-side-panel" : ""}`}
+      className={`app-frame ${isSidebarResizing ? "resizing-sidebar" : ""} ${channelsOpen ? "channels-mode" : ""} ${repositoriesOpen ? "repositories-mode" : ""} ${scheduledOpen ? "scheduled-mode" : ""} ${webNavigationOpen ? "web-navigation-open" : ""} ${sidePanelSurface && sidePanelOpen ? "has-subagent-panel" : ""} ${sidePanelSurface && sidePanelExpanded ? "side-panel-expanded" : ""} ${sidePanelSurface && isSidePanelResizing ? "resizing-side-panel" : ""}`}
       style={{ "--preferred-sidebar-width": `${sidebarWidth}px`, "--side-panel-width": `${sidePanelWidth}px` } as React.CSSProperties}
       onClickCapture={(event) => void handleMarkdownLinkClick(event)}
       onContextMenu={(event) => {
@@ -3325,7 +3354,7 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
           <div className="brand-actions">
             <button type="button" className="locate-selection" aria-label={t("app.locateSelection")} title={t("app.locateSelection")} disabled={!selectedConversation && !selectedWorkspace} onClick={revealCurrentSelection}><Crosshair size={15} strokeWidth={1.8} /></button>
             <button type="button" aria-label={t("app.search")} onClick={() => setSearchOpen(true)} title={t("app.searchKCtrlK")}><Search size={15} strokeWidth={1.8} /></button>
-            <button type="button" className="recent-sessions-toggle" aria-label={t("recentSessions.title")} aria-pressed={recentSessionsOpen && !channelsOpen && !repositoriesOpen} title={t("recentSessions.title")} onClick={() => showRecentSessions(!(recentSessionsOpen && !channelsOpen && !repositoriesOpen))}><Bell size={15} strokeWidth={1.8} /></button>
+            <button type="button" className="recent-sessions-toggle" aria-label={t("recentSessions.title")} aria-pressed={recentSessionsOpen && !channelsOpen && !pageOpen} title={t("recentSessions.title")} onClick={() => showRecentSessions(!(recentSessionsOpen && !channelsOpen && !pageOpen))}><Bell size={15} strokeWidth={1.8} /></button>
             {kind === "web" && <button ref={webNavigationCloseButton} className="web-navigation-toggle sidebar-navigation-close" type="button" onClick={() => setWebNavigationOpen(false)} aria-label={t("app.closeNavigation")} title={t("app.closeNavigation")}><X size={18} /></button>}
           </div>
         </div>
@@ -3333,10 +3362,12 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
         <SidebarUtilityNav
           channelsOpen={channelsOpen}
           repositoriesOpen={repositoriesOpen}
+          scheduledOpen={scheduledOpen}
           channelsEntryButton={channelsEntryButton}
           onHome={() => { showRecentSessions(false); setWebNavigationOpen(false); }}
           onChannels={() => { openChannels(); setProjectOverviewId(null); setWebNavigationOpen(false); setConversationContextMenu(null); setDetailsOpen(false); setSidePanelOpen(false); }}
           onRepositories={() => { leaveChannelsImmediately(); setRepositoriesOpen(true); setWebNavigationOpen(false); setConversationContextMenu(null); setDetailsOpen(false); setSidePanelOpen(false); }}
+          onScheduled={openScheduled}
         />
 
         <button className="sidebar-new-session" type="button" onClick={() => void openNewConversation()} disabled={isBusy}>
@@ -3499,14 +3530,26 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
 
       {repositoriesOpen && <section className="conversation repository-page" aria-label={t("repositories.library")}>
         <header className="conversation-titlebar">
-          {kind === "web" && <button ref={repositoriesNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
+          {kind === "web" && <button ref={pageNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
           <div className="title-with-icon"><GitBranch size={16} /><h1>{t("repositories.library")}</h1></div>
           <div className="repository-page-host"><HostMenu /></div>
         </header>
         <div className="repository-page-scroll"><div className="repository-page-content"><ManagedRepositoryPicker client={client} /></div></div>
       </section>}
 
-      <section hidden={repositoriesOpen || (channelsOpen && !channelsSessionVisible)} className={`conversation ${selectedConversation ? "has-composer" : ""}`}>
+      {scheduledOpen && <section className="conversation repository-page schedules-page" aria-label={t("app.scheduled")}>
+        <header className="conversation-titlebar">
+          {kind === "web" && <button ref={pageNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
+          <div className="title-with-icon"><CalendarClock size={16} /><h1>{t("app.scheduled")}</h1></div>
+          <div className="repository-page-host"><HostMenu /></div>
+        </header>
+        <div className="repository-page-scroll"><div className="repository-page-content">
+          <SchedulesPage key={clientScope} client={client} projects={desktopState.projects} workspaces={desktopState.workspaces} conversations={desktopState.conversations} bindings={desktopState.bindings}
+            favorites={savedModelFavorites} agents={runtimeAgents} sessionTitle={watchedSessionTitle} onOpenSession={openScheduledSession} />
+        </div></div>
+      </section>}
+
+      <section hidden={pageOpen || (channelsOpen && !channelsSessionVisible)} className={`conversation ${selectedConversation ? "has-composer" : ""}`}>
         <header className="conversation-titlebar">
           {kind === "web" && <button ref={webNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
           {selectedConversation ? (
@@ -3855,7 +3898,7 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
         )}
       </section>
 
-      {detailsOpen && !channelsOpen && !repositoriesOpen && <SessionInspector isBusy={isBusy} onClose={() => setDetailsOpen(false)} onRefresh={() => void refreshSessions({ syncCodex: true })}>
+      {detailsOpen && !channelsOpen && !pageOpen && <SessionInspector isBusy={isBusy} onClose={() => setDetailsOpen(false)} onRefresh={() => void refreshSessions({ syncCodex: true })}>
           <SessionEnvironmentList
             connectionState={connectionState}
             remote={remote}
@@ -3966,7 +4009,9 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
             onSubagents={() => showPanelTab({ id: "subagents", kind: "subagents" })}
             onOpenFile={id => { const tab = sidePanelTabs.tabs.find(tab => tab.id === id); if (tab) showPanelTab(tab); }}
           />) : activeSidePanelTab.kind === "notifications" ? (
-            selectedBinding && <CompletionTriggers key={clientScope + ":" + selectedBinding.daemon_session_id} client={client} sessionId={selectedBinding.daemon_session_id} active={sidePanelOpen && sidePanelSurface && surfaceActive} triggerId={activeSidePanelTab.triggerId} focusRequest={activeSidePanelTab} />
+            selectedBinding && <CompletionTriggers key={clientScope + ":" + selectedBinding.daemon_session_id} client={client} sessionId={selectedBinding.daemon_session_id} active={sidePanelOpen && sidePanelSurface && surfaceActive} triggerId={activeSidePanelTab.triggerId} focusRequest={activeSidePanelTab} sessionTitle={watchedSessionTitle}>
+              <SessionSchedules client={client} sessionId={selectedBinding.daemon_session_id} active={sidePanelOpen && sidePanelSurface && surfaceActive} onOpenSchedules={openScheduled} />
+            </CompletionTriggers>
           ) : activeSidePanelTab.kind === "subagents" ? (
             <SubagentOverview runs={subagentRuns} onSelect={(id) => showPanelTab(subagentSidePanelTab(id))} />
           ) : activeSidePanelTab.kind === "subagent" ? (

@@ -166,7 +166,7 @@ export async function listQueuedInputs(id: string): Promise<import("../../shared
 
 export async function listCompletionTriggers(id: string, targetId?: string): Promise<import("../../shared/clientTypes").CompletionTriggerItem[] | null> {
   let data: unknown;
-  try { data = await requestJSON(`/sessions/${encodeURIComponent(id)}/completion-triggers?include_history=true${targetId ? `&target=${encodeURIComponent(targetId)}` : ""}`); }
+  try { data = await requestJSON(`/sessions/${encodeURIComponent(id)}/triggers?include_history=true${targetId ? `&target=${encodeURIComponent(targetId)}` : ""}`); }
   catch (error) {
     if (error instanceof ZotigodRequestError && (error.status === 404 || error.status === 405)) return null;
     throw error;
@@ -193,7 +193,7 @@ export async function listCompletionTriggers(id: string, targetId?: string): Pro
 }
 
 export async function cancelCompletionTrigger(id: string, triggerId: string): Promise<void> {
-  await requestJSON(`/sessions/${encodeURIComponent(id)}/completion-triggers/${encodeURIComponent(triggerId)}`, { method: "DELETE" });
+  await requestJSON(`/sessions/${encodeURIComponent(id)}/triggers/${encodeURIComponent(triggerId)}`, { method: "DELETE" });
 }
 
 export async function changeQueuedInput(id: string, itemId: string, revision: number, text?: string, imageIndices?: number[]): Promise<void> {

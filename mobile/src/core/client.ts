@@ -367,7 +367,7 @@ export class DaemonClient {
   // Only public, explicitly named endpoints are exposed to screens.
   listCompletionTriggers = async (id: string): Promise<Awaited<ReturnType<ClientApi["listCompletionTriggers"]>>> => {
     try {
-      const { items } = await this.request<{ items: NonNullable<Awaited<ReturnType<ClientApi["listCompletionTriggers"]>>> }>(`/sessions/${enc(id)}/completion-triggers?include_history=true`);
+      const { items } = await this.request<{ items: NonNullable<Awaited<ReturnType<ClientApi["listCompletionTriggers"]>>> }>(`/sessions/${enc(id)}/triggers?include_history=true`);
       if (!Array.isArray(items) || items.some(item => !item || typeof item.id !== "string" || typeof item.title !== "string" || typeof item.on_fire !== "string" || (item.watch_session_id !== undefined && typeof item.watch_session_id !== "string") || typeof item.expires_at !== "string" || (item.state !== undefined && !["pending", "fired", "cancelled", "expired"].includes(item.state)))) throw new Error("Invalid completion triggers");
       return items;
     } catch (error) {
@@ -376,7 +376,7 @@ export class DaemonClient {
     }
   };
   cancelCompletionTrigger = (id: string, triggerId: string) =>
-    this.request(`/sessions/${enc(id)}/completion-triggers/${enc(triggerId)}`, "DELETE");
+    this.request(`/sessions/${enc(id)}/triggers/${enc(triggerId)}`, "DELETE");
   repositories = async () => (await this.request<{ repositories: ManagedRepository[] }>("/repositories")).repositories;
   createRepository = (remoteUrl: string) => this.request<ManagedRepository>("/repositories", "POST", { remote_url: remoteUrl }, undefined, 15000);
   linkRepository = (projectId: string, repositoryId: string) =>
