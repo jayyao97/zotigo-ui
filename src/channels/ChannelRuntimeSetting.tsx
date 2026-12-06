@@ -14,9 +14,11 @@ export function runtimeLabel(runtime?: ChannelRuntime | null) {
   return `Zotigo · ${runtime?.profile_name || t("channelsPage.workspaceDefault2")}`;
 }
 
-export function ChannelRuntimePicker({ runtime, onChange, profiles, defaultProfile, profilesLoading, favorites, agents, disabled }: RuntimeChoices & {
+export function ChannelRuntimePicker({ runtime, onChange, profiles, defaultProfile, profilesLoading, favorites, agents, disabled, allowDefaultProfile = true }: RuntimeChoices & {
   runtime: ChannelRuntime; onChange: (runtime: ChannelRuntime) => void;
   profiles: RuntimeProfile[]; defaultProfile?: string; profilesLoading?: boolean; disabled: boolean;
+  /** False when an empty profile cannot be saved, so Zotigo always names a profile. */
+  allowDefaultProfile?: boolean;
 }) {
   const codexModels = agents.find((agent) => agent.id === "codex")?.models ?? [];
   const selectModel = (id: string) => {
@@ -32,14 +34,20 @@ export function ChannelRuntimePicker({ runtime, onChange, profiles, defaultProfi
     onSelectAgent={(agent) => {
       if (agent === runtime.agent) return;
       if (agent === "codex") selectModel((codexModels.find((model) => model.is_default) ?? codexModels[0])?.id ?? "");
-      else onChange({ agent });
+      // Without a default to fall back on, Zotigo needs a named profile; the
+      // picker disables it until one can be chosen.
+      else if (allowDefaultProfile) onChange({ agent });
+      else {
+        const profile_name = profiles.some((profile) => profile.name === defaultProfile) ? defaultProfile : profiles[0]?.name;
+        if (profile_name) onChange({ agent, profile_name });
+      }
     }}
     profiles={profiles} selectedProfile={runtime.profile_name ?? ""}
     onSelectProfile={(profile_name) => onChange({ agent: "zotigo", profile_name })}
     codexModels={codexModels} selectedCodexModel={runtime.model ?? ""} onSelectCodexModel={selectModel}
     selectedCodexReasoningEffort={runtime.reasoning_effort ?? ""}
     onSelectCodexReasoningEffort={(reasoning_effort) => onChange({ agent: "codex", model: runtime.model, reasoning_effort })}
-    allowDefaultProfile defaultProfileLabel={defaultProfile ? t("channels.workspaceDefault", { profile: defaultProfile }) : t("channelsPage.workspaceDefault2")}
+    allowDefaultProfile={allowDefaultProfile} requireNamedProfile={!allowDefaultProfile} defaultProfileLabel={defaultProfile ? t("channels.workspaceDefault", { profile: defaultProfile }) : t("channelsPage.workspaceDefault2")}
     profileDisabled={profilesLoading} codexSettingsDisabled={!codexModels.length} disabled={disabled}
   />;
 }

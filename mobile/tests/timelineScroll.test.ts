@@ -4,6 +4,7 @@ import {
   HistoryPaginationGesture,
   TimelineScrollMetrics,
   retainExpandedTimelineGroups,
+  visibleContentAnchor,
 } from "../src/core/timelineScroll";
 
 test("a prepend's synthetic scroll events cannot cascade through every older page", () => {
@@ -90,4 +91,14 @@ test("reading an expanded activity keeps its rows present when the default colla
   // A subsequent explicit collapse is preserved on the next drag.
   const collapsed = { ...retained, "tools:1": false };
   assert.equal(retainExpandedTimelineGroups(rows, collapsed), collapsed);
+});
+
+test("away from the latest message the anchor is never the row a stream grows", () => {
+  // Following: the list sticks to the bottom itself.
+  assert.equal(visibleContentAnchor(true, true, 10), undefined);
+  // Inverted native transcript: row 0 is the newest (streaming) row.
+  assert.deepEqual(visibleContentAnchor(false, true, 10), { minIndexForVisible: 1 });
+  assert.deepEqual(visibleContentAnchor(false, true, 1), { minIndexForVisible: 0 });
+  // The web preview is not inverted; its first row is the oldest.
+  assert.deepEqual(visibleContentAnchor(false, false, 10), { minIndexForVisible: 0 });
 });

@@ -15,8 +15,6 @@ import ArrowDown from "lucide-react-native/icons/arrow-down";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
-import Ellipsis from "lucide-react-native/icons/ellipsis";
-import Search from "lucide-react-native/icons/search";
 import Square from "lucide-react-native/icons/square";
 import Terminal from "lucide-react-native/icons/terminal";
 import X from "lucide-react-native/icons/x";
@@ -61,7 +59,8 @@ import {
 import { useLayoutTransition } from "../components/useLayoutTransition";
 import { emptyDraft } from "../core/composer";
 import { ForkRequests } from "../core/forkRequests";
-import { Timeline, activeTurn } from "../core/timeline";
+import { useConversationHeaderActions } from "../features/conversation/headerActions";
+import { Timeline, activeTurn, quietReconnectMilliseconds, showsConnecting, type TimelineSnapshot } from "../core/timeline";
 import { timelineRows, type TimelineRow } from "../core/timelineRows";
 import { retainExpandedTimelineGroups } from "../core/timelineScroll";
 import { ConversationOptions, type OptionPane } from "../features/conversation/ConversationOptions";
@@ -466,37 +465,26 @@ function ConversationContent() {
     ],
   );
 
-  useEffect(() => {
-    nav.setOptions({
-      headerRight: () => (
-        <View style={{ flexDirection: "row" }}>
-          <IconButton
-            icon={Search}
-            label={t("conversationFind.searchConversation")}
-            onPress={() => setHistory({})}
-          />
-          <IconButton
-            icon={Ellipsis}
-            label={t("mobile.conversationDetails")}
-            onPress={() => {
-              Keyboard.dismiss();
-              setOptionPane("session");
-            }}
-          />
-        </View>
-      ),
-    });
-  }, [nav, locale]);
+  // The buttons themselves are in the route options (App.tsx).
+  useConversationHeaderActions(route.key, (action) => {
+    if (action === "search") setHistory({});
+    else {
+      Keyboard.dismiss();
+      setOptionPane("session");
+    }
+  });
   const modelLabel =
     [state.session?.model || state.session?.profile, state.session?.reasoning_effort]
       .filter(Boolean)
       .join(" · ") || t("mobile.modelAndReasoning");
-  // Context only competes for composer space once it is worth acting on.
-  const contextRatio = state.session?.context_usage?.window
-    ? state.session.context_usage.tokens / state.session.context_usage.window
-    : 0;
   const canSend =
     composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
+  const skillReturn = useRef<(() => boolean) | undefined>(undefined);
+  const hasDraft =
+    !!draft.text.trim() ||
+    !!draft.images.length ||
+    !!draft.files?.length ||
+    !!draft.references?.length;
   const historyLoader = (
     <View style={{ height: 32, justifyContent: "center" }}>
       {state.loadingOlder && <Loading />}
@@ -526,6 +514,7 @@ function ConversationContent() {
       ))}
     </View>
   );
+  const connectingNotice = useConnectingNotice(state.status, state.items.length > 0);
   return (
     <KeyboardFrameView
       onKeyboardVisibleChange={setKeyboardVisible}
@@ -535,14 +524,14 @@ function ConversationContent() {
       ]}
       keyboardVerticalOffset={header}
     >
-      {(state.status !== "connected" || !!state.error || !!error) && (
+      {(connectingNotice || !!state.error || !!error) && (
         <View style={{ paddingHorizontal: 16, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
           {/* The dot marks transport state only; action errors are plain text. */}
-          {(state.status !== "connected" || !!state.error) && (
+          {(connectingNotice || !!state.error) && (
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: state.error ? colors.danger : colors.warning }} />
           )}
           <View style={{ flex: 1 }}>
-            {state.status !== "connected" && !state.error && (
+            {connectingNotice && !state.error && (
               <Text style={styles.muted}>{t("webApp.connecting")}</Text>
             )}
             <Notice text={state.error} error />
@@ -567,12 +556,15 @@ function ConversationContent() {
         data={listData}
         renderItem={renderItem}
         keyExtractor={(item) => item.key}
-        initialNumToRender={12}
-        maxToRenderPerBatch={8}
-        windowSize={7}
+        // Opening a conversation creates a native text view per paragraph;
+        // render the first screen, then fill in a smaller window around it.
+        initialNumToRender={10}
+        maxToRenderPerBatch={6}
+        windowSize={5}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         {...scroll.listProps}
+        maintainVisibleContentPosition={scroll.anchor(listData.length)}
         ListEmptyComponent={
           <View style={{ padding: 24 }}>
             <Notice
@@ -703,6 +695,7 @@ function ConversationContent() {
           }
         />
         <ComposerSkills
+          returnKey={skillReturn}
           text={draft.text}
           caret={caret}
           selected={draft.skills}
@@ -723,6 +716,15 @@ function ConversationContent() {
               caret={caret}
               onCaret={setCaret}
               onChange={(text) => update({ text })}
+              // Same conditions as the send button; Return does nothing else.
+              onSubmit={(alternate) => {
+                // An open skill menu takes Return first, as on the Web.
+                if (skillReturn.current?.()) return;
+                // A retry keeps its original mode, as in the attachment menu.
+                if (!canSend || !hasDraft || (alternate && saved.attempt)) return;
+                const mode = defaultSendMode.mode;
+                void run(() => send(alternate ? (mode === "steering" ? "queue" : "steering") : mode));
+              }}
             />
           }
           policy={state.session?.approval_policy}
@@ -739,7 +741,8 @@ function ConversationContent() {
           }}
           trailing={
             <>
-              {contextRatio >= 0.75 && state.session?.context_usage && (
+              {/* Always shown, as on Desktop; it turns amber and red near the limit. */}
+              {state.session?.context_usage && (
                 <ContextUsage
                   tokens={state.session.context_usage.tokens}
                   window={state.session.context_usage.window}
@@ -807,6 +810,10 @@ function ConversationContent() {
         onOpenProfiles={() => {
           setOptionPane(undefined);
           nav.navigate("Profiles");
+        }}
+        onOpenSchedules={() => {
+          setOptionPane(undefined);
+          nav.navigate("Schedules");
         }}
         onFork={() => forks.fork(undefined, (request) => client.fork(id, request))}
         onForked={(session) => {
@@ -936,4 +943,17 @@ function ConversationContent() {
       )}
     </KeyboardFrameView>
   );
+}
+
+/** Shows "Connecting…" per `showsConnecting`, after the quiet period for cached rows. */
+function useConnectingNotice(status: TimelineSnapshot["status"], hasRows: boolean) {
+  const connected = status === "connected";
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    setLate(false);
+    if (connected) return;
+    const timer = setTimeout(() => setLate(true), quietReconnectMilliseconds);
+    return () => clearTimeout(timer);
+  }, [connected]);
+  return showsConnecting(status, hasRows, late);
 }

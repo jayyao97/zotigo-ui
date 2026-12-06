@@ -9,6 +9,12 @@ export type SkillInputProps = {
   caret: number;
   onChange: (value: string) => void;
   onCaret: (caret: number) => void;
+  /**
+   * Return on a hardware keyboard sends, as on the Web; `alternate` is
+   * Command- or Control-Return, which sends in the other mode. Shift-Return
+   * and the on-screen keyboard add a line. iOS only.
+   */
+  onSubmit?: (alternate: boolean) => void;
 };
 // UIKit supplies atomic inline tokens on iOS. Other platforms retain plain editing.
 export function SkillInput({

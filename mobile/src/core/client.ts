@@ -1,3 +1,4 @@
+import { usableContextUsage } from "@zotigo/shared/contextUsage";
 import { hostRequestHeaders, resolveHostHeaders, type HostHeader } from "@zotigo/shared/hostHeaders";
 import { parseModelSettings, parseSettingsUpdate, type SettingsUpdate, parseModelSettingsChange, type ModelSettingsChange, type ModelTestResult } from "@zotigo/shared/modelSettings";
 import { mergeReadState } from "@zotigo/shared/sessionReadState";
@@ -6,6 +7,7 @@ import {
   type MessageFileInput,
 } from "@zotigo/shared/messageFiles";
 import type * as D from "@zotigo/shared/zotigod";
+import type { Schedule, ScheduleCreateInput, ScheduleFilter, ScheduleRun, ScheduleUpdateInput } from "@zotigo/shared/schedules";
 import type {
   DirectoryListing,
   ClientApi, ManagedRepository, RepositoryBranch,
@@ -89,7 +91,7 @@ export class DaemonClient {
       session.read_state,
     );
     if (read_state) this.readStates.set(session.id, read_state);
-    return { ...session, read_state };
+    return { ...session, read_state, context_usage: usableContextUsage(session.context_usage) };
   }
   setSessionReadState = async (id: string, version: number | null) => {
     const state = await this.request<D.SessionReadState>(
@@ -166,11 +168,15 @@ export class DaemonClient {
         signal: controller.signal,
       });
       if (!response.ok) {
-        const body = record(await response.json());
+        // A route the daemon predates answers with Go's plain-text 404; keep
+        // the status so callers can still treat it as "unsupported".
+        const text = await response.text().catch(() => "");
+        let body: Record<string, unknown> = {};
+        try { body = record(JSON.parse(text)); } catch { /* not JSON */ }
         throw new ApiError(
           typeof body.message === "string"
             ? body.message
-            : `HTTP ${response.status}`,
+            : text.trim().slice(0, 200) || `HTTP ${response.status}`,
           response.status,
           String(body.code ?? "http_error"),
         );
@@ -377,6 +383,27 @@ export class DaemonClient {
   };
   cancelCompletionTrigger = (id: string, triggerId: string) =>
     this.request(`/sessions/${enc(id)}/triggers/${enc(triggerId)}`, "DELETE");
+  /** `null` when the daemon predates scheduled tasks. */
+  listSchedules = async (filter: ScheduleFilter = {}): Promise<Schedule[] | null> => {
+    const query = new URLSearchParams();
+    if (filter.workspaceId) query.set("workspace_id", filter.workspaceId);
+    if (filter.sessionId) query.set("session_id", filter.sessionId);
+    const search = query.toString();
+    try {
+      const { items } = await this.request<{ items: Schedule[] | null }>(`/schedules${search ? `?${search}` : ""}`);
+      if (items != null && !Array.isArray(items)) throw new Error("Invalid schedules");
+      return (items ?? []).map(item => ({ ...item, runs: item.runs ?? [] }));
+    } catch (error) {
+      if (error instanceof ApiError && [404, 405].includes(error.status)) return null;
+      throw error;
+    }
+  };
+  createSchedule = (input: ScheduleCreateInput) => this.request<Schedule>("/schedules", "POST", input);
+  updateSchedule = (id: string, input: ScheduleUpdateInput) =>
+    this.request<Schedule>(`/schedules/${enc(id)}`, "PATCH", input);
+  deleteSchedule = (id: string) => this.request(`/schedules/${enc(id)}`, "DELETE");
+  // Never retried: a second POST would start a second run.
+  runSchedule = (id: string) => this.request<ScheduleRun>(`/schedules/${enc(id)}/run`, "POST");
   repositories = async () => (await this.request<{ repositories: ManagedRepository[] }>("/repositories")).repositories;
   createRepository = (remoteUrl: string) => this.request<ManagedRepository>("/repositories", "POST", { remote_url: remoteUrl }, undefined, 15000);
   linkRepository = (projectId: string, repositoryId: string) =>
@@ -669,24 +696,25 @@ export class DaemonClient {
       "PUT",
       input,
     );
+  // The daemon encodes an empty Go slice as null; an empty list is still a list.
   connections = async () =>
     (
-      await this.request<{ connections: ChannelConnection[] }>(
+      await this.request<{ connections: ChannelConnection[] | null }>(
         "/channels/connections",
       )
-    ).connections;
+    ).connections ?? [];
   channelConversations = async () =>
     (
-      await this.request<{ conversations: ChannelConversation[] }>(
+      await this.request<{ conversations: ChannelConversation[] | null }>(
         "/channels/conversations",
       )
-    ).conversations;
+    ).conversations ?? [];
   channelMessages = async (id: string) =>
     (
-      await this.request<{ messages: ChannelMessage[] }>(
+      await this.request<{ messages: ChannelMessage[] | null }>(
         `/channels/conversations/${enc(id)}/messages`,
       )
-    ).messages;
+    ).messages ?? [];
   async stream(
     id: string,
     after: number,

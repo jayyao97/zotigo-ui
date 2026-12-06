@@ -45,6 +45,11 @@ final class SelectableTextView: ExpoView, UITextViewDelegate {
   private var measuredHeight: CGFloat = 0
   private var measuredWidth: CGFloat = 0
   private var pendingText: NSAttributedString?
+  // Layout runs whenever the frame changes; dragging the iPad sidebar changes
+  // it every frame. The text is laid out once per (text, width) and its
+  // natural width, which does not depend on the frame, once per text.
+  private var laidOutWidth: CGFloat = -1
+  private var naturalWidth: CGFloat?
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -98,20 +103,34 @@ final class SelectableTextView: ExpoView, UITextViewDelegate {
       return
     }
     pendingText = nil
-    if !textView.attributedText.isEqual(to: result) { textView.attributedText = result }
+    if !textView.attributedText.isEqual(to: result) { setText(result) }
     setNeedsLayout()
+  }
+
+  /// Replaces the text and forgets measurements made for the old one.
+  private func setText(_ text: NSAttributedString) {
+    textView.attributedText = text
+    laidOutWidth = -1
+    naturalWidth = nil
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    guard bounds.width > 0 else { return }
-    let height = ceil(textView.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
-    textView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
-    // Measure natural width independently of the current frame so edited text can grow again.
-    let width = ceil(textView.attributedText.boundingRect(
+    let available = bounds.width
+    guard available > 0, abs(available - laidOutWidth) > 0.5 else { return }
+    laidOutWidth = available
+    // The text view measures its own height: it accounts for a trailing
+    // newline and TextKit 2 line heights, which a string measurement does not.
+    let height = ceil(textView.sizeThatFits(CGSize(width: available, height: .greatestFiniteMagnitude)).height)
+    let frame = CGRect(x: 0, y: 0, width: available, height: height)
+    if textView.frame != frame { textView.frame = frame }
+    // Natural width, independent of the frame, so a shrink-to-fit bubble can
+    // grow again when its text changes.
+    let width = naturalWidth ?? ceil(textView.attributedText.boundingRect(
       with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
       options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil
     ).width)
+    naturalWidth = width
     if abs(height - measuredHeight) > 0.5 || abs(width - measuredWidth) > 0.5 {
       measuredHeight = height
       measuredWidth = width
@@ -123,7 +142,7 @@ final class SelectableTextView: ExpoView, UITextViewDelegate {
     if textView.isFirstResponder && textView.selectedRange.length > 0 { onSelecting([:]) }
     else if let pending = pendingText {
       pendingText = nil
-      textView.attributedText = pending
+      setText(pending)
       setNeedsLayout()
     }
   }
@@ -131,7 +150,7 @@ final class SelectableTextView: ExpoView, UITextViewDelegate {
   func textViewDidEndEditing(_ textView: UITextView) {
     if let pending = pendingText {
       pendingText = nil
-      textView.attributedText = pending
+      setText(pending)
       setNeedsLayout()
     }
   }

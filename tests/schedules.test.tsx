@@ -106,7 +106,10 @@ test("schedule API client uses the public endpoints and validates results", asyn
 
 function installDom() {
   const dom = new JSDOM("<!doctype html><html><body><div id=root></div></body></html>", { pretendToBeVisual: true, url: "http://localhost/" });
-  const replacements = { window: dom.window, document: dom.window.document, Node: dom.window.Node, Event: dom.window.Event, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement, HTMLTextAreaElement: dom.window.HTMLTextAreaElement, HTMLSelectElement: dom.window.HTMLSelectElement, navigator: dom.window.navigator, IS_REACT_ACT_ENVIRONMENT: true };
+  const replacements = { window: dom.window, document: dom.window.document, Node: dom.window.Node, Event: dom.window.Event, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement, HTMLTextAreaElement: dom.window.HTMLTextAreaElement, HTMLSelectElement: dom.window.HTMLSelectElement, KeyboardEvent: dom.window.KeyboardEvent, navigator: dom.window.navigator,
+    // The runtime menu restores focus on the next frame.
+    requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+    IS_REACT_ACT_ENVIRONMENT: true };
   const previous = Object.fromEntries(Object.keys(replacements).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(replacements)) Object.defineProperty(globalThis, key, { configurable: true, value, writable: true });
   return () => {
@@ -279,6 +282,189 @@ test("schedule form creates a preset cron and edits only changed fields", async 
     await act(async () => { dialog.requestSubmit(); });
     await flush();
     assert.deepEqual(updated, [["a", { title: "Weekly sync v2" }]]);
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
+test("editing a new-session schedule can change its runtime, and only a change is sent", async () => {
+  setLocale("en");
+  const restore = installDom();
+  const root = createRoot(document.querySelector("#root")!);
+  const workspaces: DesktopWorkspace[] = [{ id: "w1", project_id: "p1", title: "Main", root_path: "/w1", status: "ready", created_at: "", updated_at: "" }];
+  const items: Schedule[] = [schedule({ id: "a", title: "Pricing", cron: "0 8 * * *", target: "new_session", agent: "codex", model: "gpt-6.2-sol", reasoning_effort: "high" })];
+  const updated: unknown[] = [];
+  const agents = [{ id: "codex", label: "Codex", availability: "available", models: [
+    { id: "gpt-6.2-sol", display_name: "Sol", supported_reasoning_efforts: ["high"] },
+    { id: "gpt-6.2-astra", display_name: "Astra", supported_reasoning_efforts: ["high"] },
+  ] }] as never;
+  const client = {
+    listSchedules: async () => items,
+    createSchedule: async () => items[0],
+    updateSchedule: async (id: string, input: unknown) => { updated.push([id, input]); return items[0]; },
+    runSchedule: async () => ({ at: "", status: "started" as const }),
+    deleteSchedule: async () => {},
+    getProfiles: async () => ({ default_profile: "default", profiles: [] }),
+  };
+  const favorites = { items: [{ agent: "codex", model: "gpt-6.2-astra", reasoningEffort: "high" }] } as never;
+  try {
+    await act(async () => root.render(<ClientContext.Provider value={{ api: client as unknown as ClientApi, kind: "web" }}>
+      <SchedulesPage client={client} projects={[{ id: "p1", name: "Project One", created_at: "", updated_at: "" }]} workspaces={workspaces}
+        conversations={[]} bindings={[]} favorites={favorites} agents={agents} sessionTitle={() => undefined} onOpenSession={async () => {}} />
+    </ClientContext.Provider>));
+    await flush();
+    const edit = async () => {
+      await act(async () => click(button(document.querySelector('[aria-label="Pricing"]')!, "Edit")));
+      await flush();
+      return document.querySelector<HTMLFormElement>("form.schedule-dialog")!;
+    };
+    let dialog = await edit();
+    const trigger = () => dialog.querySelector<HTMLButtonElement>('[aria-label^="Runtime settings:"]')!;
+    assert.match(trigger().getAttribute("aria-label")!, /Sol/);
+    await act(async () => { dialog.requestSubmit(); });
+    await flush();
+    assert.deepEqual(updated, [["a", {}]]);
+
+    dialog = await edit();
+    await act(async () => click(trigger()));
+    await act(async () => click(document.querySelector<HTMLButtonElement>('[role="menuitemradio"]')!));
+    await act(async () => { dialog.requestSubmit(); });
+    await flush();
+    assert.deepEqual(updated[1], ["a", { agent: "codex", model: "gpt-6.2-astra", reasoning_effort: "high" }]);
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
+test("editing a Zotigo schedule names a profile, survives Escape in the menu, and retries profiles", async () => {
+  setLocale("en");
+  const restore = installDom();
+  const root = createRoot(document.querySelector("#root")!);
+  const workspaces: DesktopWorkspace[] = [{ id: "w1", project_id: "p1", title: "Main", root_path: "/w1", status: "ready", created_at: "", updated_at: "" }];
+  const items: Schedule[] = [schedule({ id: "z", title: "Research", target: "new_session", agent: "zotigo", profile: "research" })];
+  const updated: unknown[] = [];
+  let profileReads = 0;
+  const client = {
+    listSchedules: async () => items,
+    createSchedule: async () => items[0],
+    updateSchedule: async (id: string, input: unknown) => { updated.push([id, input]); return items[0]; },
+    runSchedule: async () => ({ at: "", status: "started" as const }),
+    deleteSchedule: async () => {},
+    getProfiles: async () => {
+      // The first read fails; Retry asks again.
+      if (++profileReads === 1) throw new Error("offline");
+      return { default_profile: "balanced", profiles: [{ name: "balanced", provider: "p", model: "m" }, { name: "research", provider: "p", model: "m" }] };
+    },
+  };
+  const agents = [{ id: "zotigo", label: "Zotigo", availability: "available", models: [] }] as never;
+  try {
+    await act(async () => root.render(<ClientContext.Provider value={{ api: client as unknown as ClientApi, kind: "web" }}>
+      <SchedulesPage client={client} projects={[{ id: "p1", name: "Project One", created_at: "", updated_at: "" }]} workspaces={workspaces}
+        conversations={[]} bindings={[]} favorites={{ items: [] } as never} agents={agents} sessionTitle={() => undefined} onOpenSession={async () => {}} />
+    </ClientContext.Provider>));
+    await flush();
+    await act(async () => click(button(document.querySelector('[aria-label="Research"]')!, "Edit")));
+    await flush();
+    const dialog = document.querySelector<HTMLFormElement>("form.schedule-dialog")!;
+    assert.match(dialog.textContent ?? "", /Could not load profiles/);
+    await act(async () => click(button(dialog, "Retry")));
+    await flush();
+    assert.doesNotMatch(dialog.textContent ?? "", /Could not load profiles/);
+
+    // Type a draft, then open the menu and press Escape: only the menu closes.
+    const title = dialog.querySelector<HTMLInputElement>("input")!;
+    await act(async () => type(title, "Research v2"));
+    const trigger = dialog.querySelector<HTMLButtonElement>('[aria-label^="Runtime settings:"]')!;
+    const openProfiles = async () => {
+      // The menu remembers the custom pane; open it fresh from the trigger.
+      if (trigger.getAttribute("aria-expanded") !== "true") await act(async () => click(trigger));
+      // With no favorites the menu may already show the custom rows.
+      const custom = [...document.querySelectorAll("button")].find(value => value.textContent === "Custom");
+      if (custom) await act(async () => click(custom));
+      await act(async () => click(document.querySelector('[data-runtime-section="profile"]')!));
+    };
+    await openProfiles();
+    const menu = document.querySelector(".runtime-settings-submenu")!;
+    // No "workspace default": an empty profile would keep the saved one.
+    assert.deepEqual([...menu.querySelectorAll('[role="menuitemradio"]')].map(item => item.textContent), ["balanced", "research"]);
+    const escape = async () => {
+      await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await act(async () => { await new Promise(resolve => window.requestAnimationFrame(resolve)); });
+    };
+    // The first Escape closes the profile list and returns focus to its row.
+    await escape();
+    assert.equal(document.querySelector(".runtime-settings-submenu"), null);
+    assert.equal(document.activeElement, document.querySelector('[data-runtime-section="profile"]'));
+    // Each further Escape closes one more level, never the dialog.
+    for (let level = 0; level < 3 && document.querySelector(".runtime-settings-menu"); level++) await escape();
+    assert.equal(document.querySelector(".runtime-settings-menu"), null);
+    assert.ok(document.querySelector("form.schedule-dialog"), "the dialog stays open");
+    assert.equal(title.value, "Research v2");
+
+    await openProfiles();
+    await act(async () => click(button(document.querySelector(".runtime-settings-submenu")!, "balanced")));
+    await act(async () => { dialog.requestSubmit(); });
+    await flush();
+    assert.deepEqual(updated, [["z", { title: "Research v2", agent: "zotigo", profile: "balanced" }]]);
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
+test("a schedule runtime cannot switch to Zotigo until a profile can be named", async () => {
+  setLocale("en");
+  const restore = installDom();
+  const root = createRoot(document.querySelector("#root")!);
+  const workspaces: DesktopWorkspace[] = [{ id: "w1", project_id: "p1", title: "Main", root_path: "/w1", status: "ready", created_at: "", updated_at: "" }];
+  const items: Schedule[] = [schedule({ id: "c", title: "Codex job", target: "new_session", agent: "codex", model: "m1", reasoning_effort: "high" })];
+  const updated: unknown[] = [];
+  let profiles: { name: string; provider: string; model: string }[] = [];
+  const client = {
+    listSchedules: async () => items,
+    createSchedule: async () => items[0],
+    updateSchedule: async (id: string, input: unknown) => { updated.push([id, input]); return items[0]; },
+    runSchedule: async () => ({ at: "", status: "started" as const }),
+    deleteSchedule: async () => {},
+    getProfiles: async () => ({ default_profile: "", profiles }),
+  };
+  const agents = [
+    { id: "zotigo", label: "Zotigo", availability: "available", models: [] },
+    { id: "codex", label: "Codex", availability: "available", models: [{ id: "m1", display_name: "M1", supported_reasoning_efforts: ["high"] }] },
+  ] as never;
+  const render = () => act(async () => root.render(<ClientContext.Provider value={{ api: client as unknown as ClientApi, kind: "web" }}>
+    <SchedulesPage client={client} projects={[{ id: "p1", name: "Project One", created_at: "", updated_at: "" }]} workspaces={workspaces}
+      conversations={[]} bindings={[]} favorites={{ items: [] } as never} agents={agents} sessionTitle={() => undefined} onOpenSession={async () => {}} />
+  </ClientContext.Provider>));
+  const agentChoice = async (label: string) => {
+    const dialog = document.querySelector<HTMLFormElement>("form.schedule-dialog")!;
+    const trigger = dialog.querySelector<HTMLButtonElement>('[aria-label^="Runtime settings:"]')!;
+    if (trigger.getAttribute("aria-expanded") !== "true") await act(async () => click(trigger));
+    const custom = [...document.querySelectorAll("button")].find(value => value.textContent === "Custom");
+    if (custom) await act(async () => click(custom));
+    await act(async () => click(document.querySelector('[data-runtime-section="agent"]')!));
+    return button(document.querySelector(".runtime-settings-submenu")!, label);
+  };
+  try {
+    await render();
+    await flush();
+    await act(async () => click(button(document.querySelector('[aria-label="Codex job"]')!, "Edit")));
+    await flush();
+    // No profiles to name: Zotigo cannot be chosen, so no bare {agent} is sent.
+    assert.equal((await agentChoice("Zotigo")).disabled, true);
+    await act(async () => click(button(document.querySelector(".dialog-cancel")!.parentElement!, "Cancel")));
+
+    profiles = [{ name: "balanced", provider: "p", model: "m" }];
+    await act(async () => click(button(document.querySelector('[aria-label="Codex job"]')!, "Edit")));
+    await flush();
+    const zotigo = await agentChoice("Zotigo");
+    assert.equal(zotigo.disabled, false);
+    await act(async () => click(zotigo));
+    await act(async () => { document.querySelector<HTMLFormElement>("form.schedule-dialog")!.requestSubmit(); });
+    await flush();
+    assert.deepEqual(updated, [["c", { agent: "zotigo", profile: "balanced" }]]);
   } finally {
     await act(async () => root.unmount());
     restore();

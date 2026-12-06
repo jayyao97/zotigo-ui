@@ -1,5 +1,5 @@
 import { SessionStreamPool } from "./sessionStreamPool";
-import { readSessionHistoryTail } from "./sessionHistoryTail";
+import { readSessionHistoryTail } from "../shared/sessionHistoryTail";
 import { useVisibleWorkspaces } from "./useVisibleWorkspaces";
 import { useSessionPages } from "./useSessionPages";
 import type { ChannelActivityMode } from "./activitySettings";

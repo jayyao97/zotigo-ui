@@ -1,4 +1,4 @@
-import type { SessionItemsQuery, SessionItemsResponse } from "../shared/zotigod";
+import type { SessionItemsQuery, SessionItemsResponse } from "./zotigod";
 
 // Start from the last confirmed item. Jumping directly to the newest page
 // would leave a gap when a disconnected worker has produced over 200 items.

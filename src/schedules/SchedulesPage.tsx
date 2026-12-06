@@ -4,10 +4,11 @@ import type { ChannelRuntime } from "../../shared/channels";
 import type { ClientApi, DaemonSessionBinding, DesktopConversation, DesktopProject, DesktopWorkspace } from "../../shared/clientTypes";
 import { t, type MessageKey } from "../../shared/i18n/index";
 import { browserTimeZone, describeScheduleFrequency, formatScheduleDate, frequencyTiming, scheduleFrequency, toLocalDateTimeInput, weekdayName, type ScheduleFrequency, type ScheduleFrequencyKind } from "../../shared/scheduleFrequency";
-import type { Schedule, ScheduleCreateInput, ScheduleRun, ScheduleUpdateInput } from "../../shared/schedules";
+import type { Schedule, ScheduleCreateInput, ScheduleRun, ScheduleRuntimeInput, ScheduleUpdateInput } from "../../shared/schedules";
 import { approvalPolicyLabel } from "../../shared/approvalPolicy";
-import type { AgentCatalogEntry, ApprovalPolicy } from "../../shared/zotigod";
-import { ChannelDefaultRuntime, runtimeLabel } from "../channels/ChannelRuntimeSetting";
+import type { AgentCatalogEntry, ApprovalPolicy, ProfilesResponse } from "../../shared/zotigod";
+import { useClient } from "../ClientContext";
+import { ChannelDefaultRuntime, ChannelRuntimePicker, runtimeLabel } from "../channels/ChannelRuntimeSetting";
 import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { useLocale } from "../i18n";
 import type { ModelFavoritesControl } from "../modelFavorites";
@@ -44,6 +45,10 @@ function useSchedules(client: Pick<ClientApi, "listSchedules">, active: boolean)
     return () => { request.current++; window.clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
   }, [active, refresh]);
   return { items, loaded, error, refresh };
+}
+
+function scheduleRuntimeInput(runtime: ChannelRuntime): ScheduleRuntimeInput {
+  return { agent: runtime.agent, ...(runtime.profile_name ? { profile: runtime.profile_name } : {}), ...(runtime.model ? { model: runtime.model } : {}), ...(runtime.reasoning_effort ? { reasoning_effort: runtime.reasoning_effort } : {}) };
 }
 
 function scheduleRuntime(schedule: Schedule): ChannelRuntime | undefined {
@@ -240,7 +245,9 @@ function ScheduleDialog({ client, schedule, projects, workspaces, conversations,
   const [sessionId, setSessionId] = useState(schedule?.session_id ?? "");
   const [frequency, setFrequency] = useState<ScheduleFrequency>(initialFrequency);
   const [timezone, setTimezone] = useState(initialTimezone);
-  const [runtime, setRuntime] = useState<ChannelRuntime | undefined>();
+  // An existing new-session schedule starts from its saved runtime and can change it.
+  const initialRuntime = useMemo(() => schedule?.target === "new_session" ? scheduleRuntime(schedule) : undefined, [schedule]);
+  const [runtime, setRuntime] = useState<ChannelRuntime | undefined>(initialRuntime);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const workspace = workspaces.find(value => value.id === workspaceId);
@@ -268,12 +275,13 @@ function ScheduleDialog({ client, schedule, projects, workspaces, conversations,
         const input: ScheduleUpdateInput = { ...timing };
         if (title.trim() !== schedule.title) input.title = title.trim();
         if (prompt.trim() !== schedule.prompt) input.prompt = prompt.trim();
+        if (schedule.target === "new_session" && runtime && JSON.stringify(runtime) !== JSON.stringify(initialRuntime)) Object.assign(input, scheduleRuntimeInput(runtime));
         await client.updateSchedule(schedule.id, input);
       } else {
         const base = { title: title.trim(), prompt: prompt.trim(), ...timing };
         const input: ScheduleCreateInput = target === "this_session" ? { ...base, session_id: sessionId } : {
           ...base, workspace_id: workspaceId,
-          ...(runtime ? { agent: runtime.agent, ...(runtime.profile_name ? { profile: runtime.profile_name } : {}), ...(runtime.model ? { model: runtime.model } : {}), ...(runtime.reasoning_effort ? { reasoning_effort: runtime.reasoning_effort } : {}) } : {}),
+          ...(runtime ? scheduleRuntimeInput(runtime) : {}),
         };
         await client.createSchedule(input);
       }
@@ -285,8 +293,11 @@ function ScheduleDialog({ client, schedule, projects, workspaces, conversations,
     }
   }
 
-  const existingRuntime = schedule?.target === "new_session" ? scheduleRuntime(schedule) : undefined;
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }} onKeyDown={(event) => { if (event.key === "Escape" && !busy) onClose(); }}>
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }} onKeyDown={(event) => {
+    // A portalled menu (the runtime picker) bubbles here through React but
+    // is outside this DOM; its Escape closes only the menu.
+    if (event.key === "Escape" && !busy && event.currentTarget.contains(event.target as Node)) onClose();
+  }}>
     <form className="create-project-dialog create-workspace-dialog schedule-dialog" role="dialog" aria-modal="true" aria-labelledby="schedule-dialog-title" onSubmit={(event) => void submit(event)}>
       <header>
         <div>
@@ -366,7 +377,10 @@ function ScheduleDialog({ client, schedule, projects, workspaces, conversations,
         </label>}
         {!schedule && target === "new_session" && <ChannelDefaultRuntime label={t("schedules.runtime")} value={runtime} onChange={setRuntime}
           workspaceRoot={workspace?.root_path} favorites={favorites} agents={agents} disabled={busy} />}
-        {existingRuntime && <p className="schedule-dialog-note">{t("schedules.runtimeFixed", { runtime: runtimeLabel(existingRuntime) })}</p>}
+        {/* A saved schedule has a resolved runtime the daemon cannot reset to
+            "inherit", so editing offers only another runtime. */}
+        {schedule?.target === "new_session" && runtime && <ScheduleRuntimeEditor runtime={runtime} onChange={setRuntime}
+          workspaceRoot={workspace?.root_path} favorites={favorites} agents={agents} disabled={busy} />}
         {error && <p className="dialog-error">{error}</p>}
       </div>
       <footer>
@@ -390,5 +404,38 @@ export function SessionSchedules({ client, sessionId, active, onOpenSchedules }:
       <span className="session-schedule-title"><strong>{schedule.title}</strong><StateBadge schedule={schedule} /></span>
       <small>{t(schedule.session_id === sessionId ? "schedules.deliversHere" : "schedules.createdHere")} · {describeScheduleFrequency(schedule)}{schedule.next_run_at && schedule.state === "active" ? ` · ${t("schedules.nextRunAt", { time: formatScheduleDate(schedule.next_run_at) })}` : ""}</small>
     </button>)}
+  </div>;
+}
+
+function ScheduleRuntimeEditor({ runtime, onChange, workspaceRoot, favorites, agents, disabled }: {
+  runtime: ChannelRuntime; onChange: (runtime: ChannelRuntime) => void; workspaceRoot?: string;
+  favorites: Omit<ModelFavoritesControl, "select">; agents: AgentCatalogEntry[]; disabled: boolean;
+}) {
+  useLocale();
+  const { api } = useClient();
+  const [catalog, setCatalog] = useState<ProfilesResponse>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    // Profiles are per workspace: without the workspace there is nothing
+    // correct to offer, and global profiles could name the wrong default.
+    setCatalog(undefined);
+    setFailed(false);
+    if (!workspaceRoot) return;
+    let active = true;
+    void Promise.resolve().then(() => api.getProfiles(workspaceRoot))
+      .then(result => { if (active) setCatalog(result); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [api, workspaceRoot, attempt]);
+  return <div className="channels-runtime-setting">
+    <label>{t("schedules.runtime")}</label>
+    {/* Profile choices wait for the workspace's profiles; Codex models never depend on them. */}
+    <ChannelRuntimePicker runtime={runtime} onChange={onChange} profiles={workspaceRoot ? catalog?.profiles ?? [] : []}
+      profilesLoading={!workspaceRoot || !catalog} defaultProfile={workspaceRoot ? catalog?.default_profile : undefined} favorites={favorites} agents={agents} disabled={disabled}
+      allowDefaultProfile={false} />
+    {!workspaceRoot && <p className="dialog-error" role="alert">{t("schedules.runtimeWorkspaceUnavailable")}</p>}
+    {failed && <p className="dialog-error" role="alert">{t("translationProfileSettings.couldNotLoadProfiles")}{" "}
+      <button type="button" className="settings-secondary-button" disabled={disabled} onClick={() => setAttempt(value => value + 1)}>{t("app.retry2")}</button></p>}
   </div>;
 }

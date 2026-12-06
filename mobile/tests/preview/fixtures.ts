@@ -21,8 +21,11 @@ type Fault =
   | "unauthorized"
   | "catalog"
   | "save-conflict"
-  | "send-rejected";
+  | "send-rejected"
+  // A daemon with no channel rows encodes its Go nil slices as null.
+  | "channels-empty";
 type HostState = {
+  schedules?: import("@zotigo/shared/schedules").Schedule[];
   repositories?: import("@zotigo/shared/clientTypes").ManagedRepository[];
   cancelledNotifications?: Set<string>;
   cotDomain?: string;
@@ -632,6 +635,9 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     return failure("Fixture: daemon token is invalid.", 401, "unauthorized");
   if (path === "/health")
     return envelope({ status: "ok", protocol_version: "1" });
+  // Work Linux runs an older daemon without scheduled tasks.
+  if (path.startsWith("/schedules") && key === "work") return failure("Not found", 404, "not_found");
+  if (path.startsWith("/schedules")) return scheduleResponse(host, path, method, body);
   // Work Linux runs an older daemon without usage endpoints.
   if (path.startsWith("/usage/") && key === "work") return failure("Not found", 404, "not_found");
   if (path === "/usage/activity") return envelope(usageActivity(url.searchParams));
@@ -1007,8 +1013,10 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       runtime_source: host.groupRuntime ? "group" : aliasRuntime ? "alias" : botRuntime ? "connection" : "workspace",
       ...runtime,
     };
-    if (path === "/channels/connections") return envelope({ connections: [connection] });
-    if (path === "/channels/conversations") return envelope({ conversations: [group] });
+    if (path === "/channels/connections")
+      return envelope({ connections: host.fault === "channels-empty" ? null : [connection] });
+    if (path === "/channels/conversations")
+      return envelope({ conversations: host.fault === "channels-empty" ? null : [group] });
     return envelope(path.endsWith("channel-1") ? connection : group);
   }
   if (path === "/channels/conversations/channel-room/messages")
@@ -1450,3 +1458,64 @@ export const preview = {
     };
   },
 };
+
+
+const scheduleNow = () => new Date().toISOString();
+let scheduleSerial = 0;
+function fixtureSchedules(): import("@zotigo/shared/schedules").Schedule[] {
+  const day = 24 * 60 * 60 * 1000;
+  const at = (offset: number) => new Date(Date.now() + offset).toISOString();
+  return [
+    {
+      id: "schedule-daily", workspace_id: "workspace-main", target: "new_session", title: "Daily issue summary",
+      prompt: "Summarize new GitHub issues and flag anything that blocks the mobile release.",
+      cron: "0 9 * * 1-5", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+      agent: "codex", model: "gpt-5.3-codex", reasoning_effort: "medium", approval_policy: "auto",
+      created_by_session_id: "session-shared", state: "active", next_run_at: at(day / 2),
+      created_at: at(-7 * day), updated_at: at(-day),
+      runs: [
+        { at: at(-2 * day), status: "started", session_id: "session-1" },
+        { at: at(-day), status: "failed", error: "Workspace was not ready." },
+      ],
+    },
+    {
+      id: "schedule-into", workspace_id: "workspace-main", target: "this_session", session_id: "session-shared",
+      title: "Check reconnect logs", prompt: "Look at the reconnect logs from the last hour and report errors.",
+      cron: "30 * * * *", timezone: "UTC", state: "paused", paused_reason: "Session policy changed",
+      created_at: at(-3 * day), updated_at: at(-3 * day), runs: [{ at: at(-3 * day), status: "delivered", manual: true }],
+    },
+  ];
+}
+function scheduleResponse(host: HostState, path: string, method: string, body: Record<string, unknown>) {
+  const items = (host.schedules ??= fixtureSchedules());
+  if (path === "/schedules" && method === "GET") return envelope({ items });
+  if (path === "/schedules" && method === "POST") {
+    const created = {
+      id: `schedule-${++scheduleSerial}`, workspace_id: String(body.workspace_id ?? "workspace-main"),
+      target: body.session_id ? "this_session" : "new_session", ...body,
+      state: "active", created_at: scheduleNow(), updated_at: scheduleNow(), runs: [],
+    } as unknown as import("@zotigo/shared/schedules").Schedule;
+    items.push(created);
+    return envelope(created);
+  }
+  const match = path.match(/^\/schedules\/([^/]+)(\/run)?$/);
+  const schedule = match && items.find(item => item.id === match[1]);
+  if (!schedule) return failure("Schedule missing.", 404);
+  if (match![2] && method === "POST") {
+    const run = { at: scheduleNow(), manual: true, status: schedule.target === "this_session" ? "queued" : "started" } as const;
+    schedule.runs.push(run);
+    return envelope(run);
+  }
+  if (method === "PATCH") {
+    // Timing is either a one-off time or a cron: setting one clears the other.
+    if (body.at) { delete schedule.cron; delete schedule.timezone; }
+    if (body.cron) delete schedule.at;
+    // A runtime edit replaces the runtime: fields of the other agent go.
+    if (body.agent === "zotigo") { delete schedule.model; delete schedule.reasoning_effort; }
+    if (body.agent === "codex") delete schedule.profile;
+    Object.assign(schedule, body, { updated_at: scheduleNow() });
+    return envelope(schedule);
+  }
+  if (method === "DELETE") { items.splice(items.indexOf(schedule), 1); return new Response(null, { status: 204 }); }
+  return failure("Unsupported schedule request.", 405);
+}

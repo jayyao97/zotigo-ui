@@ -241,6 +241,39 @@ test("unavailable Codex settings still allow switching the Agent back to Zotigo"
   }
 });
 
+test("a named profile is required but none exist: the profile row is disabled, not an empty submenu", async () => {
+  const restore = installDom();
+  try {
+    const { container, root } = await mounted(<RuntimeSettingsPicker
+      favorites={{ items: [], select: () => {} }}
+      agents={agents}
+      selectedAgent="zotigo"
+      onSelectAgent={() => {}}
+      profiles={[]}
+      selectedProfile="saved"
+      onSelectProfile={() => {}}
+      allowDefaultProfile={false}
+      requireNamedProfile
+      codexModels={codexModels}
+      selectedCodexModel="gpt-5"
+      onSelectCodexModel={() => {}}
+      selectedCodexReasoningEffort="medium"
+      onSelectCodexReasoningEffort={() => {}}
+      disabled={false}
+    />);
+    const trigger = container.querySelector<HTMLButtonElement>(".runtime-settings-trigger")!;
+    await openCustom(trigger);
+    const profileRow = container.querySelector<HTMLButtonElement>('[data-runtime-section="profile"]')!;
+    assert.equal(profileRow.disabled, true);
+    assert.match(profileRow.textContent ?? "", /saved/, "the saved name stays visible");
+    await act(async () => pointerOver(profileRow));
+    assert.equal(container.querySelector('[aria-label="profile options"]'), null);
+    await act(async () => root.unmount());
+  } finally {
+    restore();
+  }
+});
+
 test("portaled cascade uses viewport space even inside a clipped side-panel layout", async () => {
   const restore = installDom();
   try {

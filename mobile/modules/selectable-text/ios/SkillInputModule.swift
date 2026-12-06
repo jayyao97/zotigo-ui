@@ -5,7 +5,8 @@ public class SkillInputModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ZotigoSkillInput")
     View(SkillInputView.self) {
-      Events("onChange", "onSelection", "onMeasure")
+      Events("onChange", "onSelection", "onMeasure", "onSubmit")
+      Prop("submitOnReturn") { (view, enabled: Bool) in view.input.submitOnReturn = enabled }
       Prop("value") { (view, value: String) in view.value = value }
       Prop("skills") { (view, names: [String]) in view.skills = names }
       Prop("editable") { (view, editable: Bool) in view.input.isEditable = editable }
@@ -18,11 +19,54 @@ public class SkillInputModule: Module {
   }
 }
 
+/// A hardware keyboard sends like the Web composer: Return sends, Shift-Return
+/// adds a line, and Command- or Control-Return sends in the other mode (queue
+/// or steer). The on-screen keyboard's Return still adds a line, and Return
+/// that confirms an input-method candidate is left to the input method.
+final class ComposerTextView: UITextView {
+  var submitOnReturn = false
+  var onSubmit: ((Bool) -> Void)?
+  private var handled = Set<UIPress>()
+
+  override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    var rest = presses
+    if submitOnReturn, markedTextRange == nil {
+      for press in presses {
+        guard let key = press.key,
+              key.keyCode == .keyboardReturnOrEnter || key.keyCode == .keypadEnter else { continue }
+        let modifiers = key.modifierFlags.intersection([.shift, .command, .control, .alternate])
+        if modifiers.contains(.shift) || modifiers.contains(.alternate) { continue }
+        handled.insert(press)
+        rest.remove(press)
+        onSubmit?(!modifiers.isEmpty)
+      }
+    }
+    if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+  }
+  // The rest of a handled press must not reach UIKit, which would otherwise
+  // see a Return it never began.
+  override func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    let rest = presses.subtracting(handled)
+    if !rest.isEmpty { super.pressesChanged(rest, with: event) }
+  }
+  override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    let rest = presses.subtracting(handled)
+    handled.subtract(presses)
+    if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+  }
+  override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    let rest = presses.subtracting(handled)
+    handled.subtract(presses)
+    if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
+  }
+}
+
 final class SkillInputView: ExpoView, UITextViewDelegate {
   let onChange = EventDispatcher()
   let onSelection = EventDispatcher()
   let onMeasure = EventDispatcher()
-  let input = UITextView()
+  let onSubmit = EventDispatcher()
+  let input = ComposerTextView()
   private let placeholder = UILabel()
   var value = ""
   var skills: [String] = []
@@ -40,6 +84,7 @@ final class SkillInputView: ExpoView, UITextViewDelegate {
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     input.delegate = self
+    input.onSubmit = { [weak self] alternate in self?.onSubmit(["alternate": alternate]) }
     input.backgroundColor = .clear
     input.textColor = .white
     input.font = UIFont.preferredFont(forTextStyle: .body)

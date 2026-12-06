@@ -1,6 +1,6 @@
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MutableRefObject } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import {
   matchingSkills,
@@ -10,6 +10,8 @@ import {
 } from "@zotigo/shared/skillCommands";
 import type { SkillSummary } from "@zotigo/shared/zotigod";
 import { useDaemon } from "../platform/context";
+import { skillMenuReturn } from "../core/skillMenuReturn";
+import { useReturnKeyHandler } from "../core/returnKeyHandler";
 import { Action, colors, errorText, Notice, styles } from "./ui";
 
 export function ComposerSkills({
@@ -19,6 +21,7 @@ export function ComposerSkills({
   sessionId,
   disabled,
   onChange,
+  returnKey,
 }: {
   text: string;
   caret?: number;
@@ -26,6 +29,12 @@ export function ComposerSkills({
   sessionId?: string;
   disabled: boolean;
   onChange: (text: string, skills: string[]) => void;
+  /**
+   * Set while the menu is open: Return on a hardware keyboard calls it before
+   * sending, as on the Web. It picks the first match and returns true, so the
+   * unfinished `/command` is never sent.
+   */
+  returnKey?: MutableRefObject<(() => boolean) | undefined>;
 }) {
   useLocale();
   const client = useDaemon();
@@ -60,6 +69,14 @@ export function ComposerSkills({
         (token) => token.name === skill.name,
       ),
   );
+  const choose = (name: string) => {
+    if (command)
+      onChange(
+        insertSkillCommand(text, command, caret, name),
+        [...new Set([...selected, name])],
+      );
+  };
+  useReturnKeyHandler(returnKey, () => skillMenuReturn(open, matches, (skill) => choose(skill.name)));
   return (
     <View style={{ gap: 4 }}>
       {open && (
@@ -105,13 +122,7 @@ export function ComposerSkills({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={t("mobile.selectSkillValue", {p0: item.name})}
-                  onPress={() => {
-                    if (command)
-                      onChange(
-                        insertSkillCommand(text, command, caret, item.name),
-                        [...new Set([...selected, item.name])],
-                      );
-                  }}
+                  onPress={() => choose(item.name)}
                   style={{ minHeight: 52, padding: 8 }}
                 >
                   <Text numberOfLines={1} style={styles.text}>

@@ -488,6 +488,7 @@ export function RuntimeSettingsPicker({
   selectedCodexReasoningEffort,
   onSelectCodexReasoningEffort,
   allowDefaultProfile = false,
+  requireNamedProfile = false,
   defaultProfileLabel = t("channelsPage.workspaceDefault2"),
   profileDisabled = false,
   codexSettingsDisabled = false,
@@ -507,6 +508,8 @@ export function RuntimeSettingsPicker({
   selectedCodexReasoningEffort: string;
   onSelectCodexReasoningEffort: (effort: string) => void;
   allowDefaultProfile?: boolean;
+  /** Switching to Zotigo needs a profile to name; disabled until profiles load. */
+  requireNamedProfile?: boolean;
   defaultProfileLabel?: string;
   profileDisabled?: boolean;
   codexSettingsDisabled?: boolean;
@@ -723,9 +726,11 @@ export function RuntimeSettingsPicker({
               aria-haspopup="menu"
               aria-expanded={section === "profile"}
               data-runtime-section="profile"
-              disabled={disabled || profileDisabled}
+              // With no named profile to offer the submenu would be empty;
+              // the row keeps showing the saved name.
+              disabled={disabled || profileDisabled || (requireNamedProfile && !profiles.length)}
               onClick={() => setSection("profile")}
-              onPointerEnter={(event) => { if (event.pointerType === "mouse" && !disabled && !profileDisabled) setSection("profile"); }}
+              onPointerEnter={(event) => { if (event.pointerType === "mouse" && !disabled && !profileDisabled && !(requireNamedProfile && !profiles.length)) setSection("profile"); }}
             >
               <strong>{t("app.profile")}</strong>
               <span>{selectedProfileLabel}</span>
@@ -741,7 +746,7 @@ export function RuntimeSettingsPicker({
                   role="menuitemradio"
                   aria-checked={agent.id === selectedAgent}
                   key={agent.id}
-                  disabled={disabled}
+                  disabled={disabled || (agent.id === "zotigo" && agent.id !== selectedAgent && requireNamedProfile && (profileDisabled || !profiles.length))}
                   onClick={() => { onSelectAgent(agent.id); setSection(null); }}
                 >
                   <span>{agent.label}</span>

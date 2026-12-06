@@ -145,12 +145,22 @@ each run or by delivering it into an existing session. Create one with **New
 schedule** and pick a preset (once at a time, hourly, daily, weekdays, weekly)
 or a custom five-field cron expression; times use the browser time zone unless
 you change it. A new-session schedule may set its own runtime; otherwise it
-uses the workspace's default profile. Each schedule can be paused, resumed, run
+uses the workspace's default profile. Editing a new-session schedule can change
+its runtime and model for later runs; a schedule that delivers into a session
+uses that session's model. Each schedule can be paused, resumed, run
 now, edited, or deleted, and its run history links to the sessions it started.
 You can also ask the agent in a session to create a schedule. The session's
 **Background notifications** panel lists schedules that deliver into or were
 created by that session, and messages a schedule delivers are labelled
 **Scheduled task**.
+
+On mobile, **Settings → Scheduled** shows the same list. Tap a schedule to see
+its details and run history, pause or resume it, run it now, edit it, or
+delete it. A one-time schedule takes `YYYY-MM-DD HH:MM` in the phone's local
+time. Daily, weekday and weekly schedules take `HH:MM`, hourly ones a minute,
+and custom ones a cron expression, all in the time zone shown on the form,
+which starts as the phone's. A conversation's **… → Notifications** sheet lists the
+schedules that deliver into or were created by that conversation.
 
 ## Channels
 
@@ -201,5 +211,7 @@ guide. Desktop quits and relaunches itself when an update is applied.
 | ⌘S | Ctrl+S | Save the file in the editor |
 | ⌘Enter | Ctrl+Enter | Send in the other mode (steering or queue) |
 | Esc | Esc | Close the palette or Settings |
+
+On an iPad with a hardware keyboard, the mobile composer follows the same rules: Return sends, Shift-Return adds a line, and ⌘Return or Ctrl-Return sends in the other mode.
 
 The Feishu Channel connection settings on Desktop, Web and mobile accept a trusted COT hostname. Clear the field to use the default, `fsopen.bytedance.net`.

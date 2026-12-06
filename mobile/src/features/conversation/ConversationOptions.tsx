@@ -1,3 +1,4 @@
+import { formatCompactTokenCount } from "@zotigo/shared/turnDuration";
 import { t } from "@zotigo/shared/i18n/index";
 import type {
   AgentCatalogResponse,
@@ -41,6 +42,7 @@ export function ConversationOptions({
   onRenamed,
   onReadState,
   onOpenFiles,
+  onOpenSchedules,
   onOpenProfiles,
   onFork,
   onForked,
@@ -67,6 +69,8 @@ export function ConversationOptions({
   onRenamed: (title: string) => void;
   onReadState: (version: number | null) => Promise<unknown>;
   onOpenFiles: () => void;
+  /** Closes this sheet before leaving: a native Modal would stay over the next screen. */
+  onOpenSchedules: () => void;
   onOpenProfiles: () => void;
   /** Forks the whole conversation; a retry after an uncertain failure reuses its request. */
   onFork: () => Promise<{ id: string }>;
@@ -141,18 +145,24 @@ export function ConversationOptions({
       onClose={onClose}
     >
       <Notice text={error} error />
-      {visible && current === "notifications" && <CompletionNotifications sessionId={id} />}
+      {visible && current === "notifications" && <CompletionNotifications sessionId={id} onOpenSchedules={onOpenSchedules} />}
       {current === "model" && <Notice text={t("mobile.currentValue", { p0: modelValue })} />}
       {current === "context" && usage && (
         <View style={{ gap: space.sm }}>
+          {/* The same wording as Desktop's context badge. */}
+          <Text style={styles.muted}>
+            {t(usage.cached ? "contextUsageBadge.contextWindowLastKnownUsage" : "contextUsageBadge.contextWindow")}
+          </Text>
           <Text style={styles.title}>
-            {Math.round((usage.tokens / usage.window) * 100)}
-            {t("contextUsageBadge.used")}
+            {t("context.percentUsed", { percent: Math.round((usage.tokens / usage.window) * 100) })}
+            {usage.tokens > usage.window ? t("contextUsageBadge.overLimit") : ""}
           </Text>
           <Text style={styles.muted}>
             {[
-              `${["estimate", "provider_estimate"].includes(usage.source ?? "") ? "≈ " : ""}${usage.tokens.toLocaleString()} / ${usage.window.toLocaleString()} ${t("mobile.tokens")}${usage.tokens > usage.window ? t("contextUsageBadge.overLimit") : ""}`,
-              usage.cached ? t("mobileUi.lastKnownUsage") : "",
+              `${["estimate", "provider_estimate"].includes(usage.source ?? "") ? "≈ " : ""}${t("context.tokenUsage", {
+                used: formatCompactTokenCount(usage.tokens),
+                total: formatCompactTokenCount(usage.window),
+              })}`,
               usage.source === "provider_estimate"
                 ? t("contextUsageBadge.apiInputEstimatedAdditions")
                 : usage.source === "estimate"
