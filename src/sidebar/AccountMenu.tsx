@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { LogOut, Settings } from "lucide-react";
+import { ChartColumn, LogOut, Settings } from "lucide-react";
 import { t } from "../../shared/i18n/index";
 import { useLocale } from "../i18n";
 
@@ -7,9 +7,9 @@ const shortcut = () => /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘," : "Ct
 
 /**
  * The sidebar footer: who is using Zotigo and the connection state, opening a
- * menu of account-level actions. Settings is the first; more can follow.
+ * menu of account-level actions: a Usage shortcut, Settings, then sign out.
  */
-export function AccountMenu({ status, onOpenSettings, onSignOut }: { status: string; onOpenSettings?: () => void; onSignOut?: () => void }) {
+export function AccountMenu({ status, onOpenUsage, onOpenSettings, onSignOut }: { status: string; onOpenUsage?: () => void; onOpenSettings?: () => void; onSignOut?: () => void }) {
   useLocale();
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -55,9 +55,10 @@ export function AccountMenu({ status, onOpenSettings, onSignOut }: { status: str
       <span className="account-menu-identity"><strong>{t("app.zotigo")}</strong><span>{status}</span></span>
     </button>
     {open && <div id={menuId} className="account-menu-popover" role="menu" ref={menu} aria-label={t("hostShell.accountMenu")} onKeyDown={onKeyDown}>
+      {onOpenUsage && <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onOpenUsage)}><ChartColumn size={15} /><span>{t("usage.title")}</span></button>}
       {onOpenSettings && <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onOpenSettings)}><Settings size={15} /><span>{t("hostShell.settings")}</span><kbd>{shortcut()}</kbd></button>}
       {onSignOut && <>
-        {onOpenSettings && <div className="account-menu-separator" role="separator" />}
+        {(onOpenUsage || onOpenSettings) && <div className="account-menu-separator" role="separator" />}
         <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onSignOut)}><LogOut size={15} /><span>{t("app.signOut")}</span></button>
       </>}
     </div>}

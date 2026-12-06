@@ -5897,9 +5897,13 @@ html[data-platform="web"] .web-login form { margin-block: auto; }
 
 /* Usage settings: neutral surfaces with one accent (blue) for intensity and lines. */
 .usage-settings { --usage-accent: var(--blue); --usage-empty: var(--surface-row); container-type: inline-size; }
-.usage-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+/* Wraps the host picker and refresh below the title when a long host name leaves no room. */
+.usage-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; margin-bottom: 20px; }
+.usage-header > div:first-child { flex: 1 1 240px; min-width: 0; }
 .settings-content .usage-header h1 { margin: 0 0 8px; }
-.usage-header p { margin: 0; color: var(--text-muted); font-size: 12px; }
+.usage-header p { margin: 0; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.usage-header-actions { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 8px; }
+.usage-header-actions select { min-width: 0; }
 .usage-icon-button {
   display: inline-grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; border: 0; border-radius: 9px;
   background: transparent; color: var(--text-muted); cursor: pointer;

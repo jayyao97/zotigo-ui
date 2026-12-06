@@ -1411,6 +1411,7 @@ export const en = {
   "messageFiles.invalidAttachmentData": "Invalid attachment data.",
   "usage.title": "Usage",
   "usage.hostLine": "Host: {host}",
+  "usage.host": "Host to view",
   "usage.trackingSince": "Tracked since {date}",
   "usage.timeZone": "Time zone",
   "usage.refresh": "Refresh",

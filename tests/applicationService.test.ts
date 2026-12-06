@@ -49,6 +49,9 @@ test("explicit settings destinations override the workbench host without changin
     const rejected = await service.invoke("daemon:get-model-settings",["missing-host"]);
     assert.equal(rejected.ok,false);
     assert.equal(received.length,5,"unknown hosts must not fall back to the active host");
+    // Usage is read from the chosen host; this fake daemon's reply shape does not matter here.
+    await withConnection(outside, () => service.invoke("usage:activity",[{timeZone:"UTC",from:"2026-11-01",to:"2026-11-02"},hosts[1].id]));
+    assert.deepEqual(received.slice(5).map(r=>[r.host,r.url.split("?")[0],r.auth]),[["second","/usage/activity","Bearer secret-1"]]);
   } finally {
     service.dispose();
     await Promise.all(daemons.map(daemon=>new Promise<void>(resolve=>daemon.close(()=>resolve()))));

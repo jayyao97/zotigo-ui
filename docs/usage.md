@@ -184,13 +184,15 @@ A bot owner can mention the bot with these commands in a group:
 
 ## Settings
 
-Open with ⌘, / Ctrl+, or from the host menu. Esc returns to the conversation.
+Open with ⌘, / Ctrl+, from the host menu, or from the account menu at the bottom of the sidebar, which also has a **Usage** shortcut. Esc returns to the conversation.
+
+Models, Usage and Versions and updates each have a host picker. It starts on the host the workbench is showing; changing it does not switch the workbench. Host-related General settings follow the workbench host; client preferences such as interface language and thinking display are shared across hosts.
 
 | Page | Contains |
 | --- | --- |
 | General | Interface language (English or 简体中文), default send mode, translation language, thinking display, channel activity in the sidebar, session sync, connections (hosts), performance diagnostics |
 | Models | Model profiles on a chosen host, connection test, favourite models, Codex model refresh |
-| Usage | Token activity over time, filterable by model and source (Channels or not), with per-session rankings |
+| Usage | Token activity on a chosen host over time, filterable by model and source (Channels or not), with per-session rankings. Sessions open from the ranking only when it shows the workbench host |
 | Versions and updates | Installed client and daemon versions, stable or development channel, check, prepare and apply updates |
 
 Under **Settings → Models → Web search**, choose Tavily or DeepSeek for the selected host and save its search API key. Leaving a key blank keeps its stored value. To remove the old provider’s key when switching, select its **Clear saved API key** option before saving. New native workers use the saved settings. When an agent registers a session completion watch, **Background notifications** shows the watched session and lets you cancel a pending watch.
