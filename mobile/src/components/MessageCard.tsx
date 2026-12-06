@@ -480,6 +480,7 @@ export const MessageCard = memo(function MessageCard({
             <MessageMarkdown
               key={index}
               text={p.text}
+              live={live}
               highlight={highlight}
               sessionId={sessionId}
               onLink={link}

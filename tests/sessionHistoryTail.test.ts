@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readSessionHistoryTail } from "../src/sessionHistoryTail";
+import { readSessionHistoryTail } from "../shared/sessionHistoryTail";
 import type { DisplayItem, SessionItemsResponse } from "../shared/zotigod";
 
 function page(sequences: number[], next = "", prev = ""): SessionItemsResponse {

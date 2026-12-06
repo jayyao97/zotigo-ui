@@ -322,21 +322,23 @@ test("late stream response from a stopped run cannot replace the current reader"
   );
 });
 
-test("cached history fills a gap using the server cursor before resuming live events", async () => {
+test("a reopened conversation reads only what came after its cached rows, without gaps", async () => {
   const stream = streamBody();
   const requests: string[] = [];
   const client = new DaemonClient(connection, async (url) => {
     const parsed = new URL(url);
     if (parsed.pathname.endsWith("/items")) {
-      const before = parsed.searchParams.get("before") || "latest";
-      requests.push(before);
-      if (before === "latest")
-        return json(page([item(8, "turn_completed"), item(9)], "8"));
-      if (before === "8") return json(page([item(5), item(6), item(7)], "5"));
-      if (before === "5") return json(page([item(3), item(4)], "3"));
-      return json(page([item(1), item(2)]));
+      const after = parsed.searchParams.get("after");
+      requests.push(after ? `after ${after}` : `latest ${parsed.searchParams.get("before") ?? ""}`.trim());
+      // Over a page arrived while away: the tail is read forward in pages.
+      if (after === "2") return json({ ...page([item(3), item(4), item(5)]), next_cursor: "5" });
+      if (after === "5") return json(page([item(6, "turn_completed"), item(7)]));
+      return json(page([]));
     }
-    if (parsed.pathname.endsWith("/events")) return stream.response();
+    if (parsed.pathname.endsWith("/events")) {
+      requests.push(`events ${parsed.searchParams.get("after") ?? ""}`.trim());
+      return stream.response();
+    }
     return json(session);
   });
   const previous = new Timeline(client, "s");
@@ -344,22 +346,301 @@ test("cached history fills a gap using the server cursor before resuming live ev
   previous.accept({ type: "item", item: item(2) });
   previous.stop();
   const timeline = new Timeline(client, "s");
-  assert.deepEqual(
-    timeline.snapshot().items.map((i) => i.sequence),
-    [1, 2],
-  );
+  assert.deepEqual(timeline.snapshot().items.map((i) => i.sequence), [1, 2]);
   const running = timeline.start();
   try {
     await waitFor(timeline, (s) => s.status === "connected");
-    assert.deepEqual(requests, ["latest", "8", "5"]);
-    assert.deepEqual(
-      timeline.snapshot().items.map((i) => i.sequence),
-      [1, 2, 3, 4, 5, 6, 7, 8, 9],
-    );
-    await Promise.all([timeline.older(), timeline.older()]);
-    assert.deepEqual(requests, ["latest", "8", "5", "3"]);
+    assert.deepEqual(requests.filter((r) => !r.startsWith("events")), ["after 2", "after 5"]);
+    assert.deepEqual(timeline.snapshot().items.map((i) => i.sequence), [1, 2, 3, 4, 5, 6, 7]);
     assert.equal(timeline.snapshot().more, false);
-    assert.equal(timeline.snapshot().items.length, 9);
+  } finally {
+    timeline.stop();
+    await running;
+  }
+});
+
+test("a reopened conversation reports one error when the tail and the session reads both fail", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const client = new DaemonClient(connection, async (url) => {
+      if (url.includes("/items?")) return Response.json({ code: "x", message: "items failed" }, { status: 500 });
+      return Response.json({ code: "x", message: "session failed" }, { status: 500 });
+    });
+    const previous = new Timeline(client, "s");
+    previous.accept({ type: "item", item: item(1, "turn_completed") });
+    previous.stop();
+    const timeline = new Timeline(client, "s");
+    await timeline.start();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(timeline.snapshot().status, "offline");
+    assert.ok(timeline.snapshot().error);
+    assert.deepEqual(unhandled, [], "the other failure must not escape");
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("a cache ahead of a replaced, shorter history is dropped and the conversation loads afresh", async () => {
+  const stream = streamBody();
+  const requests: string[] = [];
+  const client = new DaemonClient(connection, async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/items")) {
+      const after = parsed.searchParams.get("after");
+      requests.push(after ? `after ${after}` : "latest");
+      if (after) return json(page([]));
+      return json(page([item(1, "turn_started"), item(2, "turn_completed")]));
+    }
+    if (parsed.pathname.endsWith("/events")) {
+      requests.push(`events ${parsed.searchParams.get("after")}`);
+      return stream.response();
+    }
+    return json({ ...session, latest_item_sequence: 2 });
+  });
+  const previous = new Timeline(client, "s");
+  for (const n of [1, 2, 3, 4, 5]) previous.accept({ type: "item", item: item(n, n === 5 ? "turn_completed" : "assistant_message") });
+  previous.stop();
+  const timeline = new Timeline(client, "s");
+  const running = timeline.start();
+  try {
+    await waitFor(timeline, (s) => s.status === "connected");
+    assert.deepEqual(timeline.snapshot().items.map((i) => i.sequence), [1, 2], "no rows of the old history remain");
+    assert.deepEqual(requests, ["after 5", "latest", "events 2"], "events resume from the new history's end");
+  } finally {
+    timeline.stop();
+    await running;
+  }
+});
+
+test("a history emptied on the daemon never brings its old cache back", async () => {
+  let log: DisplayItem[] = [];
+  let latest = 0;
+  const client = new DaemonClient(connection, async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/items")) {
+      const after = Number(parsed.searchParams.get("after") ?? 0);
+      return json(page(log.filter((i) => i.sequence > after)));
+    }
+    if (parsed.pathname.endsWith("/events")) return streamBody().response();
+    return json({ ...session, latest_item_sequence: latest });
+  });
+  const first = new Timeline(client, "s");
+  for (const n of [1, 2, 3, 4, 5]) first.accept({ type: "item", item: item(n) });
+  first.stop();
+  // The daemon's history is replaced by an empty one; the user opens and leaves.
+  const emptied = new Timeline(client, "s");
+  const run = emptied.start();
+  await waitFor(emptied, (s) => s.status === "connected");
+  assert.deepEqual(emptied.snapshot().items, []);
+  emptied.stop();
+  await run;
+  // New history arrives; reopening must show all of it and none of the old.
+  log = [1, 2, 3, 4, 5, 6].map((n) => ({ ...item(n), id: `new${n}` }));
+  latest = 6;
+  const reopened = new Timeline(client, "s");
+  assert.deepEqual(reopened.snapshot().items, [], "nothing of the old history is cached");
+  const again = reopened.start();
+  try {
+    await waitFor(reopened, (s) => s.status === "connected");
+    assert.deepEqual(reopened.snapshot().items.map((i) => i.id), ["new1", "new2", "new3", "new4", "new5", "new6"]);
+  } finally {
+    reopened.stop();
+    await again;
+  }
+});
+
+test("a rewind seen by the session read forgets the cache even when the tail read fails", async () => {
+  let log: DisplayItem[] = [];
+  let latest = 0;
+  let failTail = true;
+  let releaseTail!: () => void;
+  const tailGate = new Promise<void>((resolve) => { releaseTail = resolve; });
+  const client = new DaemonClient(connection, async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/items")) {
+      const after = parsed.searchParams.get("after");
+      if (after && failTail) {
+        // The session read answers first, then the tail fails.
+        await tailGate;
+        return Response.json({ code: "unavailable", message: "tail failed" }, { status: 503 });
+      }
+      return json(page(log.filter((i) => i.sequence > Number(after ?? 0))));
+    }
+    if (parsed.pathname.endsWith("/events")) return streamBody().response();
+    const reply = json({ ...session, latest_item_sequence: latest });
+    setTimeout(releaseTail, 5);
+    return reply;
+  });
+  const first = new Timeline(client, "s");
+  for (const n of [1, 2, 3, 4, 5]) first.accept({ type: "item", item: item(n) });
+  first.stop();
+  // The daemon's history was emptied; this open sees the rewind, then the
+  // tail fails. The rewind wins: the (empty) history loads afresh.
+  const failing = new Timeline(client, "s");
+  const failingRun = failing.start();
+  await waitFor(failing, (s) => s.status === "connected");
+  assert.deepEqual(failing.snapshot().items, [], "no old rows stay on screen");
+  failing.stop();
+  await failingRun;
+  // New history arrives; a third open must show all of it and none of the old.
+  failTail = false;
+  log = [1, 2, 3, 4, 5, 6].map((n) => ({ ...item(n), id: `new${n}` }));
+  latest = 6;
+  const reopened = new Timeline(client, "s");
+  assert.deepEqual(reopened.snapshot().items, [], "nothing of the old history is cached");
+  const run = reopened.start();
+  try {
+    await waitFor(reopened, (s) => s.status === "connected");
+    assert.deepEqual(reopened.snapshot().items.map((i) => i.id), ["new1", "new2", "new3", "new4", "new5", "new6"]);
+  } finally {
+    reopened.stop();
+    await run;
+  }
+});
+
+test("a tail read that fails before the session read reports a rewind still forgets the cache", async () => {
+  let log: DisplayItem[] = [];
+  let latest = 0;
+  let failTail = true;
+  let releaseSession!: () => void;
+  const sessionGate = new Promise<void>((resolve) => { releaseSession = resolve; });
+  const client = new DaemonClient(connection, async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/items")) {
+      const after = parsed.searchParams.get("after");
+      if (after && failTail) {
+        // The tail fails first; the session read answers afterwards.
+        setTimeout(releaseSession, 5);
+        return Response.json({ code: "unavailable", message: "tail failed" }, { status: 503 });
+      }
+      return json(page(log.filter((i) => i.sequence > Number(after ?? 0))));
+    }
+    if (parsed.pathname.endsWith("/events")) return streamBody().response();
+    if (failTail) await sessionGate;
+    return json({ ...session, latest_item_sequence: latest });
+  });
+  const first = new Timeline(client, "s");
+  for (const n of [1, 2, 3, 4, 5]) first.accept({ type: "item", item: item(n) });
+  first.stop();
+  const opened = new Timeline(client, "s");
+  const run = opened.start();
+  try {
+    // The rewind wins over the tail error: the history loads afresh (empty).
+    await waitFor(opened, (s) => s.status === "connected");
+    assert.deepEqual(opened.snapshot().items, []);
+  } finally {
+    opened.stop();
+    await run;
+  }
+  failTail = false;
+  log = [1, 2, 3, 4, 5, 6].map((n) => ({ ...item(n), id: `new${n}` }));
+  latest = 6;
+  const reopened = new Timeline(client, "s");
+  assert.deepEqual(reopened.snapshot().items, [], "nothing of the old history is cached");
+  const again = reopened.start();
+  try {
+    await waitFor(reopened, (s) => s.status === "connected");
+    assert.deepEqual(reopened.snapshot().items.map((i) => i.id), ["new1", "new2", "new3", "new4", "new5", "new6"]);
+  } finally {
+    reopened.stop();
+    await again;
+  }
+});
+
+test("an old tail page released after the new history is shown changes nothing and reads no further", async () => {
+  const afters: string[] = [];
+  let releaseTail!: () => void;
+  const tailGate = new Promise<void>((resolve) => { releaseTail = resolve; });
+  const fresh = [1, 2].map((n) => ({ ...item(n), id: `new${n}` }));
+  const client = new DaemonClient(connection, async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/items")) {
+      const after = parsed.searchParams.get("after");
+      if (after) {
+        // The old history's tail, held until the new one is on screen.
+        afters.push(after);
+        await tailGate;
+        return json({ ...page([item(6)]), next_cursor: "6" });
+      }
+      return json(page(fresh));
+    }
+    if (parsed.pathname.endsWith("/events")) return streamBody().response();
+    return json({ ...session, latest_item_sequence: 2 });
+  });
+  const first = new Timeline(client, "s");
+  for (const n of [1, 2, 3, 4, 5]) first.accept({ type: "item", item: item(n) });
+  first.stop();
+  const timeline = new Timeline(client, "s");
+  const changes: number[] = [];
+  timeline.subscribe(() => changes.push(timeline.snapshot().items.length));
+  const run = timeline.start();
+  try {
+    await waitFor(timeline, (s) => s.status === "connected");
+    assert.deepEqual(timeline.snapshot().items.map((i) => i.id), ["new1", "new2"]);
+    const published = changes.length;
+    releaseTail();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(timeline.snapshot().items.map((i) => i.id), ["new1", "new2"], "the old page is not applied");
+    assert.deepEqual(afters, ["5"], "no next page is requested");
+    assert.equal(changes.length, published, "nothing is published");
+  } finally {
+    timeline.stop();
+    await run;
+  }
+});
+
+test("a failed session read stops the tail read that was still paging", async () => {
+  const afters: string[] = [];
+  let releaseTail!: () => void;
+  const tailGate = new Promise<void>((resolve) => { releaseTail = resolve; });
+  const client = new DaemonClient(connection, async (url, init) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/items")) {
+      const after = parsed.searchParams.get("after")!;
+      afters.push(after);
+      await tailGate;
+      if (init?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const next = Number(after) + 1;
+      // A few more pages at most, so a missing stop fails rather than hangs.
+      return json({ ...page([item(next)]), next_cursor: next < 13 ? String(next) : "" });
+    }
+    return Response.json({ code: "forbidden", message: "session failed" }, { status: 403 });
+  });
+  const previous = new Timeline(client, "s");
+  previous.accept({ type: "item", item: item(10) });
+  previous.stop();
+  const timeline = new Timeline(client, "s");
+  await timeline.start();
+  assert.equal(timeline.snapshot().status, "offline");
+  releaseTail();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(afters, ["10"], "no page is requested after the failure");
+});
+
+test("a first open with no cache still reads the latest page and recovers the current turn", async () => {
+  const stream = streamBody();
+  const requests: string[] = [];
+  const client = new DaemonClient(connection, async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/items")) {
+      const before = parsed.searchParams.get("before") || "latest";
+      requests.push(before);
+      if (before === "latest") return json(page([item(8), item(9)], "8"));
+      if (before === "8") return json(page([item(6, "turn_started"), item(7)], "6"));
+      return json(page([]));
+    }
+    if (parsed.pathname.endsWith("/events")) return stream.response();
+    return json(session);
+  });
+  const timeline = new Timeline(client, "fresh");
+  const running = timeline.start();
+  try {
+    await waitFor(timeline, (s) => s.status === "connected");
+    assert.deepEqual(requests, ["latest", "8"]);
+    assert.deepEqual(timeline.snapshot().items.map((i) => i.sequence), [6, 7, 8, 9]);
+    assert.equal(timeline.snapshot().more, true);
   } finally {
     timeline.stop();
     await running;

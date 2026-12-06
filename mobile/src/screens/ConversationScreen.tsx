@@ -59,8 +59,8 @@ import {
 import { useLayoutTransition } from "../components/useLayoutTransition";
 import { emptyDraft } from "../core/composer";
 import { ForkRequests } from "../core/forkRequests";
-import { Timeline, activeTurn } from "../core/timeline";
 import { useConversationHeaderActions } from "../features/conversation/headerActions";
+import { Timeline, activeTurn, quietReconnectMilliseconds, showsConnecting, type TimelineSnapshot } from "../core/timeline";
 import { timelineRows, type TimelineRow } from "../core/timelineRows";
 import { retainExpandedTimelineGroups } from "../core/timelineScroll";
 import { ConversationOptions, type OptionPane } from "../features/conversation/ConversationOptions";
@@ -512,6 +512,7 @@ function ConversationContent() {
       ))}
     </View>
   );
+  const connectingNotice = useConnectingNotice(state.status, state.items.length > 0);
   return (
     <KeyboardFrameView
       onKeyboardVisibleChange={setKeyboardVisible}
@@ -521,14 +522,14 @@ function ConversationContent() {
       ]}
       keyboardVerticalOffset={header}
     >
-      {(state.status !== "connected" || !!state.error || !!error) && (
+      {(connectingNotice || !!state.error || !!error) && (
         <View style={{ paddingHorizontal: 16, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
           {/* The dot marks transport state only; action errors are plain text. */}
-          {(state.status !== "connected" || !!state.error) && (
+          {(connectingNotice || !!state.error) && (
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: state.error ? colors.danger : colors.warning }} />
           )}
           <View style={{ flex: 1 }}>
-            {state.status !== "connected" && !state.error && (
+            {connectingNotice && !state.error && (
               <Text style={styles.muted}>{t("webApp.connecting")}</Text>
             )}
             <Notice text={state.error} error />
@@ -553,9 +554,11 @@ function ConversationContent() {
         data={listData}
         renderItem={renderItem}
         keyExtractor={(item) => item.key}
-        initialNumToRender={12}
-        maxToRenderPerBatch={8}
-        windowSize={7}
+        // Opening a conversation creates a native text view per paragraph;
+        // render the first screen, then fill in a smaller window around it.
+        initialNumToRender={10}
+        maxToRenderPerBatch={6}
+        windowSize={5}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         {...scroll.listProps}
@@ -927,4 +930,17 @@ function ConversationContent() {
       )}
     </KeyboardFrameView>
   );
+}
+
+/** Shows "Connecting…" per `showsConnecting`, after the quiet period for cached rows. */
+function useConnectingNotice(status: TimelineSnapshot["status"], hasRows: boolean) {
+  const connected = status === "connected";
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    setLate(false);
+    if (connected) return;
+    const timer = setTimeout(() => setLate(true), quietReconnectMilliseconds);
+    return () => clearTimeout(timer);
+  }, [connected]);
+  return showsConnecting(status, hasRows, late);
 }

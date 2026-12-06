@@ -1,6 +1,6 @@
 import { t } from "@zotigo/shared/i18n/index";
 import { mergeReadState } from "@zotigo/shared/sessionReadState";
-import { cachedHistory, cacheHistory } from "./historyCache";
+import { cachedHistory, cacheHistory, forgetHistory } from "./historyCache";
 import type {
   DisplayItem,
   SessionDisplayEvent,
@@ -18,6 +18,7 @@ import {
 import { ApiError, type DaemonClient } from "./client";
 import { EventDecoder } from "./events";
 import { historyBackfillCursor } from "./historyBackfill";
+import { readSessionHistoryTail } from "@zotigo/shared/sessionHistoryTail";
 export interface TimelineSnapshot {
   items: DisplayItem[];
   previews: DisplayItem[];
@@ -122,24 +123,79 @@ export class Timeline {
       this.controller === controller && !controller.signal.aborted;
     this.publish({ status: "loading", error: "" });
     try {
-      const [page, session] = await Promise.all([
-        this.client.items(this.id, { limit: 200 }, controller.signal),
-        this.client.session(this.id),
-      ]);
-      if (!alive()) return;
-      this.sequence = page.items.at(-1)?.sequence ?? 0;
-      const cachedLastSequence = this.state.items.at(-1)?.sequence ?? 0;
-      this.prevCursor = historyBackfillCursor(
-        this.state.items,
-        this.prevCursor,
-        page.items,
-        page.prev_cursor || null,
-      );
-      this.publish({
-        items: mergeDisplayItems(this.state.items, page.items),
-        session,
-        more: !!this.prevCursor,
-      });
+      const cachedLastSequence = this.state.items.reduce((max, item) => Math.max(max, item.sequence), 0);
+      let session: ZotigoSession | undefined;
+      if (cachedLastSequence > 0) {
+        // Reopened from the cache: read only what came after its last item,
+        // page by page and without gaps, like Desktop. The cached rows and
+        // their paging cursor stay as they are.
+        //
+        // The session read alone decides whether the cache still describes
+        // this history, so it is always awaited, whichever request finishes
+        // or fails first: a rewind must forget the cache even when the tail
+        // read failed, or a later open would bring the old rows back.
+        const tail: DisplayItem[] = [];
+        let rewound = false;
+        // Without the session there is nothing to show: stop the tail too.
+        let detailsFailed = false;
+        const detailsRead = this.client.session(this.id).then((details) => {
+          if (alive() && (details.latest_item_sequence ?? cachedLastSequence) < cachedLastSequence) {
+            rewound = true;
+            forgetHistory(this.client, this.id);
+            this.prevCursor = null;
+            this.publish({ items: [], more: false });
+          }
+          return details;
+        }, (error: unknown) => {
+          detailsFailed = true;
+          throw error;
+        });
+        // The tail read settles without throwing; its error waits for the
+        // session read's verdict.
+        const tailRead = readSessionHistoryTail(
+          cachedLastSequence,
+          (query) => this.client.items(this.id, query, controller.signal),
+          // A rewound log's tail belongs to the old history, and a failed
+          // session read ends this start: stop reading either way.
+          () => alive() && !rewound && !detailsFailed,
+          (page) => { tail.push(...page.items); },
+        ).then(() => undefined, (error: unknown) => ({ error }));
+        // A failed session read ends this start at once (the catch below
+        // aborts the tail); otherwise both are awaited, in either order.
+        const details = await detailsRead;
+        // A rewound tail is discarded; its last request need not be waited for.
+        const tailOutcome = rewound ? undefined : await tailRead;
+        if (!alive()) return;
+        if (rewound) {
+          // The old tail, failed or not, no longer matters: load afresh below.
+          session = details;
+        } else {
+          if (tailOutcome) throw tailOutcome.error;
+          // One merge for the whole tail, not one per page.
+          const items = tail.length ? mergeDisplayItems(this.state.items, tail) : this.state.items;
+          this.sequence = items.reduce((max, item) => Math.max(max, item.sequence), 0);
+          this.publish({ items, session: details, more: !!this.prevCursor });
+        }
+      }
+      if (!this.state.items.length) {
+        const [page, details] = await Promise.all([
+          this.client.items(this.id, { limit: 200 }, controller.signal),
+          session ? Promise.resolve(session) : this.client.session(this.id),
+        ]);
+        if (!alive()) return;
+        this.sequence = page.items.at(-1)?.sequence ?? 0;
+        this.prevCursor = historyBackfillCursor(
+          this.state.items,
+          this.prevCursor,
+          page.items,
+          page.prev_cursor || null,
+        );
+        this.publish({
+          items: mergeDisplayItems(this.state.items, page.items),
+          session: details,
+          more: !!this.prevCursor,
+        });
+      }
       let recoveredItems = this.state.items;
       let recoveredCursor = this.prevCursor;
       // Recover the current turn's approvals even when they precede the recent page.
@@ -148,9 +204,7 @@ export class Timeline {
         (!recoveredItems.some(
           (i) => i.type === "turn_started" || terminal.has(i.type),
         ) ||
-          hasUnresolvedTurnItems(recoveredItems) ||
-          (cachedLastSequence > 0 &&
-            Number(recoveredCursor) > cachedLastSequence + 1))
+          hasUnresolvedTurnItems(recoveredItems))
       ) {
         const before = Number(recoveredCursor);
         if (!before) break;
@@ -265,7 +319,7 @@ export class Timeline {
         }
       }
     } catch (error) {
-      if (alive())
+      if (alive()) {
         this.publish({
           status: "offline",
           error:
@@ -273,6 +327,10 @@ export class Timeline {
               ? error.message
               : t("mobile.somethingWentWrong"),
         });
+        // A request that outlived the failure (a tail read still paging
+        // when the session read failed) must not go on.
+        controller.abort();
+      }
     } finally {
       this.client.signal.removeEventListener("abort", abort);
     }
@@ -398,4 +456,15 @@ export class Timeline {
   pending() {
     return pendingHumanRequestIDs(this.state.items, this.state.session?.state);
   }
+}
+
+/** How long a reconnect behind visible rows may take before it is announced. */
+export const quietReconnectMilliseconds = 1500;
+/**
+ * Whether to show "Connecting…". A conversation reopened from the cache
+ * already shows its rows and refreshes quietly, as on Desktop, so the notice
+ * waits a moment; with nothing to show it appears at once.
+ */
+export function showsConnecting(status: TimelineSnapshot["status"], hasRows: boolean, waitedLong: boolean): boolean {
+  return status !== "connected" && (!hasRows || waitedLong);
 }

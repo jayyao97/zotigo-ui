@@ -22,6 +22,7 @@ import {
   containsMarkdownImage,
 } from "../core/markdownKeys";
 import { highlightCode } from "../core/codeHighlight";
+import { memoizeByKey } from "../core/memoizeByKey";
 const imageSafeRules: RenderRules = Object.fromEntries(
   ["strong", "em", "s"].map((type) => [
     type,
@@ -39,24 +40,50 @@ const imageSafeRules: RenderRules = Object.fromEntries(
   ]),
 );
 const markdownParser = MarkdownIt({ typographer: false });
+// Parsed trees are immutable once built, so rows of a conversation opened
+// again reuse them; 500 covers several recent conversations. Streaming text
+// is parsed without the cache: every growing version would take a slot and
+// hold a tree of everything before it.
+function parseMarkdownNow(text: string) {
+  let nodes: ASTNode[] = [];
+  parser(
+    text,
+    ((tree: ASTNode[]) => {
+      nodes = tree;
+      return null;
+    }) as never,
+    markdownParser,
+  );
+  return stableMarkdownKeys(nodes);
+}
+const parseMarkdown = memoizeByKey(parseMarkdownNow, 500);
+const highlightCached = memoizeByKey((key) => {
+  const split = key.indexOf("\n");
+  return highlightCode(key.slice(split + 1), key.slice(0, split));
+}, 200);
 const mono = Platform.OS === "ios" ? "Menlo" : "monospace";
 import { useDiagram } from "./DiagramProvider";
 const Code = memo(function Code({
   text,
   language,
   highlight,
+  live = false,
 }: {
   text: string;
   language?: string;
   highlight?: string;
+  /** Still streaming: highlight without keeping each version. */
+  live?: boolean;
 }) {
   useLocale();
   const [wrap, setWrap] = useState(false);
   const openDiagram = useDiagram();
   const preview = text.slice(0, 20000);
   const spans = useMemo(
-    () => highlightCode(preview, language),
-    [preview, language],
+    () => live
+      ? highlightCode(preview, language)
+      : highlightCached(`${(language ?? "").replace(/\n/g, " ")}\n${preview}`),
+    [preview, language, live],
   );
   const mermaid = language?.trim().split(/\s+/)[0].toLowerCase() === "mermaid";
   const code = (
@@ -147,6 +174,7 @@ const Code = memo(function Code({
 export const MessageMarkdown = memo(function MessageMarkdown({
   text,
   sessionId,
+  live = false,
   user = false,
   highlight,
   onLink,
@@ -155,6 +183,8 @@ export const MessageMarkdown = memo(function MessageMarkdown({
 }: {
   text: string;
   sessionId: string;
+  /** A streaming preview whose text still grows; not cached across renders. */
+  live?: boolean;
   user?: boolean;
   highlight?: string;
   onLink: (url: string, menu?: boolean) => boolean;
@@ -162,20 +192,12 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   onSelecting?: () => void;
 }) {
   useLocale();
-  const ast = useMemo(() => {
-    let nodes: ASTNode[] = [];
-    parser(
-      text,
-      ((tree: ASTNode[]) => {
-        nodes = tree;
-        return null;
-      }) as never,
-      markdownParser,
-    );
-    return stableMarkdownKeys(nodes);
-  }, [text]);
+  const ast = useMemo(() => (live ? parseMarkdownNow(text) : parseMarkdown(text)), [text, live]);
   return (
     <Markdown
+      // Without this the library builds a new MarkdownIt as a default prop on
+      // every render, compiling its Unicode regexes again for each message.
+      markdownit={markdownParser}
       onLinkPress={onLink}
       style={{
         body: {
@@ -278,6 +300,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
         fence: (node) => (
           <Code
             highlight={highlight}
+            live={live}
             key={node.key}
             text={node.content}
             language={
@@ -288,7 +311,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
           />
         ),
         code_block: (node) => (
-          <Code key={node.key} text={node.content} highlight={highlight} />
+          <Code key={node.key} text={node.content} highlight={highlight} live={live} />
         ),
         table: (node, children) => (
           <MarkdownTable
@@ -317,7 +340,9 @@ function MarkdownTable({
   return (
     <ScrollView
       horizontal
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      // Rounded, and an equal value bails out of the render: the sidebar
+      // drag relays every visible row each frame.
+      onLayout={(event) => setWidth(Math.round(event.nativeEvent.layout.width))}
       style={{ marginVertical: 8 }}
     >
       <View
