@@ -1018,6 +1018,7 @@ export const en = {
   "settingsPage.connections": "Connections",
   "settingsPage.manageLocalAndRemoteZotigoDaemonConnections": "Manage local and remote Zotigo daemon connections.",
   "settingsPage.manage": "Manage",
+  "sidebarResizeHandle.resetWidth": "Reset width",
   "sidebarResizeHandle.sidebarWidth": "Sidebar width",
   "sidebarResizeHandle.dragToResizeSidebarDoubleClickToReset": "Drag to resize sidebar. Double-click to reset.",
   "skillPromptEditor.skill": "Skill: {p0}",

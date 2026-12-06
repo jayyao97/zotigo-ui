@@ -15,8 +15,6 @@ import ArrowDown from "lucide-react-native/icons/arrow-down";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
-import Ellipsis from "lucide-react-native/icons/ellipsis";
-import Search from "lucide-react-native/icons/search";
 import Square from "lucide-react-native/icons/square";
 import Terminal from "lucide-react-native/icons/terminal";
 import X from "lucide-react-native/icons/x";
@@ -62,6 +60,7 @@ import { useLayoutTransition } from "../components/useLayoutTransition";
 import { emptyDraft } from "../core/composer";
 import { ForkRequests } from "../core/forkRequests";
 import { Timeline, activeTurn } from "../core/timeline";
+import { useConversationHeaderActions } from "../features/conversation/headerActions";
 import { timelineRows, type TimelineRow } from "../core/timelineRows";
 import { retainExpandedTimelineGroups } from "../core/timelineScroll";
 import { ConversationOptions, type OptionPane } from "../features/conversation/ConversationOptions";
@@ -466,27 +465,14 @@ function ConversationContent() {
     ],
   );
 
-  useEffect(() => {
-    nav.setOptions({
-      headerRight: () => (
-        <View style={{ flexDirection: "row" }}>
-          <IconButton
-            icon={Search}
-            label={t("conversationFind.searchConversation")}
-            onPress={() => setHistory({})}
-          />
-          <IconButton
-            icon={Ellipsis}
-            label={t("mobile.conversationDetails")}
-            onPress={() => {
-              Keyboard.dismiss();
-              setOptionPane("session");
-            }}
-          />
-        </View>
-      ),
-    });
-  }, [nav, locale]);
+  // The buttons themselves are in the route options (App.tsx).
+  useConversationHeaderActions(route.key, (action) => {
+    if (action === "search") setHistory({});
+    else {
+      Keyboard.dismiss();
+      setOptionPane("session");
+    }
+  });
   const modelLabel =
     [state.session?.model || state.session?.profile, state.session?.reasoning_effort]
       .filter(Boolean)

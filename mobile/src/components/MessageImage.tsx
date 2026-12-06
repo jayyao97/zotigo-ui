@@ -59,7 +59,9 @@ export function MessageImage({
   }, [client, url, sessionId, attempt, approved]);
   return (
     <View
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      // Rounded, and an equal value bails out of the render: the sidebar
+      // drag relays every visible row each frame.
+      onLayout={(event) => setWidth(Math.round(event.nativeEvent.layout.width))}
       style={thumbnail ? { width: 80 } : { width: "100%" }}
     >
       {uri && !error ? (

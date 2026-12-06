@@ -4,10 +4,13 @@ import { useSidebarWidth } from "./platform/preferences";
 import { SidebarResizeHandle } from "./components/SidebarResizeHandle";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale, initializeLanguage } from "./platform/i18n";
-import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Animated, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import SquarePen from "lucide-react-native/icons/square-pen";
 import MessageSquare from "lucide-react-native/icons/message-square";
 import Settings from "lucide-react-native/icons/settings";
+import Search from "lucide-react-native/icons/search";
+import Ellipsis from "lucide-react-native/icons/ellipsis";
+import { emitConversationHeaderAction } from "./features/conversation/headerActions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CommonActions,
@@ -61,6 +64,13 @@ const theme = {
     primary: colors.accent,
   },
 };
+/**
+ * Prefix of route keys opened from the iPad sidebar. Choosing there replaces
+ * the detail pane at once, as on Desktop and Web, rather than pushing from
+ * the right; pushes within the detail pane keep the slide.
+ */
+const sidebarRouteKey = "sidebar:";
+
 function TabletSidebar({
   client,
   connect,
@@ -91,7 +101,8 @@ function TabletSidebar({
             index: 1,
             routes: [
               { key: state.routes[0].key, name: "Home" },
-              { name, params },
+              // The key marks it as chosen in the sidebar (see screenOptions).
+              { key: `${sidebarRouteKey}${name}-${Date.now()}`, name, params },
             ],
           }),
         );
@@ -187,9 +198,24 @@ export default function App() {
   const [client, setClient] = useState<DaemonClient | null>(null);
   const deviceSwitch = useDeviceSwitchRoot();
   const sidebar = useSidebarWidth();
-  const [dragWidth, setDragWidth] = useState<number>();
-  useEffect(() => setDragWidth(undefined), [sidebar.width]);
-  const sidebarWidth = clampSidebarWidth(dragWidth ?? sidebar.width, width);
+  // Set on release; holds the new width until the saved one arrives, so the
+  // sidebar does not jump back for a frame. A save that fails keeps it for
+  // this session, and the preference reports the error.
+  const [committedWidth, setCommittedWidth] = useState<number>();
+  useEffect(() => setCommittedWidth(undefined), [sidebar.width]);
+  const sidebarWidth = clampSidebarWidth(committedWidth ?? sidebar.width, width);
+  // Drives the sidebar's width while dragging, without re-rendering the App.
+  const liveSidebarWidth = useRef(new Animated.Value(sidebarWidth)).current;
+  // Also when the window enters or leaves two panes: a drag cut short by that
+  // must not leave its uncommitted width behind.
+  useEffect(() => liveSidebarWidth.setValue(sidebarWidth), [liveSidebarWidth, sidebarWidth, wide]);
+  // While dragging, the detail pane moves with the sidebar's edge instead of
+  // resizing: relaying out and redrawing every line of a conversation at each
+  // frame could not keep up. It takes the new width once, on release.
+  const detailShift = useMemo(
+    () => Animated.subtract(liveSidebarWidth, sidebarWidth),
+    [liveSidebarWidth, sidebarWidth],
+  );
   useEffect(() => () => client?.dispose(), [client]);
   const connect = (next: DaemonClient) => {
     client?.dispose();
@@ -209,11 +235,15 @@ export default function App() {
         >
           <Stack.Navigator
             layout={({ children, state, descriptors }) => (
-              <View style={{ flex: 1, flexDirection: "row" }}>
-                <View
+              <View style={{ flex: 1, backgroundColor: colors.background, overflow: "hidden" }}>
+                <Animated.View
                   key="sidebar"
                   style={{
-                    width: wide ? sidebarWidth : 0,
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: wide ? liveSidebarWidth : 0,
                     zIndex: 1,
                     display: wide ? "flex" : "none",
                   }}
@@ -228,22 +258,34 @@ export default function App() {
                     </NavigationContext.Provider>
                   )}
                   {wide && <SidebarResizeHandle
-                    width={sidebarWidth} frameWidth={width} onWidth={setDragWidth}
-                    onCommit={value => { void sidebar.setWidth(value); }} />}
-                </View>
-                <View key="detail" style={{ flex: 1, minWidth: 0 }}>
+                    width={sidebarWidth} frameWidth={width} live={liveSidebarWidth}
+                    onCommit={value => { setCommittedWidth(value); void sidebar.setWidth(value); }} />}
+                </Animated.View>
+                <Animated.View
+                  key="detail"
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    bottom: 0,
+                    right: 0,
+                    left: wide ? sidebarWidth : 0,
+                    transform: [{ translateX: wide ? detailShift : 0 }],
+                  }}
+                >
                   {children}
-                </View>
+                </Animated.View>
               </View>
             )}
-            screenOptions={{
+            screenOptions={({ route }) => ({
               headerStyle: { backgroundColor: colors.background },
               headerTintColor: colors.text,
               contentStyle: { backgroundColor: colors.background },
               headerBackButtonDisplayMode: "minimal",
               headerShadowVisible: false,
               headerTitleStyle: { fontSize: 17, fontWeight: "600" },
-            }}
+              // Choosing in the sidebar swaps the detail pane at once, as on Desktop and Web.
+              ...(wide && route.key.startsWith(sidebarRouteKey) ? { animation: "none" as const } : {}),
+            })}
           >
             <Stack.Screen
               name="Home"
@@ -325,11 +367,45 @@ export default function App() {
               name="Conversation"
               getId={({ params }) => params.id}
               component={ConversationScreen}
-              // Reserve the action slots up front so long titles truncate
-              // instead of sliding under buttons the screen adds after mount.
+              // The real buttons from the first frame: the native bar lays
+              // them out once, and long titles truncate against them. On iOS
+              // they are native bar items, which UIKit sizes itself; a custom
+              // React view in the bar was measured and resized on each switch.
               options={({ route }) => ({
                 title: route.params.title,
-                headerRight: () => <View style={{ width: 88 }} />,
+                unstable_headerRightItems: () => [
+                  {
+                    type: "button",
+                    label: t("conversationFind.searchConversation"),
+                    icon: { type: "sfSymbol", name: "magnifyingglass" },
+                    tintColor: colors.text,
+                    identifier: "conversation-search",
+                    onPress: () => emitConversationHeaderAction(route.key, "search"),
+                  },
+                  {
+                    type: "button",
+                    label: t("mobile.conversationDetails"),
+                    icon: { type: "sfSymbol", name: "ellipsis" },
+                    tintColor: colors.text,
+                    identifier: "conversation-details",
+                    onPress: () => emitConversationHeaderAction(route.key, "details"),
+                  },
+                ],
+                // Web preview (and any platform without native items).
+                headerRight: () => (
+                  <View style={{ flexDirection: "row" }}>
+                    <IconButton
+                      icon={Search}
+                      label={t("conversationFind.searchConversation")}
+                      onPress={() => emitConversationHeaderAction(route.key, "search")}
+                    />
+                    <IconButton
+                      icon={Ellipsis}
+                      label={t("mobile.conversationDetails")}
+                      onPress={() => emitConversationHeaderAction(route.key, "details")}
+                    />
+                  </View>
+                ),
                 // Web preview header only: UIKit sizes a native title between
                 // the bar items itself and does not read this option.
                 headerTitleContainerStyle: { maxWidth: Math.max(120, (wide ? width - sidebarWidth : width) - 160) },

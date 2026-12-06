@@ -1017,6 +1017,7 @@ export const zhCN: Record<MessageKey, Message> = {
   "settingsPage.connections": "连接",
   "settingsPage.manageLocalAndRemoteZotigoDaemonConnections": "管理本地和远程 Zotigo 守护进程连接。",
   "settingsPage.manage": "管理",
+  "sidebarResizeHandle.resetWidth": "恢复默认宽度",
   "sidebarResizeHandle.sidebarWidth": "侧边栏宽度",
   "sidebarResizeHandle.dragToResizeSidebarDoubleClickToReset": "拖动调整侧边栏宽度，双击恢复默认。",
   "skillPromptEditor.skill": "技能：{p0}",
