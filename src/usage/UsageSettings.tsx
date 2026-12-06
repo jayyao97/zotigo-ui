@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Hash, RefreshCw, X } from "lucide-react";
 import { useClient } from "../ClientContext";
 import { useLocale } from "../i18n";
@@ -38,7 +38,11 @@ function periodRange(period: Period, today: string, earliest: string): { from: s
   return { from, to: to < from ? from : to };
 }
 
-export function UsageSettings({ hostId, hostName, onOpenSession }: { hostId: string; hostName: string; onOpenSession?: (id: string) => void }) {
+/**
+ * Usage of one host's daemon. `hostId` addresses that daemon directly, so it
+ * may differ from the workbench host; `hostPicker` renders beside the refresh.
+ */
+export function UsageSettings({ hostId, hostName, hostPicker, onOpenSession }: { hostId: string; hostName: string; hostPicker?: ReactNode; onOpenSession?: (id: string) => void }) {
   const locale = useLocale();
   const { api } = useClient();
   const [zoneChoice, setZoneChoice] = useState<TimeZoneChoice>(storedTimeZone);
@@ -51,7 +55,12 @@ export function UsageSettings({ hostId, hostName, onOpenSession }: { hostId: str
   const [periodBeforeSelection, setPeriodBeforeSelection] = useState<Period>({ kind: "recent", days: 7 });
   const [revision, setRevision] = useState(0);
   const [sessionPages, setSessionPages] = useState(1);
-  const knownModels = useRef(new Set<string>());
+  // Model names seen in results, per host: each daemon has its own models.
+  const [models, setModels] = useState<string[]>([]);
+  // A filter and loaded pages describe one daemon. The picker stays mounted to keep focus,
+  // so they reset when the host changes (React's adjust-state-on-prop-change pattern).
+  const [filtersHost, setFiltersHost] = useState(hostId);
+  if (filtersHost !== hostId) { setFiltersHost(hostId); setModels([]); setModel(""); setSessionPages(1); }
 
   const today = todayIn(timeZone);
   const weekStart = weekStartDay(locale);
@@ -60,17 +69,23 @@ export function UsageSettings({ hostId, hostName, onOpenSession }: { hostId: str
   const filters = { timeZone, model: model || undefined, channel };
 
   const yearKey = `activity|${JSON.stringify({ ...filters, ...range })}`;
-  const year = useUsageQuery<UsageActivity>(hostId, yearKey, () => api.getUsageActivity({ ...filters, ...range }), revision);
+  const year = useUsageQuery<UsageActivity>(hostId, yearKey, () => api.getUsageActivity({ ...filters, ...range }, hostId), revision);
   const periodKey = `activity|${JSON.stringify({ ...filters, ...selected })}`;
-  const periodActivity = useUsageQuery<UsageActivity>(hostId, periodKey, () => api.getUsageActivity({ ...filters, ...selected }), revision);
+  const periodActivity = useUsageQuery<UsageActivity>(hostId, periodKey, () => api.getUsageActivity({ ...filters, ...selected }, hostId), revision);
   const limit = Math.min(maxSessionRows, sessionPages * sessionPageSize);
   const sessionsKey = `sessions|${JSON.stringify({ ...filters, ...selected, limit })}`;
-  const sessions = useUsageQuery<UsageSessionPage>(hostId, sessionsKey, () => api.getUsageSessions({ ...filters, ...selected, limit }), revision);
+  const sessions = useUsageQuery<UsageSessionPage>(hostId, sessionsKey, () => api.getUsageSessions({ ...filters, ...selected, limit }, hostId), revision);
 
   const yearData = year.result?.supported ? year.result.data : undefined;
   const periodData = periodActivity.result?.supported ? periodActivity.result.data : undefined;
-  for (const entry of yearData?.byModel ?? []) if (entry.model) knownModels.current.add(entry.model);
-  const models = [...knownModels.current].sort();
+  useEffect(() => {
+    if (!yearData) return;
+    setModels(previous => {
+      const names = new Set(previous);
+      for (const { model } of yearData.byModel) if (model) names.add(model);
+      return names.size === previous.length ? previous : [...names].sort();
+    });
+  }, [yearData]);
   const unsupported = year.result?.supported === false;
   const loading = year.loading || periodActivity.loading || sessions.loading;
   const error = year.error || periodActivity.error || sessions.error;
@@ -97,9 +112,12 @@ export function UsageSettings({ hostId, hostName, onOpenSession }: { hostId: str
         <h1 id="usage-heading">{t("usage.title")}</h1>
         <p>{t("usage.hostLine", { host: hostName })}{trackingFrom ? ` · ${t("usage.trackingSince", { date: formatLongDate(trackingFrom, locale) })}` : ""}</p>
       </div>
-      {!unsupported && <button type="button" className="usage-icon-button" onClick={() => setRevision(value => value + 1)} disabled={loading} aria-label={t("usage.refresh")} title={t("usage.refreshHelp")}>
-        <RefreshCw size={15} strokeWidth={1.8} className={loading ? "usage-spin" : undefined} />
-      </button>}
+      <div className="usage-header-actions">
+        {hostPicker}
+        {!unsupported && <button type="button" className="usage-icon-button" onClick={() => setRevision(value => value + 1)} disabled={loading} aria-label={t("usage.refresh")} title={t("usage.refreshHelp")}>
+          <RefreshCw size={15} strokeWidth={1.8} className={loading ? "usage-spin" : undefined} />
+        </button>}
+      </div>
     </header>
 
     {unsupported ? <div className="settings-card usage-empty" role="status">{t("usage.unsupported", { host: hostName })}</div> : <>

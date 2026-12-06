@@ -218,8 +218,8 @@ addWorkspaceSourceToCatalog,
   handle("daemon:get-agents", (hostId) => settingsHost(hostId, getAgents));
   handle("daemon:prepare-codex", (hostId) => settingsHost(hostId, prepareCodex));
 	handle("channels:list-connections", () => listChannelConnections());
-  handle("usage:activity", (query) => getUsageActivity(parseUsageQuery(query)));
-  handle("usage:sessions", (query) => getUsageSessions(parseUsageSessionsQuery(query)));
+  handle("usage:activity", (query, hostId) => settingsHost(hostId, () => getUsageActivity(parseUsageQuery(query))));
+  handle("usage:sessions", (query, hostId) => settingsHost(hostId, () => getUsageSessions(parseUsageSessionsQuery(query))));
 	handle("channels:create-connection", (input) => createChannelConnection(assertChannelConnectionInput(input)));
 	handle("channels:update-connection", (id, input) => updateChannelConnection(assertNonEmptyString(id, "id"), assertChannelConnectionInput(input)));
 	handle("channels:delete-connection", (id) => deleteChannelConnection(assertNonEmptyString(id, "id")));

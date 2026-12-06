@@ -1410,6 +1410,7 @@ export const zhCN: Record<MessageKey, Message> = {
   "messageFiles.invalidAttachmentData": "附件数据无效。",
   "usage.title": "用量",
   "usage.hostLine": "主机：{host}",
+  "usage.host": "查看主机",
   "usage.trackingSince": "统计自 {date}",
   "usage.timeZone": "时区",
   "usage.refresh": "刷新",

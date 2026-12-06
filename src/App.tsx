@@ -292,7 +292,7 @@ function stickyHeaderHeight(element: Element, scroller: Element): number {
   return covered;
 }
 
-export default function App({ onConfigureModels, onOpenSettings, defaultSendMode = "steering", surfaceActive = true, activityChannelMode = "pinned", onSessionQuerySupport, clientScope, hostName, thinkingDisplay, translationLanguage, translationProfile, refreshedCodex, catalogSyncRevision = 0, openNewSessionOnMount = false, openSessionRequest }: { openSessionRequest?: { id: string; nonce: number }; onConfigureModels?: () => void; onOpenSettings?: () => void; defaultSendMode?: SendMode; surfaceActive?: boolean; activityChannelMode?: ChannelActivityMode; onSessionQuerySupport?: (supported: boolean) => void; catalogSyncRevision?: number; refreshedCodex?: AgentCatalogEntry; clientScope: string; hostName: string; thinkingDisplay: ThinkingDisplayMode; translationLanguage: "zh-CN" | "en"; translationProfile: string; openNewSessionOnMount?: boolean }) {
+export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, defaultSendMode = "steering", surfaceActive = true, activityChannelMode = "pinned", onSessionQuerySupport, clientScope, hostName, thinkingDisplay, translationLanguage, translationProfile, refreshedCodex, catalogSyncRevision = 0, openNewSessionOnMount = false, openSessionRequest }: { openSessionRequest?: { id: string; nonce: number }; onConfigureModels?: () => void; onOpenSettings?: () => void; onOpenUsage?: () => void; defaultSendMode?: SendMode; surfaceActive?: boolean; activityChannelMode?: ChannelActivityMode; onSessionQuerySupport?: (supported: boolean) => void; catalogSyncRevision?: number; refreshedCodex?: AgentCatalogEntry; clientScope: string; hostName: string; thinkingDisplay: ThinkingDisplayMode; translationLanguage: "zh-CN" | "en"; translationProfile: string; openNewSessionOnMount?: boolean }) {
   useLocale();
   const [queueRefresh, setQueueRefresh] = useState(0);
   const submitModeRef = useRef<SendMode | null>(null);
@@ -3463,7 +3463,7 @@ export default function App({ onConfigureModels, onOpenSettings, defaultSendMode
         </div>
 
         <div className="sidebar-footer">
-          <AccountMenu status={connectionLabel(connectionState)} onOpenSettings={onOpenSettings} onSignOut={signOut ? () => void signOut().catch((error) => setMessage(errorMessage(error))) : undefined} />
+          <AccountMenu status={connectionLabel(connectionState)} onOpenUsage={onOpenUsage} onOpenSettings={onOpenSettings} onSignOut={signOut ? () => void signOut().catch((error) => setMessage(errorMessage(error))) : undefined} />
         </div>
       </aside>
 

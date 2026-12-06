@@ -22,7 +22,7 @@ function installDom() {
 
 const key = (target: Element, value: string) => target.dispatchEvent(new window.KeyboardEvent("keydown", { key: value, bubbles: true }));
 
-test("the sidebar account menu opens settings and signs out", async () => {
+test("the sidebar account menu opens usage, settings and signs out", async () => {
   const restore = installDom();
   try {
     const calls: string[] = [];
@@ -30,7 +30,7 @@ test("the sidebar account menu opens settings and signs out", async () => {
     const root = createRoot(document.querySelector("#root")!);
     // The narrow Web drawer closes on an Escape that reaches it.
     const render = (signOut: boolean) => root.render(<main onKeyDown={(event) => { if (event.key === "Escape") escapes.push("drawer"); }}>
-      <AccountMenu status="Online" onOpenSettings={() => calls.push("settings")} onSignOut={signOut ? () => calls.push("sign out") : undefined} />
+      <AccountMenu status="Online" onOpenUsage={() => calls.push("usage")} onOpenSettings={() => calls.push("settings")} onSignOut={signOut ? () => calls.push("sign out") : undefined} />
     </main>);
     await act(async () => render(true));
     const trigger = document.querySelector<HTMLButtonElement>(".account-menu-trigger")!;
@@ -38,7 +38,7 @@ test("the sidebar account menu opens settings and signs out", async () => {
     assert.match(trigger.textContent ?? "", /Zotigo.*Online/);
     await act(async () => trigger.click());
     const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-    assert.deepEqual(items().map((item) => item.querySelector("span")?.textContent), ["Settings", "Sign out"]);
+    assert.deepEqual(items().map((item) => item.querySelector("span")?.textContent), ["Usage", "Settings", "Sign out"]);
     assert.ok(items().every((item) => item.tabIndex === -1), "arrow keys, not Tab, move between items");
     assert.equal(document.activeElement, items()[0], "opening focuses the first item");
     await act(async () => key(items()[0], "ArrowDown"));
@@ -60,12 +60,14 @@ test("the sidebar account menu opens settings and signs out", async () => {
     await act(async () => items()[0].click());
     await act(async () => trigger.click());
     await act(async () => items()[1].click());
-    assert.deepEqual(calls, ["settings", "sign out"]);
+    await act(async () => trigger.click());
+    await act(async () => items()[2].click());
+    assert.deepEqual(calls, ["usage", "settings", "sign out"]);
 
-    // Desktop has no sign-out; Settings remains.
+    // Desktop has no sign-out; Usage and Settings remain.
     await act(async () => render(false));
     await act(async () => trigger.click());
-    assert.deepEqual(items().map((item) => item.querySelector("span")?.textContent), ["Settings"]);
+    assert.deepEqual(items().map((item) => item.querySelector("span")?.textContent), ["Usage", "Settings"]);
     await act(async () => root.unmount());
   } finally { restore(); }
 });

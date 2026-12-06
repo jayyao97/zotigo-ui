@@ -65,7 +65,7 @@ export function HostShell() {
   const [error, setError] = useState("");
   const [surface, setSurface] = useState<"workbench" | "settings">("workbench");
   const [openSessionRequest, setOpenSessionRequest] = useState<{ id: string; nonce: number } | undefined>();
-  const [modelSetup, setModelSetup] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<"general" | "models" | "usage">("general");
   const [hostSettingsOpen, setHostSettingsOpen] = useState(false);
   const [translationLanguage, setTranslationLanguage] = useTranslationLanguage(selected);
   const [translationProfile, setTranslationProfile] = useTranslationProfile(selected);
@@ -187,14 +187,14 @@ export function HostShell() {
     <ClientContext.Provider value={{ ...parent, api: client, remote: selected !== "local" }}>
       {ready ? <ToastProvider key={selected}><ModelFavoritesProvider host={selected}>
         <div style={{ display: surface === "workbench" ? "contents" : "none" }} inert={busy || surface !== "workbench"}>
-          <App onSessionQuerySupport={onSessionQuerySupport} onOpenSettings={() => setSurface("settings")} activityChannelMode={activityChannelMode} onConfigureModels={() => { setModelSetup(true); setSurface("settings"); }} defaultSendMode={defaultSendMode} surfaceActive={surface === "workbench" && !busy} catalogSyncRevision={catalogSyncRevision} refreshedCodex={refreshedCodex?.host === selected ? refreshedCodex.catalog : undefined} key={`${selected}:${generation}`} clientScope={selected} hostName={profiles.find((host) => host.id === selected)?.name ?? selected} thinkingDisplay={thinkingDisplay} translationLanguage={translationLanguage} translationProfile={translationProfile} openNewSessionOnMount={generation === newSessionGeneration} openSessionRequest={openSessionRequest} />
+          <App onSessionQuerySupport={onSessionQuerySupport} onOpenSettings={() => setSurface("settings")} onOpenUsage={() => { setSettingsPage("usage"); setSurface("settings"); }} activityChannelMode={activityChannelMode} onConfigureModels={() => { setSettingsPage("models"); setSurface("settings"); }} defaultSendMode={defaultSendMode} surfaceActive={surface === "workbench" && !busy} catalogSyncRevision={catalogSyncRevision} refreshedCodex={refreshedCodex?.host === selected ? refreshedCodex.catalog : undefined} key={`${selected}:${generation}`} clientScope={selected} hostName={profiles.find((host) => host.id === selected)?.name ?? selected} thinkingDisplay={thinkingDisplay} translationLanguage={translationLanguage} translationProfile={translationProfile} openNewSessionOnMount={generation === newSessionGeneration} openSessionRequest={openSessionRequest} />
         </div>
         {surface === "settings" && <SettingsPage
           activityFilterSupported={querySupport?.host === selected ? querySupport.supported : undefined} activityChannelMode={activityChannelMode} onActivityChannelModeChange={setActivityChannelMode}
           hosts={profiles}
           updateApi={api}
           activeHost={selected}
-          initialPage={modelSetup ? "models" : "general"}
+          initialPage={settingsPage}
           key={selected}
           onSync={() => void syncCatalog()}
           syncing={syncingCatalog || busy}
@@ -211,8 +211,8 @@ export function HostShell() {
           onTranslationProfileChange={setTranslationProfile}
           onThinkingDisplayChange={updateThinkingDisplay}
           onManageHosts={openHostSettings}
-          onOpenSession={(id) => { setOpenSessionRequest((current) => ({ id, nonce: (current?.nonce ?? 0) + 1 })); setModelSetup(false); setSurface("workbench"); }}
-          onBack={() => { setModelSetup(false); setSurface("workbench"); }}
+          onOpenSession={(id) => { setOpenSessionRequest((current) => ({ id, nonce: (current?.nonce ?? 0) + 1 })); setSettingsPage("general"); setSurface("workbench"); }}
+          onBack={() => { setSettingsPage("general"); setSurface("workbench"); }}
         />}
       </ModelFavoritesProvider></ToastProvider> : <main className="web-login"><p>{error || t("hostShell.loadingHosts")}</p></main>}
     </ClientContext.Provider>

@@ -7,9 +7,13 @@ export interface UpdateMachine { id: string; host?: HostProfile; includeClient: 
 
 // The default connection can point at a remote daemon in Desktop installations.
 // Only a loopback default endpoint is known to share the client's machine.
+export function isLoopbackEndpoint(baseUrl: string): boolean {
+  return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseUrl).hostname);
+}
+
 export function updateMachines(hosts: HostProfile[]): UpdateMachine[] {
   const local = hosts.find(host => host.id === "local");
-  const sharesMachine = local && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(local.baseUrl).hostname);
+  const sharesMachine = local && isLoopbackEndpoint(local.baseUrl);
   return [
     {id:"local",host:sharesMachine ? local : undefined,includeClient:true},
     ...hosts.filter(host => host !== (sharesMachine ? local : undefined)).map(host => ({

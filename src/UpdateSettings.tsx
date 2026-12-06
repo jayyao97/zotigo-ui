@@ -8,10 +8,11 @@ import type { HostProfile } from "../shared/hosts";
 import { SettingsPageHeader } from "./SettingsPageHeader";
 import { runningUpdates, subscribeUpdates, markUpdate, machineJob, updateMachine, updateMachines, type UpdateMachine } from "./machineUpdates";
 
-export function UpdateSettings({ hosts, api }: { hosts: HostProfile[]; api: ClientApi }) {
+export function UpdateSettings({ hosts, api, activeHost = "local" }: { hosts: HostProfile[]; api: ClientApi; activeHost?: string }) {
   const { kind } = useClient();
-  const [selected, setSelected] = useState("local");
   const machines = updateMachines(hosts);
+  // Start on the machine running the workbench's daemon.
+  const [selected, setSelected] = useState(() => machines.find(machine => machine.host?.id === activeHost)?.id ?? "local");
   const current = machines.find(machine => machine.id === selected) ?? machines[0];
   const machineName = (machine: UpdateMachine) => machine.includeClient ? t(kind === "desktop" ? "settings.thisComputer" : "settings.servingHost") : machine.host!.id === "local" ? t("updates.defaultDaemon") : machine.host!.name;
   useEffect(() => { if (current && current.id !== selected) setSelected(current.id); }, [current?.id, selected]);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { UsageResult } from "../../shared/usage";
 
 export const usagePollMilliseconds = 60_000;
@@ -44,57 +44,50 @@ export interface UsageState<T> {
  */
 export function useUsageQuery<T>(host: string, query: string | null, load: () => Promise<UsageResult<T>>, revision: number): UsageState<T> {
   const key = query === null ? null : cacheKey(host, query);
-  const [state, setState] = useState<UsageState<T>>(() => {
+  // The state records its host so a render after a host switch never shows the previous machine's numbers.
+  const [state, setState] = useState<UsageState<T> & { host: string }>(() => {
     const cached = key ? cache.get(key) : undefined;
-    return { result: cached?.value as UsageResult<T> | undefined, loading: Boolean(key) };
+    return { host, result: cached?.value as UsageResult<T> | undefined, loading: Boolean(key) };
   });
-  const loadRef = useRef(load);
-  loadRef.current = load;
-  const request = useRef(0);
-
-  // Background polls are silent; only key changes and manual refreshes show loading.
-  const run = useCallback((target: string, silent = false) => {
-    const id = ++request.current;
-    const started = generation(host);
-    if (!silent) setState(current => ({ ...current, loading: true }));
-    loadRef.current().then(value => {
-      // A response from before the host was discarded may describe another machine.
-      if (generation(host) !== started) { if (id === request.current) setState({ loading: false }); return; }
-      remember(target, value);
-      if (id === request.current) setState({ result: value, loading: false });
-    }, (error: unknown) => {
-      if (generation(host) !== started) { if (id === request.current) setState({ loading: false }); return; }
-      if (id === request.current) setState(current => ({ result: current.result, error: error instanceof Error ? error.message : String(error), loading: false }));
-    });
-  }, [host]);
-
   useEffect(() => {
-    if (!key) { request.current++; setState({ loading: false }); return; }
+    if (!key) { setState({ host, loading: false }); return; }
     const cached = cache.get(key);
-    // Keep the previous result on screen until the new one arrives so the
-    // layout does not collapse while filters or the period change.
-    setState(current => ({ result: (cached?.value as UsageResult<T> | undefined) ?? current.result, loading: true }));
-    run(key);
-  }, [key, revision, run]);
-
-  useEffect(() => {
-    if (!key) return;
+    setState(current => ({ host, result: (cached?.value as UsageResult<T> | undefined) ?? (current.host === host ? current.result : undefined), loading: true }));
+    // Every request, including polls, uses the loader captured for this key.
+    let latest = 0;
+    let active = true;
+    const run = () => {
+      const id = ++latest;
+      const started = generation(host);
+      void load().then(value => {
+        if (!active || id !== latest) return;
+        if (generation(host) !== started) { setState({ host, loading: false }); return; }
+        remember(key, value);
+        setState({ host, result: value, loading: false });
+      }, (error: unknown) => {
+        if (!active || id !== latest) return;
+        if (generation(host) !== started) { setState({ host, loading: false }); return; }
+        setState(current => ({ ...current, error: error instanceof Error ? error.message : String(error), loading: false }));
+      });
+    };
+    run();
     let timer: ReturnType<typeof setInterval> | undefined;
     const schedule = () => {
       if (timer) clearInterval(timer);
       timer = undefined;
-      if (document.visibilityState === "visible") timer = setInterval(() => run(key, true), usagePollMilliseconds);
+      if (document.visibilityState === "visible") timer = setInterval(run, usagePollMilliseconds);
     };
     const visibility = () => {
       // Catch up on return when the data is older than one poll interval.
       const cached = cache.get(key);
-      if (document.visibilityState === "visible" && (!cached || Date.now() - cached.at >= usagePollMilliseconds)) run(key, true);
+      if (document.visibilityState === "visible" && (!cached || Date.now() - cached.at >= usagePollMilliseconds)) run();
       schedule();
     };
     schedule();
     document.addEventListener("visibilitychange", visibility);
-    return () => { if (timer) clearInterval(timer); document.removeEventListener("visibilitychange", visibility); };
-  }, [key, run]);
+    return () => { active = false; if (timer) clearInterval(timer); document.removeEventListener("visibilitychange", visibility); };
+  }, [host, key, revision]);
 
-  return state;
+  if (state.host !== host) return { loading: Boolean(key) };
+  return { result: state.result, error: state.error, loading: state.loading };
 }

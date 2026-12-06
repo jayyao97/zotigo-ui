@@ -6,6 +6,7 @@ import { useClient } from "./ClientContext";
 import type { ClientApi } from "../shared/clientTypes";
 import type { HostProfile } from "../shared/hosts";
 import { ModelSettings } from "./ModelSettings";
+import { isLoopbackEndpoint } from "./machineUpdates";
 import { UpdateSettings } from "./UpdateSettings";
 import { SettingsPageHeader } from "./SettingsPageHeader";
 import { t } from "../shared/i18n/index";
@@ -82,13 +83,24 @@ export function SettingsPage({
   }, [onBack]);
   const locale = useLocale();
   const { kind } = useClient();
-  const [requestedModelHost, setModelHost] = useState("local");
-  const modelHost = hosts.some(host => host.id === requestedModelHost) ? requestedModelHost : "local";
+  // Host-scoped pages start on the workbench's host; each picker then moves independently.
+  const knownHost = (id: string) => hosts.some(host => host.id === id) ? id : "local";
+  const [requestedModelHost, setModelHost] = useState(activeHost);
+  const modelHost = knownHost(requestedModelHost);
+  const [requestedUsageHost, setUsageHost] = useState(activeHost);
+  const usageHost = knownHost(requestedUsageHost);
   const [modelEditing, setModelEditing] = useState(false);
   const [profileRevision, setProfileRevision] = useState(0);
   useEffect(() => { if (modelHost !== requestedModelHost) setModelHost(modelHost); }, [modelHost, requestedModelHost]);
   const [page, setPage] = useState<"general" | "models" | "usage" | "updates">(initialPage);
-  const targetHostName = modelHost === "local" ? t(kind === "desktop" ? "settings.thisComputer" : "settings.servingHost") : hosts.find(host => host.id === modelHost)?.name ?? modelHost;
+  const hostLabel = (id: string) => {
+    const host = hosts.find(profile => profile.id === id);
+    if (id !== "local") return host?.name ?? id;
+    if (host && !isLoopbackEndpoint(host.baseUrl)) return t("updates.defaultDaemon");
+    return t(kind === "desktop" ? "settings.thisComputer" : "settings.servingHost");
+  };
+  const hostOptions = hosts.map(host => <option key={host.id} value={host.id}>{hostLabel(host.id)}</option>);
+  const targetHostName = hostLabel(modelHost);
   return (
     <main className="settings-page">
       <aside className="settings-sidebar">
@@ -110,11 +122,17 @@ export function SettingsPage({
 
       <section className="settings-main">
         <div className="settings-content">
-          {page === "updates" ? <UpdateSettings api={updateApi} hosts={hosts}/> : page === "usage" ? <UsageSettings hostId={activeHost} hostName={hostName} onOpenSession={onOpenSession} /> : page === "models" ? <>
+          {page === "updates" ? <UpdateSettings api={updateApi} hosts={hosts} activeHost={activeHost}/> : page === "usage" ? <UsageSettings
+            hostId={usageHost}
+            hostName={hostLabel(usageHost)}
+            hostPicker={<select className="settings-page-header-select" aria-label={t("usage.host")} title={hosts.find(host => host.id === usageHost)?.baseUrl} value={usageHost} onChange={event => setUsageHost(event.target.value)}>{hostOptions}</select>}
+            /* Sessions open in the workbench, which only shows its own host. */
+            onOpenSession={usageHost === activeHost ? onOpenSession : undefined}
+          /> : page === "models" ? <>
             {/* Outside the per-host remount, so switching hosts keeps focus on the picker. */}
             <SettingsPageHeader title={t("models.title")} subtitle={t("models.host", { host: targetHostName })}>
               <select className="settings-page-header-select" aria-label={t("settings.targetHost")} title={hosts.find(host => host.id === modelHost)?.baseUrl} value={modelHost} disabled={modelEditing} onChange={event => setModelHost(event.target.value)}>
-                {hosts.map(host => <option key={host.id} value={host.id}>{host.id === "local" ? t(kind === "desktop" ? "settings.thisComputer" : "settings.servingHost") : host.name}</option>)}
+                {hostOptions}
               </select>
             </SettingsPageHeader>
             {hosts.some(host => host.id === modelHost) && <Fragment key={modelHost}>
