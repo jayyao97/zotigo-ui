@@ -212,4 +212,6 @@ guide. Desktop quits and relaunches itself when an update is applied.
 | ⌘Enter | Ctrl+Enter | Send in the other mode (steering or queue) |
 | Esc | Esc | Close the palette or Settings |
 
+On an iPad with a hardware keyboard, the mobile composer follows the same rules: Return sends, Shift-Return adds a line, and ⌘Return or Ctrl-Return sends in the other mode.
+
 The Feishu Channel connection settings on Desktop, Web and mobile accept a trusted COT hostname. Clear the field to use the default, `fsopen.bytedance.net`.

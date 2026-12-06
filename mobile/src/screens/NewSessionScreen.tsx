@@ -298,6 +298,18 @@ export function NewSessionScreen() {
       compatibleReasoningEffort(m?.supported_reasoning_efforts ?? [], current),
     );
   }, [codex]);
+  const skillReturn = useRef<(() => boolean) | undefined>(undefined);
+  // Shared by the send button and Return on a hardware keyboard.
+  const canCreate =
+    !busy &&
+    !!(message.trim() || files.length || images.length) &&
+    !!catalog &&
+    !workspaceLoading &&
+    (scratch || !!workspace) &&
+    sessionContextReady(workspace, agent, profiles, profilesDirectory, profile) &&
+    selected?.availability === "available" &&
+    !(agent === "codex" && !model) &&
+    !(selected?.capabilities.approvals === false && policy !== "bypass_permissions");
   async function create() {
     if (
       lock.current ||
@@ -500,6 +512,7 @@ export function NewSessionScreen() {
           />
         )}
         <ComposerSkills
+          returnKey={skillReturn}
           text={message}
           caret={caret}
           selected={skillNames}
@@ -535,6 +548,12 @@ export function NewSessionScreen() {
               caret={caret}
               onCaret={setCaret}
               onChange={setMessage}
+              // A new conversation has no turn to steer, so both send it.
+              onSubmit={() => {
+                // An open skill menu takes Return first, as on the Web.
+                if (skillReturn.current?.()) return;
+                if (canCreate) void create();
+              }}
             />
           }
           policy={policy}
@@ -552,24 +571,7 @@ export function NewSessionScreen() {
               filled
               icon={ArrowUp}
               label={busy ? t("app.creating") : t("mobile.createSessionAndSend")}
-              disabled={
-                busy ||
-                (!message.trim() && !files.length && !images.length) ||
-                !catalog ||
-                workspaceLoading ||
-                (!scratch && !workspace) ||
-                !sessionContextReady(
-                  workspace,
-                  agent,
-                  profiles,
-                  profilesDirectory,
-                  profile,
-                ) ||
-                selected?.availability !== "available" ||
-                (agent === "codex" && !model) ||
-                (selected?.capabilities.approvals === false &&
-                  policy !== "bypass_permissions")
-              }
+              disabled={!canCreate}
               onPress={() => void create()}
             />
           }

@@ -477,12 +477,14 @@ function ConversationContent() {
     [state.session?.model || state.session?.profile, state.session?.reasoning_effort]
       .filter(Boolean)
       .join(" · ") || t("mobile.modelAndReasoning");
-  // Context only competes for composer space once it is worth acting on.
-  const contextRatio = state.session?.context_usage?.window
-    ? state.session.context_usage.tokens / state.session.context_usage.window
-    : 0;
   const canSend =
     composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
+  const skillReturn = useRef<(() => boolean) | undefined>(undefined);
+  const hasDraft =
+    !!draft.text.trim() ||
+    !!draft.images.length ||
+    !!draft.files?.length ||
+    !!draft.references?.length;
   const historyLoader = (
     <View style={{ height: 32, justifyContent: "center" }}>
       {state.loadingOlder && <Loading />}
@@ -693,6 +695,7 @@ function ConversationContent() {
           }
         />
         <ComposerSkills
+          returnKey={skillReturn}
           text={draft.text}
           caret={caret}
           selected={draft.skills}
@@ -713,6 +716,15 @@ function ConversationContent() {
               caret={caret}
               onCaret={setCaret}
               onChange={(text) => update({ text })}
+              // Same conditions as the send button; Return does nothing else.
+              onSubmit={(alternate) => {
+                // An open skill menu takes Return first, as on the Web.
+                if (skillReturn.current?.()) return;
+                // A retry keeps its original mode, as in the attachment menu.
+                if (!canSend || !hasDraft || (alternate && saved.attempt)) return;
+                const mode = defaultSendMode.mode;
+                void run(() => send(alternate ? (mode === "steering" ? "queue" : "steering") : mode));
+              }}
             />
           }
           policy={state.session?.approval_policy}
@@ -729,7 +741,8 @@ function ConversationContent() {
           }}
           trailing={
             <>
-              {contextRatio >= 0.75 && state.session?.context_usage && (
+              {/* Always shown, as on Desktop; it turns amber and red near the limit. */}
+              {state.session?.context_usage && (
                 <ContextUsage
                   tokens={state.session.context_usage.tokens}
                   window={state.session.context_usage.window}

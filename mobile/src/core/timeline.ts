@@ -19,6 +19,7 @@ import { ApiError, type DaemonClient } from "./client";
 import { EventDecoder } from "./events";
 import { historyBackfillCursor } from "./historyBackfill";
 import { readSessionHistoryTail } from "@zotigo/shared/sessionHistoryTail";
+import { usableContextUsage } from "@zotigo/shared/contextUsage";
 export interface TimelineSnapshot {
   items: DisplayItem[];
   previews: DisplayItem[];
@@ -339,12 +340,13 @@ export class Timeline {
     if (event.type === "item") {
       const newer = event.item.sequence > this.sequence;
       this.sequence = Math.max(this.sequence, event.item.sequence);
-      const updatesUsage = newer && event.item.type === "model_usage_updated" && !!event.item.context_usage && !!this.state.session;
+      const liveUsage = usableContextUsage(event.item.context_usage);
+      const updatesUsage = newer && event.item.type === "model_usage_updated" && !!liveUsage && !!this.state.session;
       if (updatesUsage) this.usageRevision++;
       this.previews = reconcileDisplayPreviews(this.previews, event.item);
       this.publish({
         ...(updatesUsage && this.state.session
-          ? { session: { ...this.state.session, context_usage: event.item.context_usage } }
+          ? { session: { ...this.state.session, context_usage: liveUsage } }
           : {}),
         items: mergeDisplayItems(this.state.items, [event.item]),
         previews: ephemeralDisplayItems(this.previews),

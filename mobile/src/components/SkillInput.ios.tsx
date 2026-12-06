@@ -22,6 +22,8 @@ const NativeInput = requireNativeView<
     ) => void;
     onSelection: (event: NativeSyntheticEvent<{ caret: number }>) => void;
     onMeasure: (event: NativeSyntheticEvent<{ height: number }>) => void;
+    submitOnReturn: boolean;
+    onSubmit: (event: NativeSyntheticEvent<{ alternate: boolean }>) => void;
   }
 >("ZotigoSkillInput");
 export function SkillInput({
@@ -31,6 +33,7 @@ export function SkillInput({
   caret,
   onChange,
   onCaret,
+  onSubmit,
 }: SkillInputProps) {
   useLocale();
   const [height, setHeight] = useState(44);
@@ -52,6 +55,8 @@ export function SkillInput({
       }}
       onSelection={(event) => onCaret(event.nativeEvent.caret)}
       onMeasure={(event) => setHeight(event.nativeEvent.height)}
+      submitOnReturn={!!onSubmit}
+      onSubmit={(event) => onSubmit?.(event.nativeEvent.alternate)}
     />
   );
 }

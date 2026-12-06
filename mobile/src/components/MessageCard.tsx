@@ -345,7 +345,10 @@ export const MessageCard = memo(function MessageCard({
     return false;
   }
 
-  const user = item.type === "user_message" || item.type === "steering_message";
+  // Accepted steering that the turn has not taken yet is still the user's
+  // message, as on Desktop: a bubble marked pending, not a model answer.
+  const pendingSteering = item.type === "session_command" && item.command?.type === "steering";
+  const user = item.type === "user_message" || item.type === "steering_message" || pendingSteering;
   const parts = item.content ?? [];
   const failed = item.type === "error" || item.type === "turn_failed";
   const failureReason = failed && (item.error?.trim() || item.turn?.reason?.trim());
@@ -394,8 +397,10 @@ export const MessageCard = memo(function MessageCard({
         alignSelf: "stretch",
       }}
     >
-      {item.type === "steering_message" && (
-        <Text style={styles.muted}>{t("settingsPage.steering")}</Text>
+      {(item.type === "steering_message" || pendingSteering) && (
+        <Text style={styles.muted}>
+          {pendingSteering ? t("conversationTimeline.steeringPending") : t("settingsPage.steering")}
+        </Text>
       )}
       {!!originKicker && (
         <Text numberOfLines={1} style={[styles.muted, { alignSelf: "flex-end" }]}>{originKicker}</Text>

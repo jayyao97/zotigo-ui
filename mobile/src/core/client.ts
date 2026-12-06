@@ -1,3 +1,4 @@
+import { usableContextUsage } from "@zotigo/shared/contextUsage";
 import { hostRequestHeaders, resolveHostHeaders, type HostHeader } from "@zotigo/shared/hostHeaders";
 import { parseModelSettings, parseSettingsUpdate, type SettingsUpdate, parseModelSettingsChange, type ModelSettingsChange, type ModelTestResult } from "@zotigo/shared/modelSettings";
 import { mergeReadState } from "@zotigo/shared/sessionReadState";
@@ -90,7 +91,7 @@ export class DaemonClient {
       session.read_state,
     );
     if (read_state) this.readStates.set(session.id, read_state);
-    return { ...session, read_state };
+    return { ...session, read_state, context_usage: usableContextUsage(session.context_usage) };
   }
   setSessionReadState = async (id: string, version: number | null) => {
     const state = await this.request<D.SessionReadState>(
