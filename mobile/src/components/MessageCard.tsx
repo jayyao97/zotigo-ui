@@ -38,6 +38,7 @@ import { MessageMarkdown } from "./MessageMarkdown";
 import { MessageImage } from "./MessageImage";
 import { userImages } from "../core/messageImages";
 import { codexUserText } from "@zotigo/shared/codexUserMessage";
+import { displayOriginText, formatChannelOrigin } from "@zotigo/shared/channelOrigin";
 import * as Clipboard from "expo-clipboard";
 import type { DisplayItem } from "@zotigo/shared/zotigod";
 import { useDaemon } from "../platform/context";
@@ -349,8 +350,10 @@ export const MessageCard = memo(function MessageCard({
   const failed = item.type === "error" || item.type === "turn_failed";
   const failureReason = failed && (item.error?.trim() || item.turn?.reason?.trim());
   const timestamp = messageTimestamp(item.created_at);
+  const origin = item.command?.request_context;
+  // A scheduled run is framed for the model; the reader needs the instruction.
   const userText = user
-    ? codexUserText(
+    ? displayOriginText(origin, codexUserText(
         parts
           .filter((p) => p.type === "text")
           .map((p) => p.text ?? "")
@@ -358,8 +361,9 @@ export const MessageCard = memo(function MessageCard({
           item.command?.text ||
           "",
         item,
-      )
+      ))
     : "";
+  const originKicker = user && origin?.source === "schedule" ? formatChannelOrigin(origin) : undefined;
   const images = user
     ? userImages(item, client.connection.baseUrl, sessionId)
     : [];
@@ -392,6 +396,9 @@ export const MessageCard = memo(function MessageCard({
     >
       {item.type === "steering_message" && (
         <Text style={styles.muted}>{t("settingsPage.steering")}</Text>
+      )}
+      {!!originKicker && (
+        <Text numberOfLines={1} style={[styles.muted, { alignSelf: "flex-end" }]}>{originKicker}</Text>
       )}
       {item.subagent && (
         <Text style={[styles.muted, { color: colors.accent }]}>

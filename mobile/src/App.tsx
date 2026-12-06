@@ -45,6 +45,7 @@ import {
   TranslationPreferencesScreen,
 } from "./screens/SettingsScreen";
 import { ChannelsScreen } from "./screens/ChannelsScreen";
+import { SchedulesScreen } from "./features/schedules/SchedulesScreen";
 import { UsageScreen } from "./features/usage/UsageScreen";
 import { NewSessionScreen } from "./screens/NewSessionScreen";
 import { ConversationScreen } from "./screens/ConversationScreen";
@@ -398,6 +399,11 @@ export default function App() {
               name="Channels"
               component={ChannelsScreen}
               options={{ title: t("app.channels") }}
+            />
+            <Stack.Screen
+              name="Schedules"
+              component={SchedulesScreen}
+              options={{ title: t("app.scheduled") }}
             />
             <Stack.Screen
               name="Usage"

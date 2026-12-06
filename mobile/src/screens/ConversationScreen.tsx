@@ -808,6 +808,10 @@ function ConversationContent() {
           setOptionPane(undefined);
           nav.navigate("Profiles");
         }}
+        onOpenSchedules={() => {
+          setOptionPane(undefined);
+          nav.navigate("Schedules");
+        }}
         onFork={() => forks.fork(undefined, (request) => client.fork(id, request))}
         onForked={(session) => {
           if (!focused.current || client.signal.aborted) return;

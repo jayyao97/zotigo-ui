@@ -41,6 +41,7 @@ export function ConversationOptions({
   onRenamed,
   onReadState,
   onOpenFiles,
+  onOpenSchedules,
   onOpenProfiles,
   onFork,
   onForked,
@@ -67,6 +68,8 @@ export function ConversationOptions({
   onRenamed: (title: string) => void;
   onReadState: (version: number | null) => Promise<unknown>;
   onOpenFiles: () => void;
+  /** Closes this sheet before leaving: a native Modal would stay over the next screen. */
+  onOpenSchedules: () => void;
   onOpenProfiles: () => void;
   /** Forks the whole conversation; a retry after an uncertain failure reuses its request. */
   onFork: () => Promise<{ id: string }>;
@@ -141,7 +144,7 @@ export function ConversationOptions({
       onClose={onClose}
     >
       <Notice text={error} error />
-      {visible && current === "notifications" && <CompletionNotifications sessionId={id} />}
+      {visible && current === "notifications" && <CompletionNotifications sessionId={id} onOpenSchedules={onOpenSchedules} />}
       {current === "model" && <Notice text={t("mobile.currentValue", { p0: modelValue })} />}
       {current === "context" && usage && (
         <View style={{ gap: space.sm }}>

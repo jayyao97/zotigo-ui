@@ -6,6 +6,7 @@ import {
   type MessageFileInput,
 } from "@zotigo/shared/messageFiles";
 import type * as D from "@zotigo/shared/zotigod";
+import type { Schedule, ScheduleCreateInput, ScheduleFilter, ScheduleRun, ScheduleUpdateInput } from "@zotigo/shared/schedules";
 import type {
   DirectoryListing,
   ClientApi, ManagedRepository, RepositoryBranch,
@@ -166,11 +167,15 @@ export class DaemonClient {
         signal: controller.signal,
       });
       if (!response.ok) {
-        const body = record(await response.json());
+        // A route the daemon predates answers with Go's plain-text 404; keep
+        // the status so callers can still treat it as "unsupported".
+        const text = await response.text().catch(() => "");
+        let body: Record<string, unknown> = {};
+        try { body = record(JSON.parse(text)); } catch { /* not JSON */ }
         throw new ApiError(
           typeof body.message === "string"
             ? body.message
-            : `HTTP ${response.status}`,
+            : text.trim().slice(0, 200) || `HTTP ${response.status}`,
           response.status,
           String(body.code ?? "http_error"),
         );
@@ -377,6 +382,27 @@ export class DaemonClient {
   };
   cancelCompletionTrigger = (id: string, triggerId: string) =>
     this.request(`/sessions/${enc(id)}/triggers/${enc(triggerId)}`, "DELETE");
+  /** `null` when the daemon predates scheduled tasks. */
+  listSchedules = async (filter: ScheduleFilter = {}): Promise<Schedule[] | null> => {
+    const query = new URLSearchParams();
+    if (filter.workspaceId) query.set("workspace_id", filter.workspaceId);
+    if (filter.sessionId) query.set("session_id", filter.sessionId);
+    const search = query.toString();
+    try {
+      const { items } = await this.request<{ items: Schedule[] | null }>(`/schedules${search ? `?${search}` : ""}`);
+      if (items != null && !Array.isArray(items)) throw new Error("Invalid schedules");
+      return (items ?? []).map(item => ({ ...item, runs: item.runs ?? [] }));
+    } catch (error) {
+      if (error instanceof ApiError && [404, 405].includes(error.status)) return null;
+      throw error;
+    }
+  };
+  createSchedule = (input: ScheduleCreateInput) => this.request<Schedule>("/schedules", "POST", input);
+  updateSchedule = (id: string, input: ScheduleUpdateInput) =>
+    this.request<Schedule>(`/schedules/${enc(id)}`, "PATCH", input);
+  deleteSchedule = (id: string) => this.request(`/schedules/${enc(id)}`, "DELETE");
+  // Never retried: a second POST would start a second run.
+  runSchedule = (id: string) => this.request<ScheduleRun>(`/schedules/${enc(id)}/run`, "POST");
   repositories = async () => (await this.request<{ repositories: ManagedRepository[] }>("/repositories")).repositories;
   createRepository = (remoteUrl: string) => this.request<ManagedRepository>("/repositories", "POST", { remote_url: remoteUrl }, undefined, 15000);
   linkRepository = (projectId: string, repositoryId: string) =>
