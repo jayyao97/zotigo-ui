@@ -21,7 +21,9 @@ type Fault =
   | "unauthorized"
   | "catalog"
   | "save-conflict"
-  | "send-rejected";
+  | "send-rejected"
+  // A daemon with no channel rows encodes its Go nil slices as null.
+  | "channels-empty";
 type HostState = {
   schedules?: import("@zotigo/shared/schedules").Schedule[];
   repositories?: import("@zotigo/shared/clientTypes").ManagedRepository[];
@@ -1011,8 +1013,10 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       runtime_source: host.groupRuntime ? "group" : aliasRuntime ? "alias" : botRuntime ? "connection" : "workspace",
       ...runtime,
     };
-    if (path === "/channels/connections") return envelope({ connections: [connection] });
-    if (path === "/channels/conversations") return envelope({ conversations: [group] });
+    if (path === "/channels/connections")
+      return envelope({ connections: host.fault === "channels-empty" ? null : [connection] });
+    if (path === "/channels/conversations")
+      return envelope({ conversations: host.fault === "channels-empty" ? null : [group] });
     return envelope(path.endsWith("channel-1") ? connection : group);
   }
   if (path === "/channels/conversations/channel-room/messages")

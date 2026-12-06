@@ -2240,6 +2240,9 @@ p {
 
 .timeline-disclosure-content {
   display: grid;
+  /* An auto column grows to the longest unwrapped line (a tool's one-line
+     summary), pushing its cards past the conversation column. */
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
   gap: 10px;

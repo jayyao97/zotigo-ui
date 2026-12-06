@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { TimelineFollow } from "../../core/timelineFollow";
 import type { TimelineRow } from "../../core/timelineRows";
-import { HistoryPaginationGesture, TimelineScrollMetrics } from "../../core/timelineScroll";
+import { HistoryPaginationGesture, TimelineScrollMetrics, visibleContentAnchor } from "../../core/timelineScroll";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 
@@ -89,7 +89,6 @@ export function useTimelineScroll({
     ref: list,
     inverted,
     scrollEventThrottle: 32,
-    maintainVisibleContentPosition: following ? undefined : { minIndexForVisible: 0 },
     // The web preview has no drag callbacks; an upward wheel is the same intent.
     ...(Platform.OS === "web"
       ? {
@@ -138,5 +137,7 @@ export function useTimelineScroll({
       scheduleFollowCorrection();
     },
   };
-  return { listProps, inverted, following, showJump, leaveLatest, scrollToLatest };
+  /** Pass the rows being rendered now; the anchor depends on how many there are. */
+  const anchor = (rowCount: number) => visibleContentAnchor(following, inverted, rowCount);
+  return { listProps, anchor, inverted, following, showJump, leaveLatest, scrollToLatest };
 }

@@ -573,6 +573,7 @@ function ConversationContent() {
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         {...scroll.listProps}
+        maintainVisibleContentPosition={scroll.anchor(listData.length)}
         ListEmptyComponent={
           <View style={{ padding: 24 }}>
             <Notice

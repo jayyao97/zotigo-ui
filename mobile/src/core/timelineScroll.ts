@@ -45,6 +45,19 @@ export class TimelineScrollMetrics {
   }
 }
 
+/**
+ * Which row the native list keeps still while the reader is away from the
+ * latest message. iOS compensates for height changes *before* the anchor row,
+ * never for the anchor's own growth. In the inverted transcript row 0 is the
+ * newest one, the one a stream grows, so anchoring it lets every delta push the
+ * text under the reader's eyes or finger. Anchoring the next row keeps it
+ * still; with one row there is nothing older to anchor to.
+ */
+export function visibleContentAnchor(following: boolean, inverted: boolean, rowCount: number) {
+  if (following) return undefined;
+  return { minIndexForVisible: inverted && rowCount > 1 ? 1 : 0 };
+}
+
 // Once someone starts reading, completion of a tool/reasoning group must not
 // remove the rows under their finger. Explicit disclosure choices still win.
 export function retainExpandedTimelineGroups(

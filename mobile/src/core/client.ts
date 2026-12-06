@@ -695,24 +695,25 @@ export class DaemonClient {
       "PUT",
       input,
     );
+  // The daemon encodes an empty Go slice as null; an empty list is still a list.
   connections = async () =>
     (
-      await this.request<{ connections: ChannelConnection[] }>(
+      await this.request<{ connections: ChannelConnection[] | null }>(
         "/channels/connections",
       )
-    ).connections;
+    ).connections ?? [];
   channelConversations = async () =>
     (
-      await this.request<{ conversations: ChannelConversation[] }>(
+      await this.request<{ conversations: ChannelConversation[] | null }>(
         "/channels/conversations",
       )
-    ).conversations;
+    ).conversations ?? [];
   channelMessages = async (id: string) =>
     (
-      await this.request<{ messages: ChannelMessage[] }>(
+      await this.request<{ messages: ChannelMessage[] | null }>(
         `/channels/conversations/${enc(id)}/messages`,
       )
-    ).messages;
+    ).messages ?? [];
   async stream(
     id: string,
     after: number,
