@@ -1,6 +1,7 @@
 import { SessionStreamPool } from "./sessionStreamPool";
 import { readSessionHistoryTail } from "../shared/sessionHistoryTail";
 import { useVisibleWorkspaces } from "./useVisibleWorkspaces";
+import { applySidebarOrder } from "../shared/sidebarOrdering";
 import { useSessionPages } from "./useSessionPages";
 import type { ChannelActivityMode } from "./activitySettings";
 import { loadSessionIntoState, mergeSessionPage, mergeCatalogStructure } from "../shared/sessionPages";
@@ -409,7 +410,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
     clientScope, projects: desktopState.projects, workspaces: desktopState.workspaces,
   });
   const [projectOverviewId, setProjectOverviewId] = useState<string | null>(null);
-  const { sidebarSortProps } = useSidebarSortOrder({ isBusy, persistSidebarOrder });
+  const { sidebarSortProps, pendingOrder } = useSidebarSortOrder({ isBusy, persistSidebarOrder });
   const [sessionItems, setSessionItems] = useState<DisplayItem[]>([]);
   const [ephemeralBlocks, setEphemeralBlocksState] = useState<EphemeralDisplayBlock[]>([]);
   const ephemeralBlocksRef = useRef<EphemeralDisplayBlock[]>([]);
@@ -928,14 +929,36 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
   }, [selectedSession, sessionItems, sessionItemsLoadedForSessionId, foreground, surfaceActive, conversationVisible, isConversationAtBottom, searchWindow, sessionItemsError]);
 
   async function persistSidebarOrder(kind: SidebarDragItem["kind"], scopeId: string, orderedIds: string[]) {
+    if (kind === "workspace-session") {
+      try {
+        await client.saveWorkspaceConversationOrder(scopeId, orderedIds);
+      } catch (error) {
+        setSidebarActionError(errorMessage(error));
+        void pagedNavigation.refreshWorkspace(scopeId);
+        return;
+      }
+      if (desktopState.sessionQueryVersion === 1) {
+        // A catalog snapshot started before this write still carries the old positions.
+        desktopStateGenerationRef.current += 1;
+        await pagedNavigation.refreshWorkspace(scopeId, orderedIds);
+      } else {
+        applyDesktopState(current => ({ ...current, conversations: applySidebarOrder(current.conversations, orderedIds) }));
+        const generation = desktopStateGenerationRef.current;
+        try {
+          const state = await client.getDesktopState();
+          if (catalogSnapshotIsCurrent(generation, desktopStateGenerationRef.current)) applyDesktopState(state);
+        } catch (error) {
+          setSidebarActionError(errorMessage(error));
+        }
+      }
+      return;
+    }
     try {
       const state = kind === "project"
         ? await client.reorderProjects(orderedIds)
         : kind === "workspace"
           ? await client.reorderWorkspaces(scopeId, orderedIds)
-          : kind === "workspace-session"
-            ? await client.reorderWorkspaceConversations(orderedIds)
-            : await client.reorderPinnedItems(orderedIds.map((key) => {
+          : await client.reorderPinnedItems(orderedIds.map((key) => {
               const item = pinnedItems.find((candidate) => navigationKey(candidate) === key);
               if (!item) throw new Error(t("app.pinnedItemIsNoLongerAvailable"));
               return item;
@@ -2968,9 +2991,15 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
   }
 
   function renderWorkspaceNavigation(workspace: DesktopWorkspace, pinned = false) {
-    const workspaceConversations = desktopState.conversations.filter(
+    const rows = desktopState.conversations.filter(
       (conversation) => conversation.workspace_id === workspace.id && !conversation.pinned_at && (desktopState.sessionQueryVersion !== 1 || !pagedNavigation.ids(workspace.id) || pagedNavigation.ids(workspace.id)!.includes(conversation.id) || conversation.id === selectedConversation?.id),
     );
+    const order = pendingOrder(workspace.id) ?? pagedNavigation.savedOrder(workspace.id);
+    const workspaceConversations = order ? applySidebarOrder(rows, order) : rows;
+    const sessionIds = workspaceConversations.map(row => row.id);
+    const firstSessionSort = sessionIds.length ? sidebarSortProps(
+      { kind: "workspace-session", id: sessionIds[0], scopeId: workspace.id }, sessionIds, "before",
+    ) : undefined;
     const orderedWorkspaceIds = pinned ? pinnedKeys : desktopState.workspaces.filter((candidate) => candidate.project_id === workspace.project_id && !isNavigationPinned("workspace", candidate.id)).map((candidate) => candidate.id);
     const workspaceSort = sidebarSortProps(
       pinned ? { kind: "pinned-session", id: navigationKey({ kind: "workspace", id: workspace.id }), scopeId: "pinned" } : { kind: "workspace", id: workspace.id, scopeId: workspace.project_id },
@@ -3007,8 +3036,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
           className={`workspace-row-shell ${workspaceSort.dragging ? "dragging" : ""} ${workspaceSort.dropPosition === "before" ? "drop-before" : ""}`}
           draggable={workspaceSort.draggable}
           onDragStart={workspaceSort.onDragStart}
-          onDragOver={workspaceSort.onDragOver}
-          onDrop={workspaceSort.onDrop}
+          onDragOver={event => { workspaceSort.onDragOver(event); firstSessionSort?.onDragOver(event); }}
+          onDrop={event => { workspaceSort.onDrop(event); firstSessionSort?.onDrop(event); }}
           onDragEnd={workspaceSort.onDragEnd}
         >
           <button
@@ -3105,7 +3134,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
                 onArchive={() => void archiveConversation(conversation)}
                 sort={sidebarSortProps(
                   { kind: "workspace-session", id: conversation.id, scopeId: workspace.id },
-                  workspaceConversations.map((candidate) => candidate.id),
+                  sessionIds,
                 )}
               />
             ))}

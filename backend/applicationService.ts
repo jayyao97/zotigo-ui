@@ -151,6 +151,7 @@ addWorkspaceSourceToCatalog,
   reorderCatalogProjects,
   reorderCatalogWorkspaces,
   reorderCatalogWorkspaceSessions,
+  saveWorkspaceConversationOrder,
   retryWorkspaceInCatalog,
   selectCatalogProject,
   selectCatalogSession,
@@ -529,6 +530,9 @@ addWorkspaceSourceToCatalog,
   handle("desktop:reorder-projects", (projectIds) => reorderCatalogProjects(assertStringArray(projectIds, "projectIds")));
   handle("desktop:reorder-workspaces", (projectId, workspaceIds) =>
     reorderCatalogWorkspaces(assertString(projectId, "projectId"), assertStringArray(workspaceIds, "workspaceIds")),
+  );
+  handle("desktop:save-workspace-conversation-order", (workspaceId, conversationIds) =>
+    saveWorkspaceConversationOrder(assertString(workspaceId, "workspaceId"), assertStringArray(conversationIds, "conversationIds")),
   );
   handle("desktop:reorder-workspace-conversations", (conversationIds) =>
     reorderCatalogWorkspaceSessions(assertStringArray(conversationIds, "conversationIds")),

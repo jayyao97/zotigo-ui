@@ -17,9 +17,19 @@ test("loaded pages survive polling beyond 200 rows and viewport changes", async 
   dom.window.clearInterval = () => {};
   const calls: SessionQuery[] = [];
   let fail = false;
+  let failNextWorkspaceRead = false;
+  let pauseNextWorkspaceRead: Promise<void> | undefined;
   let online: boolean | undefined;
   const api = {querySessions: async (query: SessionQuery) => {
     calls.push(query);
+    if (query.workspaceId === "w" && pauseNextWorkspaceRead) {
+      const gate = pauseNextWorkspaceRead;
+      pauseNextWorkspaceRead = undefined;
+      await gate;
+    } else if (query.workspaceId === "w" && failNextWorkspaceRead) {
+      failNextWorkspaceRead = false;
+      throw new Error("workspace refresh failed");
+    }
     if (fail) throw new Error("daemon offline");
     const from = Number(query.cursor ?? 0), end = Math.min(from+(query.limit ?? 20),250);
     return {bindings:[],sessions:[],conversations:query.workspaceId === "w" ? Array.from({length:end-from},(_,i)=>({id:String(from+i),title:String(from+i),project_id:null,workspace_id:"w",created_at:"2026-11-13",updated_at:"2026-11-13"})) : [], nextCursor: query.workspaceId === "w" && end<250 ? String(end) : undefined};
@@ -37,6 +47,27 @@ test("loaded pages survive polling beyond 200 rows and viewport changes", async 
     assert.equal(view.ids("w")?.length,240,"viewport changes must retain expanded pages");
     assert.ok(calls.every(call=>(call.limit ?? 0)<=200));
     assert.equal(online,true);
+    // A poll already in flight may hold pre-drop positions. A save must get a
+    // fresh workspace page even when the poll is still busy.
+    let release!: () => void;
+    pauseNextWorkspaceRead = new Promise<void>(resolve => { release = resolve; });
+    await act(async () => poll());
+    failNextWorkspaceRead = true;
+    const before = calls.filter(call => call.workspaceId === "w" && !call.cursor).length;
+    await act(async () => {
+      const saved = view.refreshWorkspace("w", ["1", "0"]);
+      release();
+      await saved;
+    });
+    assert.equal(calls.filter(call => call.workspaceId === "w" && !call.cursor).length, before + 1);
+    assert.equal(view.ids("w")?.length, 240);
+    assert.deepEqual(view.savedOrder("w"), ["1", "0"], "an older poll and a failed refresh must preserve the saved order");
+    await act(async () => view.refreshWorkspace("new-visible"));
+    assert.deepEqual(view.savedOrder("w"), ["1", "0"], "another workspace cannot confirm this reorder");
+    await act(async () => view.loadMore("w"));
+    assert.deepEqual(view.savedOrder("w"), ["1", "0"], "loading a later page cannot confirm the first page");
+    await act(async () => view.refreshWorkspace("w"));
+    assert.equal(view.savedOrder("w"), undefined, "a fresh workspace page restores server ordering");
     fail=true;
     await act(async()=>view.refresh());
     assert.equal(online,false);

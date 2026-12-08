@@ -284,12 +284,16 @@ export function createCatalogService(selection: CatalogSelectionStore = { getCat
     return getCatalogDesktopState();
   }
 
+  async function saveWorkspaceConversationOrder(workspaceId: string, ids: string[]): Promise<void> {
+    await reorderCatalogNavigation("sessions", ids.map(id => ({ kind: "session", id })), workspaceId);
+  }
+
   async function reorderCatalogWorkspaceSessions(ids: string[]): Promise<DesktopState> {
     if (!ids.length) return getCatalogDesktopState();
     const projections = await listCatalogSessions();
-    const workspaceId = projections.find((item) => item.runtime?.id === ids[0])?.organization?.workspace_id;
+    const workspaceId = projections.find(item => item.runtime?.id === ids[0])?.organization?.workspace_id;
     if (!workspaceId) throw new Error("Session has no workspace");
-    await reorderCatalogNavigation("sessions", ids.map((id) => ({ kind: "session", id })), workspaceId);
+    await saveWorkspaceConversationOrder(workspaceId, ids);
     return getCatalogDesktopState();
   }
 
@@ -377,6 +381,7 @@ export function createCatalogService(selection: CatalogSelectionStore = { getCat
     reorderCatalogProjects,
     reorderCatalogWorkspaces,
     reorderCatalogWorkspaceSessions,
+    saveWorkspaceConversationOrder,
     reorderCatalogPinnedItems,
     pinCatalogNavigation,
   };

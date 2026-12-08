@@ -62,6 +62,10 @@ authentication are separate.
 Older clients ignore the saved-host fields and leave `hosts.json` in place; they
 cannot use remote profiles.
 
+## Workspace session order
+
+Drag a session onto another row to reorder it, or onto its workspace title to move it to the top. The sidebar shows the new order as soon as you drop it.
+
 ## Activity view
 
 When you resume an older conversation, the activity view groups it under the local date of its latest activity. Sending a follow-up during a running turn also counts. Unread conversations appear in the Unread group until read.

@@ -130,6 +130,7 @@ export function createClientApi(transport: ClientTransport): ClientApi {
     forkConversation: (conversationId, requestId, throughTurnId) => invoke("desktop:fork-conversation", conversationId, requestId, throughTurnId),
     setConversationPinned: (conversationId, pinned) => invoke("desktop:set-conversation-pinned", conversationId, pinned),
     reorderWorkspaceConversations: (conversationIds) => invoke("desktop:reorder-workspace-conversations", conversationIds),
+    saveWorkspaceConversationOrder: (workspaceId, conversationIds) => invoke("desktop:save-workspace-conversation-order", workspaceId, conversationIds),
     reorderPinnedItems: (items) => invoke("desktop:reorder-pinned-items", items),
     setNavigationPinned: (item, pinned) => invoke("desktop:set-navigation-pinned", item, pinned),
     archiveConversation: (conversationId) => invoke("desktop:archive-conversation", conversationId),

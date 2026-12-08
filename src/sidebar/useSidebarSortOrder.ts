@@ -8,6 +8,7 @@ export interface SidebarSortOrderArgs {
 }
 
 export interface SidebarSortOrder {
+  pendingOrder: (workspaceId: string) => string[] | undefined;
   sidebarSortProps: (item: SidebarDragItem, orderedIds: string[], fixedPosition?: DropPosition) => SidebarSortProps;
 }
 
@@ -17,12 +18,27 @@ export function useSidebarSortOrder({ isBusy, persistSidebarOrder }: SidebarSort
   const [sidebarDropTarget, setSidebarDropTarget] = useState<SidebarDropTarget | null>(null);
   const sidebarDragItemRef = useRef<SidebarDragItem | null>(null);
 
+  const [pending, setPending] = useState<Record<string, string[]>>({});
+  async function saveOrder(item: SidebarDragItem, ids: string[]) {
+    if (item.kind !== "workspace-session") return persistSidebarOrder(item.kind, item.scopeId, ids);
+    setPending(current => ({ ...current, [item.scopeId]: ids }));
+    try {
+      await persistSidebarOrder(item.kind, item.scopeId, ids);
+    } finally {
+      setPending(current => {
+        const next = { ...current };
+        delete next[item.scopeId];
+        return next;
+      });
+    }
+  }
+
   function sidebarSortProps(item: SidebarDragItem, orderedIds: string[], fixedPosition?: DropPosition): SidebarSortProps {
     const isCurrentTarget = sidebarDropTarget?.kind === item.kind
       && sidebarDropTarget.scopeId === item.scopeId
       && sidebarDropTarget.id === item.id;
     return {
-      draggable: !isBusy,
+      draggable: !isBusy && !(item.kind === "workspace-session" && pending[item.scopeId]),
       dragging: sidebarDragItem?.kind === item.kind && sidebarDragItem.scopeId === item.scopeId && sidebarDragItem.id === item.id,
       dropPosition: isCurrentTarget ? sidebarDropTarget.position : undefined,
       onDragStart: (event) => {
@@ -57,7 +73,7 @@ export function useSidebarSortOrder({ isBusy, persistSidebarOrder }: SidebarSort
         setSidebarDropTarget(null);
         const reorderedIds = reorderSidebarIds(orderedIds, dragged.id, item.id, position);
         if (reorderedIds === orderedIds || reorderedIds.every((id, index) => id === orderedIds[index])) return;
-        void persistSidebarOrder(item.kind, item.scopeId, reorderedIds);
+        void saveOrder(item, reorderedIds);
       },
       onDragEnd: () => {
         sidebarDragItemRef.current = null;
@@ -67,5 +83,5 @@ export function useSidebarSortOrder({ isBusy, persistSidebarOrder }: SidebarSort
     };
   }
 
-  return { sidebarSortProps };
+  return { sidebarSortProps, pendingOrder: workspaceId => pending[workspaceId] };
 }
