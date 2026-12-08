@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { initialSessionEventReconnectDelayMs, sessionEventReconnectPlan } from "../shared/sessionEventReconnect";
 import type { SessionEventEnvelope } from "../shared/clientTypes";
-import { streamSessionEvents, UnsupportedSessionEventsError } from "./zotigod";
+import { forgetDaemonFeatures, streamSessionEvents, UnsupportedSessionEventsError } from "./zotigod";
 
 type SessionEventStream = typeof streamSessionEvents;
 
@@ -38,6 +38,8 @@ export function createSessionEvents(
             () => {
               if (controllers.get(sessionId) !== controller || controller.signal.aborted) return;
               connectedAtMs = Date.now();
+              // A (re)connected host stream may be a restarted or upgraded daemon.
+              if (sessionId === null) forgetDaemonFeatures();
               return send({ session_id: sessionId, status: "connected" });
             },
             controller.signal,

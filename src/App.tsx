@@ -552,6 +552,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
   const selectedSessionIdRef = useRef<string | null>(null);
   const streamPool = useRef<SessionStreamPool | null>(null);
   const [hostActivity, setHostActivity] = useState<ReadonlyMap<string, ActiveSessionState> | null>(null);
+  // Null until known; Desktop only suggests titles itself for daemons that do not name sessions.
+  const [daemonNamesSessions, setDaemonNamesSessions] = useState<boolean | null>(null);
   const sidebarActionMenuRef = useRef<HTMLDivElement | null>(null);
   const navigationScrollRef = useRef<HTMLDivElement | null>(null);
   const lastCodexCatalogSyncAttemptAtRef = useRef(0);
@@ -1152,13 +1154,38 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
       },
       unsubscribe(id) { void client.unsubscribeSessionEvents(id).catch(() => {}); },
       activity: setHostActivity,
+      catalogChanged() {
+        if (!live) return;
+        // Paged lists otherwise wait for their 15 s poll. This fires at most a
+        // few times per session (the daemon names each one twice).
+        if (sessionQueryVersionRef.current === 1) pagedNavigation.refresh();
+        void refreshSessionsRef.current({ quiet: true, refreshCatalog: true });
+      },
       async catchUp(id, signal) {
         if (!cachedSessionHistory(id) && selectedSessionIdRef.current !== id) return;
         await loadHistoryTail(id, () => live && !signal.aborted && (selectedSessionIdRef.current === id || Boolean(cachedSessionHistory(id))));
       },
     });
     streamPool.current = pool;
+    // Each lookup starts from "unknown", so a reconnect to an upgraded daemon
+    // never acts on the old answer, and only the latest lookup is applied.
+    let featureLookup = 0;
+    const loadFeatures = () => {
+      const lookup = ++featureLookup;
+      setDaemonNamesSessions(null);
+      if (!client.getDaemonFeatures) { setDaemonNamesSessions(false); return; }
+      void client.getDaemonFeatures().then(
+        features => { if (live && lookup === featureLookup) setDaemonNamesSessions(features.includes("session_titles")); },
+        (error: unknown) => {
+          // A backend that predates the operation also predates daemon naming.
+          if (live && lookup === featureLookup && error instanceof Error && error.message === "Unknown application operation") setDaemonNamesSessions(false);
+        },
+      );
+    };
+    loadFeatures();
     const remove = client.onSessionEvent(envelope => {
+      // A reconnected host stream may be a restarted or upgraded daemon.
+      if (envelope.session_id === null && envelope.status === "connected") loadFeatures();
       pool.receive(envelope);
       const id = envelope.session_id;
       if (id && id !== selectedSessionIdRef.current && pool.tracks(id) && envelope.event?.type === "item" && cachedSessionHistory(id)) {
@@ -1413,6 +1440,9 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
   useEffect(() => {
     if (catalogSyncRevision > 0) void refreshSessions({ quiet: true, refreshCatalog: true });
   }, [catalogSyncRevision]);
+  // Long-lived subscriptions call the latest render's refresh.
+  const refreshSessionsRef = useRef(refreshSessions);
+  refreshSessionsRef.current = refreshSessions;
 
   async function refreshSessions(options: { quiet?: boolean; syncCodex?: boolean; refreshCatalog?: boolean } = {}): Promise<void> {
     if (desktopState.sessionQueryVersion === 1 && !options.quiet) pagedNavigation.refresh();
@@ -1688,6 +1718,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
       conversations: current.conversations.map((conversation) =>
         conversation.id === id && conversation.title === previousTitle ? { ...conversation, title } : conversation),
     })),
+    daemonNamesSessions === false,
   );
 
   function applyDurableItemEffects(sessionId: string, items: DisplayItem[]) {

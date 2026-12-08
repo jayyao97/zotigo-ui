@@ -11,6 +11,7 @@ import type {
 } from "@zotigo/shared/usage";
 import type { CatalogSessionProjection } from "@zotigo/shared/zotigod";
 import { ApiError, record, type DaemonClient } from "./client";
+import { promptTitle } from "./catalog";
 
 // Mobile talks to the daemon directly, so it parses the same public responses
 // that backend/daemon/usage.ts parses for Desktop and resolves session titles
@@ -89,12 +90,6 @@ function availability(projection: CatalogSessionProjection): UsageSessionAvailab
   if (projection.availability === "ready") return "available";
   if (projection.availability === "archived") return "archived";
   return projection.runtime ? "unavailable" : "deleted";
-}
-
-// Untitled sessions are labelled by their latest prompt, as on Desktop.
-function promptTitle(prompt: string | undefined): string {
-  const value = (prompt ?? "").replace(/\s+/g, " ").trim();
-  return value.length > 60 ? `${value.slice(0, 57)}...` : value;
 }
 
 function params(query: UsageQuery): URLSearchParams {

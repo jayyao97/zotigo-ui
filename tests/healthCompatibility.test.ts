@@ -41,3 +41,16 @@ test("accepts only the current zotigod health protocol", async () => {
   healthData = { status: "ok", protocol_version: "1" };
   assert.match(getDaemonConfig().baseUrl, /^http:\/\/127\.0\.0\.1:/);
 });
+
+test("reads optional daemon features and treats an older daemon as featureless", async () => {
+  healthData = { status: "ok", protocol_version: "1", features: ["session_titles", "future_feature"] };
+  assert.deepEqual(await health(), { status: "ok", protocol_version: "1", features: ["session_titles", "future_feature"] });
+
+  healthData = { status: "ok", protocol_version: "1" };
+  assert.equal((await health()).features, undefined);
+
+  healthData = { status: "ok", protocol_version: "1", features: "session_titles" };
+  await assert.rejects(health(), /features/);
+
+  healthData = { status: "ok", protocol_version: "1" };
+});

@@ -3,7 +3,7 @@ import test from "node:test";
 import { createServer } from "node:http";
 import { withConnection, initializeHosts, saveHost } from "../backend/hosts";
 import { once } from "node:events";
-import { createApplicationService, type NativeServices } from "../backend/applicationService";
+import { createApplicationService, provisionalSessionTitle, type NativeServices } from "../backend/applicationService";
 import { getDaemonConfig, setDaemonBaseUrl } from "../backend/zotigod";
 import { createClientApi } from "../shared/clientApi";
 import { createSelectionStore } from "../shared/catalogSelection";
@@ -531,7 +531,9 @@ test("a catalog failure after creation is not reported as a rejected create", as
       response.end(JSON.stringify({ code: "invalid_request", message: "title refused" }));
       return;
     }
-    const data = request.url === "/sessions" ? session
+    // An older daemon: the client still writes the creation title.
+    const data = request.url === "/health" ? { status: "ok", protocol_version: "1" }
+      : request.url === "/sessions" ? session
       : request.url === "/catalog/navigation" ? { projects: [], workspaces: [], pinned: [], legacy_order_imported: true }
       : request.url === "/projects" ? { projects: [] } : { sessions: [] };
     response.writeHead(200, { "Content-Type": "application/json" });
@@ -548,6 +550,187 @@ test("a catalog failure after creation is not reported as a rejected create", as
     assert.equal(value?.deliveryState, undefined, "the session already exists");
   } finally {
     service.dispose(); setDaemonBaseUrl(original);
+    const closed = once(daemon, "close"); daemon.close(); daemon.closeAllConnections(); await closed;
+  }
+});
+
+test("creation leaves the title to daemons that name sessions and keeps the placeholder for older ones", async () => {
+  const session = { id: "new", state: "created", approval_policy: "auto", created_at: "2026-01-01", workspace_position: -1 };
+  const projection = { runtime: session, organization: null, availability: "available" };
+  for (const features of [["session_titles"], undefined]) {
+    const titles: unknown[] = [];
+    let healthChecks = 0;
+    const daemon = createServer(async (request, response) => {
+      const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(chunk);
+      if (request.url === "/catalog/snapshot?sessions=none") { response.writeHead(404); response.end(); return; }
+      if (request.url === "/health") healthChecks++;
+      if (request.url === "/sessions/new/title") titles.push(JSON.parse(Buffer.concat(chunks).toString()));
+      const data = request.url === "/health" ? { status: "ok", protocol_version: "1", ...(features ? { features } : {}) }
+        : request.url === "/sessions" ? session
+        : request.url === "/sessions/new/title" || request.url === "/catalog/sessions/new" ? projection
+        : request.url === "/catalog/navigation" ? { projects: [], workspaces: [], pinned: [], legacy_order_imported: true }
+        : request.url === "/projects" ? { projects: [] } : { sessions: [projection] };
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ code: "ok", data }));
+    });
+    daemon.listen(0, "127.0.0.1"); await once(daemon, "listening");
+    const address = daemon.address(); assert.ok(address && typeof address !== "string");
+    const host = { id: "dev", name: "dev", baseUrl: `http://127.0.0.1:${address.port}`, token: "" };
+    const service = createApplicationService(platform(), () => {}, createSelectionStore({ projectId: null, workspaceId: null, sessionId: null }));
+    try {
+      for (let index = 0; index < 2; index++) {
+        const result = await withConnection(host, () => service.invoke("desktop:create-conversation", [{ projectId: null, workspaceId: null, title: "Fix the login bug" }])) as Invoked;
+        assert.equal(result.value?.session?.id, "new");
+        assert.equal(result.value?.error, undefined);
+      }
+      assert.deepEqual(titles, features ? [] : [{ title: "Fix the login bug", suggested: true }, { title: "Fix the login bug", suggested: true }]);
+      assert.equal(healthChecks, 1, "features are cached per daemon");
+      assert.deepEqual(await withConnection(host, () => service.invoke("daemon:get-features", [])), { ok: true, value: features ?? [] });
+    } finally {
+      service.dispose();
+      const closed = once(daemon, "close"); daemon.close(); daemon.closeAllConnections(); await closed;
+    }
+  }
+  assert.equal(provisionalSessionTitle("  Prompt  ", false), "Prompt");
+  assert.equal(provisionalSessionTitle(undefined, false), "New session");
+  assert.equal(provisionalSessionTitle("Prompt", true), null);
+  assert.equal(provisionalSessionTitle("Prompt", null), null, "unknown support never writes a title");
+});
+
+test("creation writes no title when the daemon's features cannot be read", async () => {
+  const session = { id: "new", state: "created", approval_policy: "auto", created_at: "2026-01-01", workspace_position: -1 };
+  const projection = { runtime: session, organization: null, availability: "available" };
+  const titles: string[] = [];
+  const daemon = createServer((request, response) => {
+    if (request.url === "/catalog/snapshot?sessions=none" || request.url === "/health") {
+      response.writeHead(request.url === "/health" ? 503 : 404); response.end(); return;
+    }
+    if (request.url === "/sessions/new/title") titles.push(request.url);
+    const data = request.url === "/sessions" ? session
+      : request.url === "/catalog/navigation" ? { projects: [], workspaces: [], pinned: [], legacy_order_imported: true }
+      : request.url === "/projects" ? { projects: [] } : { sessions: [projection] };
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ code: "ok", data }));
+  });
+  daemon.listen(0, "127.0.0.1"); await once(daemon, "listening");
+  const address = daemon.address(); assert.ok(address && typeof address !== "string");
+  const host = { id: "flaky", name: "flaky", baseUrl: `http://127.0.0.1:${address.port}`, token: "" };
+  const service = createApplicationService(platform(), () => {}, createSelectionStore({ projectId: null, workspaceId: null, sessionId: null }));
+  try {
+    const result = await withConnection(host, () => service.invoke("desktop:create-conversation", [{ projectId: null, workspaceId: null, title: "Fix the login bug" }])) as Invoked;
+    assert.equal(result.value?.session?.id, "new");
+    assert.deepEqual(titles, [], "a new daemon would keep this title forever");
+  } finally {
+    service.dispose();
+    const closed = once(daemon, "close"); daemon.close(); daemon.closeAllConnections(); await closed;
+  }
+});
+
+test("a client title suggestion rechecks the daemon and the current title before writing", async () => {
+  let features: string[] | undefined;
+  let currentTitle: string | null = "Fix the login bug";
+  let afterSuggestion = () => {};
+  const writes: unknown[] = [];
+  const session = { id: "s", state: "created", approval_policy: "auto", created_at: "2026-01-01" };
+  const daemon = createServer(async (request, response) => {
+    const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(chunk);
+    if (request.url === "/catalog/snapshot?sessions=none") { response.writeHead(404); response.end(); return; }
+    if (request.url === "/sessions/s/title") writes.push(JSON.parse(Buffer.concat(chunks).toString()));
+    const projection = { runtime: session, organization: { session_id: "s", project_id: null, workspace_id: null, title: currentTitle, pinned_at: null, pinned_position: null, workspace_position: null, self_archived_at: null, workspace_archived_at: null, revision: 1, created_at: "2026-01-01", updated_at: "2026-01-01" }, availability: "available" };
+    const data = request.url === "/health" ? { status: "ok", protocol_version: "1", ...(features ? { features } : {}) }
+      : request.url === "/sessions/s/title-suggestion" ? (afterSuggestion(), { title: "Suggested" })
+      : request.url === "/catalog/sessions/s" || request.url === "/sessions/s/title" ? projection
+      : request.url === "/catalog/navigation" ? { projects: [], workspaces: [], pinned: [], legacy_order_imported: true }
+      : request.url === "/projects" ? { projects: [] } : { sessions: [projection] };
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ code: "ok", data }));
+  });
+  daemon.listen(0, "127.0.0.1"); await once(daemon, "listening");
+  const address = daemon.address(); assert.ok(address && typeof address !== "string");
+  const host = { id: "upgrade", name: "upgrade", baseUrl: `http://127.0.0.1:${address.port}`, token: "" };
+  const service = createApplicationService(platform(), () => {}, createSelectionStore({ projectId: null, workspaceId: null, sessionId: null }));
+  const suggest = () => withConnection(host, () => service.invoke("desktop:suggest-conversation-title", ["s", "Fix the login bug"]));
+  try {
+    // The renderer still thinks this is an older daemon, but it was upgraded.
+    features = ["session_titles"];
+    await suggest();
+    assert.deepEqual(writes, [], "an upgraded daemon's title stays automatic");
+    // An older daemon whose session was renamed while the suggestion ran.
+    features = undefined;
+    currentTitle = "Renamed meanwhile";
+    await suggest();
+    assert.deepEqual(writes, [], "a rename made meanwhile wins");
+    currentTitle = "Fix the login bug";
+    const result = await suggest() as { ok: boolean; error?: string };
+    assert.equal(result.ok, true, result.error);
+    assert.deepEqual(writes, [{ title: "Suggested", suggested: true }]);
+    // A page loaded before this backend sends no expected title: nothing is written.
+    writes.length = 0;
+    await withConnection(host, () => service.invoke("desktop:suggest-conversation-title", ["s"]));
+    assert.deepEqual(writes, []);
+    // Upgraded after the check, while the suggestion was generated: the
+    // write still happens, marked so the new daemon stores nothing.
+    writes.length = 0;
+    afterSuggestion = () => { features = ["session_titles"]; };
+    await suggest();
+    assert.deepEqual(writes, [{ title: "Suggested", suggested: true }]);
+  } finally {
+    service.dispose();
+    const closed = once(daemon, "close"); daemon.close(); daemon.closeAllConnections(); await closed;
+  }
+});
+
+test("renames say they are explicit", async () => {
+  const bodies: unknown[] = [];
+  const session = { id: "s", state: "created", approval_policy: "auto", created_at: "2026-01-01" };
+  const daemon = createServer(async (request, response) => {
+    const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(chunk);
+    if (request.url === "/catalog/snapshot?sessions=none") { response.writeHead(404); response.end(); return; }
+    if (request.url === "/sessions/s/title") bodies.push(JSON.parse(Buffer.concat(chunks).toString()));
+    const currentTitle = "New session";
+    const projection = { runtime: session, organization: { session_id: "s", project_id: null, workspace_id: null, title: currentTitle, pinned_at: null, pinned_position: null, workspace_position: null, self_archived_at: null, workspace_archived_at: null, revision: 1, created_at: "2026-01-01", updated_at: "2026-01-01" }, availability: "available" };
+    const data = request.url === "/sessions/s/title" ? projection
+      : request.url === "/catalog/navigation" ? { projects: [], workspaces: [], pinned: [], legacy_order_imported: true }
+      : request.url === "/projects" ? { projects: [] } : { sessions: [projection] };
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ code: "ok", data }));
+  });
+  daemon.listen(0, "127.0.0.1"); await once(daemon, "listening");
+  const address = daemon.address(); assert.ok(address && typeof address !== "string");
+  const host = { id: "rename", name: "rename", baseUrl: `http://127.0.0.1:${address.port}`, token: "" };
+  const service = createApplicationService(platform(), () => {}, createSelectionStore({ projectId: null, workspaceId: null, sessionId: null }));
+  try {
+    const result = await withConnection(host, () => service.invoke("desktop:rename-conversation", ["s", "New session"])) as { ok: boolean; error?: string };
+    assert.equal(result.ok, true, result.error);
+    assert.deepEqual(bodies, [{ title: "New session", explicit: true }]);
+  } finally {
+    service.dispose();
+    const closed = once(daemon, "close"); daemon.close(); daemon.closeAllConnections(); await closed;
+  }
+});
+
+test("daemon features are cached per connection, not per address", async () => {
+  let features = ["session_titles"];
+  let healthChecks = 0;
+  const daemon = createServer((_request, response) => {
+    healthChecks++;
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ code: "ok", data: { status: "ok", protocol_version: "1", features } }));
+  });
+  daemon.listen(0, "127.0.0.1"); await once(daemon, "listening");
+  const address = daemon.address(); assert.ok(address && typeof address !== "string");
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  const service = createApplicationService(platform(), () => {}, createSelectionStore({ projectId: null, workspaceId: null, sessionId: null }));
+  const ask = (id: string) => withConnection({ id, name: id, baseUrl, token: id }, () => service.invoke("daemon:get-features", []));
+  try {
+    assert.deepEqual(await ask("first"), { ok: true, value: ["session_titles"] });
+    features = [];
+    // Same address, different connection (another token or route).
+    assert.deepEqual(await ask("second"), { ok: true, value: [] });
+    assert.deepEqual(await ask("first"), { ok: true, value: ["session_titles"] });
+    assert.equal(healthChecks, 2);
+  } finally {
+    service.dispose();
     const closed = once(daemon, "close"); daemon.close(); daemon.closeAllConnections(); await closed;
   }
 });

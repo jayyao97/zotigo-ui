@@ -7,6 +7,7 @@ export type AgentKind = "zotigo" | "codex";
 export interface HealthResponse {
   status: string;
   protocol_version: string;
+  features?: string[];
 }
 
 export interface SessionReadState {
@@ -318,7 +319,7 @@ export interface DisplayDelta {
 export type ActiveSessionState = "starting" | "running" | "pausing" | "paused";
 
 export type SessionDisplayEvent =
-  | { type: "activity"; revision: number; active: Record<string, ActiveSessionState> }
+  | { type: "activity"; revision: number; catalog_revision?: number; active: Record<string, ActiveSessionState> }
   | { type: "item"; item: DisplayItem }
   | { type: "delta"; delta: DisplayDelta };
 

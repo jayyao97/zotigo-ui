@@ -81,3 +81,59 @@ test("a restarted turn cancels stale terminal recovery and keeps its reader", as
   assert.ok(open.has("a"));
   pool.dispose();
 });
+
+test("a changed catalog_revision refreshes the catalog once per burst, and once after a reconnect", async () => {
+  let refreshes = 0;
+  const pool = new SessionStreamPool({
+    subscribe() {}, unsubscribe() {}, activity() {}, async catchUp() {},
+    catalogChanged() { refreshes++; },
+  }, 5);
+  const frame = (revision: number, catalogRevision?: number) => {
+    const event = parseSessionEventFrame({event: "activity", id: "", data: [
+      JSON.stringify({revision, active: {}, ...(catalogRevision === undefined ? {} : {catalog_revision: catalogRevision})}),
+    ]});
+    assert.ok(event);
+    pool.receive({session_id: null, event});
+  };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  pool.start();
+  frame(1, 7);
+  frame(2, 7);
+  await settle();
+  assert.equal(refreshes, 0, "the first value is a baseline and an unchanged value is no change");
+  frame(3, 8);
+  frame(4, 9);
+  frame(5, 10);
+  await settle();
+  assert.equal(refreshes, 1, "a burst is coalesced");
+  pool.receive({session_id: null, status: "reconnecting"});
+  frame(1, 0); // a restarted daemon starts its process-local counter again
+  await settle();
+  assert.equal(refreshes, 2, "titles may have changed while the stream was down");
+  frame(2, 0);
+  await settle();
+  assert.equal(refreshes, 2, "after that, the first frame is the new baseline");
+  frame(3);
+  await settle();
+  assert.equal(refreshes, 2, "older daemons omit the field");
+  frame(4, 1);
+  pool.dispose();
+  await settle();
+  assert.equal(refreshes, 2, "a pending refresh does not outlive the pool");
+});
+
+test("an older daemon's reconnect does not refresh the catalog", async () => {
+  let refreshes = 0;
+  const pool = new SessionStreamPool({
+    subscribe() {}, unsubscribe() {}, activity() {}, async catchUp() {},
+    catalogChanged() { refreshes++; },
+  }, 5);
+  const frame = (revision: number) => pool.receive({session_id: null, event: {type: "activity", revision, active: {}}});
+  pool.start();
+  frame(1);
+  pool.receive({session_id: null, status: "reconnecting"});
+  frame(1);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(refreshes, 0);
+  pool.dispose();
+});

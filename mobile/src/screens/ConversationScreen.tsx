@@ -127,8 +127,16 @@ function ConversationContent() {
   const [title, setTitle] = useState(route.params.title);
   // What the daemon has, so Save is offered only for an unsaved edit.
   const [savedTitle, setSavedTitle] = useState(route.params.title);
-  useConversationTitle(id, state.items, (value) => {
-    setTitle(value);
+  const savedTitleRef = useRef(savedTitle);
+  savedTitleRef.current = savedTitle;
+  // Bumped when a rename is saved here, so a title read started before it
+  // cannot bring back the title the user just replaced.
+  const titleRenames = useRef(0);
+  useConversationTitle(id, state.items, titleRenames, (value) => {
+    // An unsaved rename in progress keeps its draft.
+    const previous = savedTitleRef.current;
+    setTitle((draft) => (draft === previous ? value : draft));
+    savedTitleRef.current = value;
     setSavedTitle(value);
     nav.setOptions({ title: value });
   });
@@ -799,6 +807,8 @@ function ConversationContent() {
         savedTitle={savedTitle}
         onTitle={setTitle}
         onRenamed={(next) => {
+          titleRenames.current++;
+          savedTitleRef.current = next;
           setSavedTitle(next);
           nav.setOptions({ title: next });
         }}

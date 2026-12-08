@@ -103,7 +103,10 @@ export function parseSessionEventFrame(frame: SseFrame): SessionDisplayEvent | n
       if (state !== "starting" && state !== "running" && state !== "paused" && state !== "pausing") throw new Error("Invalid active session state");
       return [id, state] as const;
     });
-    return {type: "activity", revision, active: Object.fromEntries(active)};
+    // Newer daemons advance catalog_revision when they change the session list themselves.
+    const catalogRevision = snapshot.catalog_revision;
+    if (catalogRevision !== undefined && (typeof catalogRevision !== "number" || !Number.isSafeInteger(catalogRevision) || catalogRevision < 0)) throw new Error("Invalid activity catalog_revision");
+    return {type: "activity", revision, ...(catalogRevision === undefined ? {} : {catalog_revision: catalogRevision}), active: Object.fromEntries(active)};
   }
   if (frame.event === "item") {
     const item = parseDisplayItem(data, "session event item");

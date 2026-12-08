@@ -176,22 +176,41 @@ The first implementation keeps this flow in Electron main as one product action.
 
 ## Conversation Titles
 
+Daemons whose `GET /health` lists `session_titles` in `features` name sessions
+themselves: from the first accepted message, then again after the first
+completed turn. Desktop and Web then write no title at creation (a title set
+through `PUT /sessions/{id}/title` without a flag is explicit and would stop
+daemon naming) and
+skip the suggestion request below. When `/health` cannot be read, support is
+unknown and is treated the same way: no title is written. The backend caches
+the features per connection (host ID and address) and asks again when the host
+activity stream reconnects; the renderer starts each lookup from "unknown" and
+applies only the latest answer. Renames send `"explicit": true`, so any text,
+including "New session", is stored as given.
+
+The activity stream's `catalog_revision` advances when the daemon changes the
+session list itself; a change after the first frame triggers one quiet catalog
+refresh (and a paged-list refresh), so a daemon-made title appears without
+waiting for the periodic reconciliation. A reconnect also refreshes once, since
+titles may have changed while the stream was down. Until a title exists, the
+list shows the last prompt or "New session".
+
+Older daemons keep the flow below. Titles Desktop generates (the provisional
+one and the suggestion) are written with `"suggested": true`: a daemon that
+names sessions stores nothing for them, so even if it was upgraded after
+Desktop checked, a generated title never becomes permanent. Before asking for a
+suggestion the backend checks the daemon again, and before writing it, that the
+title is still the provisional one. An older daemon has no conditional write,
+so a rename landing between that check and the write is protected best effort.
+
 Desktop stores an immediate provisional title derived from the first prompt.
-After the first turn completes successfully, the renderer may request the
-Electron main process to generate a better title through
-`POST /sessions/{id}/title-suggestion`.
-
-Zotigod returns only a suggestion; `conversations.title` remains the durable
-source of truth. Electron recovers the first user message through the paginated
-display log, derives the expected provisional title with the same helper used
-at creation, and applies the suggestion with a compare-and-set update. It also
-invalidates an in-flight request whenever the user renames the conversation, so
-manual edits win even if the title changes away from and back to the provisional
-string. Title failures keep the provisional value and do not become chat errors.
-
-Electron coalesces concurrent requests and attempts generation at most once per
-conversation during a process lifetime. No title-source column or schema
-migration is needed for the first version.
+After the first turn completes successfully, the renderer asks the backend to
+generate a better title through `POST /sessions/{id}/title-suggestion`, passing
+the title it saw. The backend writes the suggestion only if the daemon still
+reports that it does not name sessions and the stored title still equals the
+one the renderer saw; a request without that title writes nothing. Title
+failures keep the provisional value and do not become chat errors. The renderer
+makes at most three attempts per conversation (two retries).
 
 ## Existing Daemon Sessions
 

@@ -353,6 +353,8 @@ export interface ClientApi {
   setActiveHost(id: string): Promise<void>;
   inspectHostSources(paths: string[]): Promise<SourceCandidate[]>;
   getDaemonConfig(): Promise<DaemonConfig>;
+  /** Optional daemon capabilities from GET /health, such as "session_titles". */
+  getDaemonFeatures?(): Promise<string[]>;
   getProfiles(workingDirectory?: string, scope?: "global", hostId?: string): Promise<ProfilesResponse>;
   getModelSettings(hostId?: string): Promise<import("./modelSettings").ModelSettings>;
   updateComponent(target: "client" | "daemon", action: import("./updates").UpdateAction, channel?: import("./updates").UpdateChannel, hostId?: string, interruptBackgroundTasks?: boolean): Promise<import("./updates").UpdateStatus>;
@@ -431,7 +433,8 @@ export interface ClientApi {
   resumeInputQueue(id: string): Promise<void>;
   sendQueuedInput(id: string, itemId: string, revision: number): Promise<void>;
   translateSelection(sessionId: string, text: string, targetLanguage: "zh-CN" | "en", profile?: string): Promise<TranslationResult>;
-  suggestConversationTitle(conversationId: string): Promise<DesktopState>;
+  /** Older daemons only; writes nothing unless the title is still `expectedTitle`. */
+  suggestConversationTitle(conversationId: string, expectedTitle: string): Promise<DesktopState>;
   setSessionReadState(id: string, readVersion: number | null): Promise<SessionReadState>;
   renameConversation(conversationId: string, title: string): Promise<DesktopState>;
   forkConversation(conversationId: string, requestId: string, throughTurnId?: string): Promise<DesktopActionResult>;

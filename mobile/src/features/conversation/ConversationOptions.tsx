@@ -189,8 +189,9 @@ export function ConversationOptions({
             const next = title.trim();
             if (!next || busy) return;
             void run(async () => {
-              await client.renameSession(id, next);
-              if (alive.current) onRenamed(next);
+              // Show what the daemon stored, not what was asked for.
+              const saved = await client.renameSession(id, next);
+              if (alive.current) onRenamed(saved.organization?.title?.trim() || next);
             });
           }}
           onTogglePin={() =>

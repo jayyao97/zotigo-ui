@@ -457,3 +457,17 @@ test("the projects heading stays reachable so a project can always be created", 
     ),
   );
 });
+
+test("an untitled session shows its prompt, then a generic name, never its ID", async () => {
+  const { sessionTitle } = await import("../src/core/catalog");
+  const untitled = item("sess_9b34d429a406707c", { title: undefined });
+  assert.equal(sessionTitle({ ...untitled, organization: { ...untitled.organization!, title: "  Named  " } }), "Named");
+  const prompted = {
+    ...untitled,
+    runtime: { id: "sess_9b34d429a406707c", last_prompt: "  why does the\nsidebar lag  " },
+  } as CatalogSessionProjection;
+  assert.equal(sessionTitle(prompted), "why does the sidebar lag");
+  assert.equal(sessionTitle({ ...prompted, runtime: { ...prompted.runtime!, last_prompt: "x".repeat(80) } }), `${"x".repeat(57)}...`);
+  assert.doesNotMatch(sessionTitle(untitled), /sess_/);
+  assert.ok(sessionTitle(untitled).length > 0);
+});
