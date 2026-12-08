@@ -17,6 +17,15 @@ export function orderSidebarItems<T extends { id: string; created_at: string }>(
   });
 }
 
+// Match the daemon's subset reorder: unseen or pinned rows keep their slots.
+export function applySidebarOrder<T extends { id: string }>(rows: T[], orderedIds: string[]): T[] {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const ordered = orderedIds.flatMap(id => byId.get(id) ?? []);
+  const moved = new Set(orderedIds);
+  let index = 0;
+  return rows.map(row => moved.has(row.id) ? ordered[index++] : row);
+}
+
 export function reorderSidebarIds(
   ids: string[],
   draggedId: string,

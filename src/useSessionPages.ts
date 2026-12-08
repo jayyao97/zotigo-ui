@@ -12,9 +12,12 @@ export function useSessionPages({ client, enabled, activity, channel, workspaces
   const [pages, setPages] = useState<Record<string, PageState>>({});
   const savedPages = useRef<{client: Pick<ClientApi, "querySessions">; scope: string; pages: Record<string, PageState>} | null>(null);
   const [error, setError] = useState("");
+  const saveRevision = useRef(0);
+  const [savedOrders, setSavedOrders] = useState<Record<string, { ids: string[]; revision: number }>>({});
   const callback = useRef(onPage); callback.current = onPage;
   const connection = useRef(onConnection); connection.current = onConnection;
   const refreshRef = useRef<() => void>(() => {});
+  const refreshWorkspaceRef = useRef<(key: string) => Promise<void>>(async () => {});
   const loadRef = useRef<(key: string) => void>(() => {});
   const working = useWorkingActivityPage(client, enabled && active && activity, channel, workingSessionIds, callback);
   const workspaceKey = [...workspaces].sort().join(",");
@@ -24,7 +27,7 @@ export function useSessionPages({ client, enabled, activity, channel, workspaces
     const scope = `${activity}:${channel}`;
     if (savedPages.current?.client !== client || savedPages.current?.scope !== scope) savedPages.current = {client,scope,pages:{}};
     const current = savedPages.current.pages;
-    const busy = new Set<string>();
+    const inFlight = new Map<string, Promise<void>>();
     setPages({...current}); setError("");
     const queries = new Map<string, SessionQuery>();
     if (activity) {
@@ -35,11 +38,18 @@ export function useSessionPages({ client, enabled, activity, channel, workspaces
       queries.set("ungrouped", {ungrouped: true});
       for (const id of workspaceKey.split(",").filter(Boolean)) queries.set(id, {workspaceId: id});
     }
-    async function load(key: string, more = false) {
+    function load(key: string, more = false): Promise<void> {
+      const pending = inFlight.get(key);
+      if (pending) return pending;
+      const request = readPage(key, more).finally(() => inFlight.delete(key));
+      inFlight.set(key, request);
+      return request;
+    }
+    async function readPage(key: string, more: boolean) {
       const query = queries.get(key);
-      if (!query || busy.has(key) || disposed) return;
-      busy.add(key);
+      if (!query || disposed) return;
       try {
+        const revisionAtRead = saveRevision.current;
         const previous = current[key];
         if (more && !previous?.cursor) return;
         const since = new Date(); since.setHours(0,0,0,0); since.setDate(since.getDate()-6);
@@ -57,10 +67,17 @@ export function useSessionPages({ client, enabled, activity, channel, workspaces
         const ids = page.conversations.map(item => item.id);
         current[key] = {ids: more ? [...new Set([...previous.ids, ...ids])] : ids, cursor: page.nextCursor, limit: more ? previous.limit + 20 : limit};
         callback.current(page);
+        if (query.workspaceId && !more) {
+          setSavedOrders(orders => {
+            if (!orders[key] || orders[key].revision > revisionAtRead) return orders;
+            const next = { ...orders };
+            delete next[key];
+            return next;
+          });
+        }
         connection.current?.(true);
         setPages({...current}); setError("");
       } catch (cause) { if (!disposed) { connection.current?.(false); setError(cause instanceof Error ? cause.message : String(cause)); } }
-      finally { busy.delete(key); }
     }
     async function refresh() {
       const keys = [...queries.keys()];
@@ -69,14 +86,27 @@ export function useSessionPages({ client, enabled, activity, channel, workspaces
         while (keys.length && !disposed) { const key = keys.shift()!; await load(key); }
       }));
     }
+    refreshWorkspaceRef.current = async key => {
+      // Finish any poll or load-more started before the reorder, then read the saved order.
+      await inFlight.get(key);
+      if (!disposed) await load(key);
+    };
     loadRef.current = key => { void load(key, true); };
     refreshRef.current = () => { void refresh(); };
     void refresh();
     const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
-    return () => { disposed=true; clearInterval(timer); refreshRef.current=()=>{}; loadRef.current=()=>{}; };
+    return () => { disposed=true; clearInterval(timer); refreshWorkspaceRef.current=async()=>{}; refreshRef.current=()=>{}; loadRef.current=()=>{}; };
   }, [client, enabled, active, activity, channel, workspaceKey]);
   return {
     error: error || working.error,
+    savedOrder: (key: string) => savedOrders[key]?.ids,
+    refreshWorkspace: (key: string, savedIds?: string[]) => {
+      if (savedIds) {
+        const revision = ++saveRevision.current;
+        setSavedOrders(current => ({ ...current, [key]: { ids: savedIds, revision } }));
+      }
+      return refreshWorkspaceRef.current(key);
+    },
     refresh: () => refreshRef.current(),
     activityIDs: new Set([...(pages.unread?.ids ?? []), ...(pages.recent?.ids ?? []), ...working.ids]),
     activityMore: {unread: Boolean(pages.unread?.cursor), recent: Boolean(pages.recent?.cursor)},
