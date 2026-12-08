@@ -83,3 +83,33 @@ test("streamed completion generates once, preserves target across navigation, an
     }
   }
 });
+
+test("a daemon that names sessions itself gets no client title suggestion", async () => {
+  const dom = new JSDOM("<div id='root'></div>");
+  const replacements = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true };
+  const previous = Object.fromEntries(Object.keys(replacements).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(replacements)) Object.defineProperty(globalThis, key, { configurable: true, value });
+  const root = createRoot(document.getElementById("root")!);
+  const items = [
+    { id: "prompt", sequence: 1, type: "user_message", content: [{ type: "text", text: "Hello" }] },
+    { id: "complete", sequence: 2, type: "turn_completed" },
+  ] as DisplayItem[];
+  const requested: string[] = [];
+  const suggest = (id: string) => { requested.push(id); return new Promise<DesktopState>(() => {}); };
+  let enabled = false;
+  function Harness() { useConversationTitle({ id: "a", title: "Hello" }, items, suggest, () => {}, enabled); return null; }
+  try {
+    await act(async () => root.render(<Harness />));
+    assert.deepEqual(requested, []);
+    // Older daemons keep the client-side suggestion.
+    enabled = true;
+    await act(async () => root.render(<Harness />));
+    assert.deepEqual(requested, ["a"]);
+  } finally {
+    await act(async () => root.unmount());
+    for (const [key, descriptor] of Object.entries(previous)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});

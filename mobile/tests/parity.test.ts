@@ -197,46 +197,15 @@ test("history search merges remote-only hits without mutating the live items or 
   assert.equal(JSON.stringify(items), before);
 });
 
-test("automatic titles protect a manual rename while suggestion is in flight", async () => {
-  const { isPlaceholderTitle, suggestConversationTitle } = await import(
-    "../src/core/conversationTitle"
-  );
-  assert.equal(isPlaceholderTitle("My manual title", "First prompt"), false);
-  assert.equal(isPlaceholderTitle("First prompt", "First prompt"), true);
-  let currentTitle = "My manual title";
-  let renamed = 0;
-  const client = new DaemonClient(host, async (url, init) => {
-    if (url.endsWith("/title-suggestion"))
-      return Response.json({ code: "ok", data: { title: "Suggested title" } });
-    if (url.endsWith("/catalog/sessions"))
-      return Response.json({
-        code: "ok",
-        data: {
-          sessions: [
-            { organization: { session_id: "s", title: currentTitle } },
-          ],
-        },
-      });
-    assert.equal(JSON.parse(String(init?.body)).title, "Suggested title");
-    renamed++;
-    return Response.json({ code: "ok", data: {} });
+test("a rename is explicit, so the daemon stores any text as given", async () => {
+  const bodies: unknown[] = [];
+  const client = new DaemonClient(host, async (_url, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ code: "ok", data: { organization: { session_id: "s", title: "New session" } } });
   });
-  assert.equal(
-    await suggestConversationTitle(client, "s", "First prompt", () => true),
-    undefined,
-  );
-  assert.equal(renamed, 0);
-  currentTitle = "First prompt";
-  assert.equal(
-    await suggestConversationTitle(client, "s", currentTitle, () => false),
-    undefined,
-  );
-  assert.equal(renamed, 0);
-  assert.equal(
-    await suggestConversationTitle(client, "s", currentTitle, () => true),
-    "Suggested title",
-  );
-  assert.equal(renamed, 1);
+  const saved = await client.renameSession("s", "New session");
+  assert.deepEqual(bodies, [{ title: "New session", explicit: true }]);
+  assert.equal(saved.organization?.title, "New session");
 });
 
 test("history highlighting treats code punctuation literally and matches across syntax tokens", async () => {

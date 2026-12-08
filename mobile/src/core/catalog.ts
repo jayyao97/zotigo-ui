@@ -15,8 +15,22 @@ export const RECENT_PREVIEW = 6;
 export function sessionId(item: CatalogSessionProjection): string {
   return item.organization?.session_id ?? item.runtime?.id ?? "";
 }
+/**
+ * The daemon names sessions within seconds of their first message. Until then
+ * (or on an older daemon) show the latest prompt as Desktop does, and never
+ * the session ID.
+ */
 export function sessionTitle(item: CatalogSessionProjection): string {
-  return item.organization?.title || sessionId(item);
+  return (
+    item.organization?.title?.trim() ||
+    promptTitle(item.runtime?.last_prompt) ||
+    t("app.newSession")
+  );
+}
+
+export function promptTitle(prompt: string | undefined): string {
+  const value = (prompt ?? "").replace(/\s+/g, " ").trim();
+  return value.length > 60 ? `${value.slice(0, 57)}...` : value;
 }
 export function visibleSessions(
   items: CatalogSessionProjection[],

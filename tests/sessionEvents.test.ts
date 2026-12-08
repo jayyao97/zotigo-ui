@@ -192,3 +192,11 @@ function displayItem(id: string, sequence: number, text: string) {
     created_at: new Date(0).toISOString(),
   };
 }
+
+test("activity frames carry an optional catalog_revision", () => {
+  const parse = (data: unknown) => parseSessionEventFrame({ event: "activity", id: "", data: [JSON.stringify(data)] });
+  assert.deepEqual(parse({ revision: 3, active: { a: "running" } }), { type: "activity", revision: 3, active: { a: "running" } });
+  assert.deepEqual(parse({ revision: 3, catalog_revision: 12, active: {} }), { type: "activity", revision: 3, catalog_revision: 12, active: {} });
+  assert.throws(() => parse({ revision: 3, catalog_revision: -1, active: {} }), /catalog_revision/);
+  assert.throws(() => parse({ revision: 3, catalog_revision: "1", active: {} }), /catalog_revision/);
+});

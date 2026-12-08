@@ -19,6 +19,7 @@ import { BottomSheet } from "../../components/BottomSheet";
 import { Action, EmptyState, ListGroup, ListRow, Loading, Notice, Section, errorText, space, styles } from "../../components/ui";
 import { catalogRecoveryKey } from "../../core/scheduleForm";
 import { useCatalogLoad, useMutation } from "../catalog/hooks";
+import { sessionTitle } from "../../core/catalog";
 import { useDaemon } from "../../platform/context";
 import { useLocale } from "../../platform/i18n";
 import type { Routes } from "../../navigation";
@@ -42,8 +43,7 @@ export function sessionTitles(sessions: CatalogSessionProjection[] | undefined) 
   const titles = new Map<string, string>();
   for (const entry of sessions ?? []) {
     const id = entry.runtime?.id ?? entry.organization?.session_id;
-    const title = entry.organization?.title;
-    if (id && title) titles.set(id, title);
+    if (id) titles.set(id, sessionTitle(entry));
   }
   return titles;
 }
@@ -130,7 +130,7 @@ export function SchedulesScreen() {
     return [...byWorkspace.values()];
   }, [data, schedules]);
   const selected = schedules?.find(schedule => schedule.id === selectedId);
-  // Untitled sessions show their ID, as on Desktop.
+  // A session missing from the catalog (deleted, or not loaded yet) shows its ID.
   const openSession = (id: string) => nav.navigate("Conversation", { id, title: titles.get(id) || id });
   const perform = <T,>(work: () => Promise<T>, message?: (result: T) => { text: string; error: boolean }) =>
     void action.run(async () => {

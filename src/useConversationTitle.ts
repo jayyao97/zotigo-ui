@@ -8,8 +8,10 @@ type Attempt = { count: number; pending: boolean; done: boolean; retryAt: number
 export function useConversationTitle(
   conversation: Pick<DesktopConversation, "id" | "title"> | null,
   items: DisplayItem[],
-  suggest: (id: string) => Promise<DesktopState>,
+  suggest: (id: string, expectedTitle: string) => Promise<DesktopState>,
   onTitle: (id: string, previousTitle: string, title: string) => void,
+  // False when the daemon names sessions itself, or until that is known.
+  enabled = true,
 ) {
   const attempts = useRef(new Map<string, Attempt>());
   const mounted = useRef(false);
@@ -20,7 +22,7 @@ export function useConversationTitle(
   }, []);
 
   useEffect(() => {
-    if (!conversation) return;
+    if (!conversation || !enabled) return;
     const attempt = attempts.current.get(conversation.id) ?? { count: 0, pending: false, done: false, retryAt: 0 };
     if (attempt.pending || attempt.done || attempt.count >= 3) return;
     const prompt = items.find((item) => item.type === "user_message")?.content
@@ -34,7 +36,7 @@ export function useConversationTitle(
     attempt.count++;
     attempt.pending = true;
     attempts.current.set(conversation.id, attempt);
-    void suggest(conversation.id).then((state) => {
+    void suggest(conversation.id, conversation.title).then((state) => {
       attempt.done = true;
       const updated = state.conversations.find((item) => item.id === conversation.id);
       if (mounted.current && updated) onTitle(conversation.id, conversation.title, updated.title);
@@ -44,5 +46,5 @@ export function useConversationTitle(
       attempt.pending = false;
       if (mounted.current) setRevision((value) => value + 1);
     });
-  }, [conversation, items, suggest, onTitle, revision]);
+  }, [conversation, items, suggest, onTitle, revision, enabled]);
 }

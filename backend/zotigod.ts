@@ -10,6 +10,9 @@ export {
   getDaemonConfig,
   setDaemonBaseUrl,
   health,
+  daemonFeatures,
+  daemonNamesSessions,
+  forgetDaemonFeatures,
 } from "./daemon/http";
 export {
   listChannelConnections,

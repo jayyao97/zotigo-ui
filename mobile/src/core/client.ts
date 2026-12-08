@@ -304,11 +304,6 @@ export class DaemonClient {
       signal,
       5000,
     );
-  suggestTitle = (id: string) =>
-    this.request<D.TitleSuggestionResponse>(
-      `/sessions/${enc(id)}/title-suggestion`,
-      "POST",
-    );
   async translateSelection(
     id: string,
     text: string,
@@ -594,11 +589,12 @@ export class DaemonClient {
       request_id,
       through_turn_id,
     });
+  /** A user's rename: stored as given, even "New session". */
   renameSession = (id: string, title: string) =>
     this.request<D.CatalogSessionProjection>(
       `/sessions/${enc(id)}/title`,
       "PUT",
-      { title },
+      { title, explicit: true },
     );
   pinSession = (id: string, pinned: boolean) =>
     this.request<D.CatalogSessionProjection>(

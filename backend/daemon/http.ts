@@ -2,7 +2,7 @@ import { currentHost, configureLocalHostUrl } from "../hosts";
 import { fetchDaemon, type DaemonRequestInit } from "../daemonHttp";
 import type { HealthResponse } from "../../shared/zotigod";
 import type { DaemonConfig } from "../../shared/clientTypes";
-import { expectRecord, expectString, expectOptionalString } from "./validation";
+import { expectRecord, expectString, expectOptionalString, expectStringArray } from "./validation";
 import { inputDeliveryOutcome } from "../../shared/inputDelivery";
 
 const defaultBaseUrl = "http://127.0.0.1:8766";
@@ -59,6 +59,43 @@ export function setDaemonBaseUrl(baseUrl: string): DaemonConfig {
 
 export function health(signal?: AbortSignal): Promise<HealthResponse> {
   return requestJSON("/health", { signal }).then(parseHealthResponse);
+}
+
+// Features are cached per connection: a saved host gets a new ID whenever its
+// address, token or headers change, so two hosts never share an entry. The
+// entry is dropped whenever the host activity stream (re)connects, so a
+// restarted, upgraded or rolled-back daemon is asked again. A failed lookup
+// is not cached.
+const daemonFeatureCache = new Map<string, Promise<readonly string[]>>();
+
+function featureCacheKey(): string {
+  const host = currentHost();
+  return host ? `${host.id}\n${host.baseUrl}` : `\n${daemonBaseUrl}`;
+}
+
+export function daemonFeatures(): Promise<readonly string[]> {
+  const key = featureCacheKey();
+  let features = daemonFeatureCache.get(key);
+  if (!features) {
+    features = health(AbortSignal.timeout(5000)).then((response) => response.features ?? []);
+    daemonFeatureCache.set(key, features);
+    features.catch(() => { if (daemonFeatureCache.get(key) === features) daemonFeatureCache.delete(key); });
+  }
+  return features;
+}
+
+export function forgetDaemonFeatures(): void {
+  daemonFeatureCache.delete(featureCacheKey());
+}
+
+/**
+ * Whether the current daemon names sessions itself: true or false once
+ * /health answered, null when it could not be asked. Callers that would
+ * write a title must treat null as "do not": on a new daemon that title
+ * would become explicit and stop the daemon from naming the session.
+ */
+export function daemonNamesSessions(): Promise<boolean | null> {
+  return daemonFeatures().then((features) => features.includes("session_titles"), () => null);
 }
 
 export function jsonRequest(method: "POST" | "PUT" | "PATCH", payload: Record<string, unknown>): RequestInit {
@@ -154,12 +191,14 @@ function parseApiError(value: unknown): { code?: string; message: string } {
 
 function parseHealthResponse(value: unknown): HealthResponse {
   const record = expectRecord(value, "health response");
-  const response = {
+  const response: HealthResponse = {
     status: expectString(record.status, "health response status"),
     protocol_version: expectString(record.protocol_version, "health response protocol_version"),
   };
   if (response.status !== "ok" || response.protocol_version !== "1") {
     throw new Error("zotigod health response is incompatible");
   }
+  // Older daemons omit features; unknown entries are kept for forward compatibility.
+  if (record.features !== undefined) response.features = expectStringArray(record.features, "health response features");
   return response;
 }

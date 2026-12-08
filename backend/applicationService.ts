@@ -57,6 +57,10 @@ import {
   setCatalogSessionPosition,
   parseNavigationItem,
   setCatalogSessionTitle,
+  daemonFeatures,
+  daemonNamesSessions,
+  forgetDaemonFeatures,
+  getCatalogSession,
   setSessionReadState,
 	listChannelConnections,
 	createChannelConnection,
@@ -123,6 +127,16 @@ export interface NativeServices {
   downloadImage(url: string): void | Promise<void>;
 }
 
+/**
+ * The title Desktop writes at creation, or null when it must not write one:
+ * when the daemon names sessions itself, or when that is unknown (a failed
+ * /health), because a title written to a new daemon would be explicit and
+ * permanent. An older daemon then shows the prompt until a rename.
+ */
+export function provisionalSessionTitle(requested: string | undefined, daemonNamesSessions: boolean | null): string | null {
+  return daemonNamesSessions === false ? requested?.trim() || "New session" : null;
+}
+
 export type ApplicationResult = { ok: true; value: unknown } | { ok: false; error: string };
 
 /** One connection owns one event subscription, independent of other clients. */
@@ -187,6 +201,7 @@ addWorkspaceSourceToCatalog,
     return platform.downloadImage(imageDownloadUrl(assertString(url, "url"), getDaemonConfig().baseUrl));
   });
   handle("daemon:get-config", () => getDaemonConfig());
+  handle("daemon:get-features", () => daemonFeatures().then((features) => [...features]));
   // Settings can address a saved host without changing workbench selection.
   const settingsHost = <T>(hostId: unknown, run: () => T): T => hostId === undefined || hostId === null
     ? run() : withHost(assertNonEmptyString(hostId, "hostId"), run);
@@ -445,7 +460,11 @@ addWorkspaceSourceToCatalog,
     // The session exists: its first message goes out even if a catalog step below fails.
     if (conversationInput.message) firstMessages.start({ ...conversationInput.message, conversationId: session.id });
     try {
-      await setCatalogSessionTitle(session.id, conversationInput.title?.trim() || "New session");
+      // A title written here would be explicit and stop the daemon from naming the session.
+      const title = provisionalSessionTitle(conversationInput.title, await daemonNamesSessions());
+      // Marked `suggested`: should the daemon have been upgraded since the
+      // check, it ignores this rather than make a placeholder permanent.
+      if (title !== null) await setCatalogSessionTitle(session.id, title, "suggested");
       if (conversationInput.workspaceId && session.workspace_position === undefined) {
         await setCatalogSessionPosition(session.id, -Date.now());
       }
@@ -502,10 +521,24 @@ addWorkspaceSourceToCatalog,
       return changeQueuedInput(assertNonEmptyString(id, "sessionId"), assertNonEmptyString(itemId, "itemId"), revision, operation === "edit" ? assertString(text, "text") : undefined, imageIndices as number[] | undefined);
     });
   }
-  handle("desktop:suggest-conversation-title", async (conversationId) => {
+  // Only for daemons that do not name sessions. The write is marked
+  // `suggested`: a daemon upgraded at any point before it lands stores
+  // nothing, so a stale check can never make this title permanent. The
+  // checks below only save a model call and a stale write; an older daemon
+  // has no conditional write, so a rename racing the final PUT is protected
+  // best effort.
+  handle("desktop:suggest-conversation-title", async (conversationId, expectedTitle) => {
     const id = assertString(conversationId, "conversationId");
+    // A page loaded before this backend does not say which title it saw, so
+    // a rename made meanwhile could not be told apart: write nothing.
+    if (typeof expectedTitle !== "string") return getCatalogDesktopState();
+    forgetDaemonFeatures();
+    if ((await daemonNamesSessions()) !== false) return getCatalogDesktopState();
     const suggestion = await suggestSessionTitle(id);
-    await setCatalogSessionTitle(id, suggestion.title);
+    const current = await getCatalogSession(id);
+    const title = current.organization?.title ?? null;
+    if (title !== null && title !== expectedTitle) return getCatalogDesktopState();
+    await setCatalogSessionTitle(id, suggestion.title, "suggested");
     return getCatalogDesktopState();
   });
   handle("sessions:set-read-state", (id, readVersion) => {

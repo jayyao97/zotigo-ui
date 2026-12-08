@@ -244,8 +244,16 @@ export async function setCatalogNavigationPinned(item: NavigationItem, pinned: b
   await requestJSON("/catalog/navigation/pin", jsonRequest("PUT", { item, pinned }));
 }
 
-export function setCatalogSessionTitle(id: string, title: string): Promise<CatalogSessionProjection> {
-  return sessionOrganizationRequest(id, "title", "PUT", { title });
+/**
+ * How a title is meant: a user's `rename` (stored as given), a `suggested`
+ * title generated for a daemon that does not name sessions (a daemon that
+ * does stores nothing, so a stale check can never make it permanent), or a
+ * plain title (older behaviour: the placeholder "New session" only fills an
+ * empty title). Older daemons ignore the flags.
+ */
+export function setCatalogSessionTitle(id: string, title: string, kind: "plain" | "rename" | "suggested" = "plain"): Promise<CatalogSessionProjection> {
+  const body = kind === "rename" ? { title, explicit: true } : kind === "suggested" ? { title, suggested: true } : { title };
+  return sessionOrganizationRequest(id, "title", "PUT", body);
 }
 
 export function setCatalogSessionPinned(id: string, pinned: boolean): Promise<CatalogSessionProjection> {

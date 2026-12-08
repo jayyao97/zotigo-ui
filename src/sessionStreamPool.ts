@@ -6,6 +6,8 @@ interface PoolCallbacks {
   unsubscribe(id: string | null): void;
   activity(active: ReadonlyMap<string, ActiveSessionState> | null): void;
   catchUp(id: string, signal: AbortSignal): Promise<void>;
+  /** The daemon changed the session list itself (for example, it named a session). */
+  catalogChanged?(): void;
 }
 
 type Reader = { connected: boolean };
@@ -20,8 +22,11 @@ export class SessionStreamPool {
   private disposed = false;
   private revision: number | null = null;
   private fallback = false;
+  private catalogRevision: number | null = null;
+  private reconnected = false;
+  private catalogTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private callbacks: PoolCallbacks) {}
+  constructor(private callbacks: PoolCallbacks, private catalogDelayMs = 250) {}
 
   start() { this.callbacks.subscribe(null); }
 
@@ -47,7 +52,15 @@ export class SessionStreamPool {
       return;
     }
     if (envelope.event?.type === "activity") {
-      const { active, revision } = envelope.event;
+      const { active, revision, catalog_revision: catalogRevision } = envelope.event;
+      // The counter is process-local, so the first value after (re)connecting
+      // is only a baseline. A reconnect still refreshes once: the daemon may
+      // have named sessions while the stream was down.
+      if (catalogRevision !== undefined) {
+        if (this.catalogRevision !== null ? catalogRevision !== this.catalogRevision : this.reconnected) this.scheduleCatalogRefresh();
+        this.catalogRevision = catalogRevision;
+        this.reconnected = false;
+      }
       const missedUpdates = this.fallback || (this.revision !== null && revision > this.revision + 1);
       this.revision = revision;
       this.fallback = false;
@@ -58,12 +71,23 @@ export class SessionStreamPool {
     } else if (envelope.status === "unsupported" || envelope.status === "reconnecting") {
       this.fallback = true;
       this.revision = null;
+      this.reconnected ||= this.catalogRevision !== null;
+      this.catalogRevision = null;
       this.active = null;
     } else {
       return;
     }
     this.callbacks.activity(this.active);
     this.reconcile();
+  }
+
+  // A burst of catalog changes produces one refresh.
+  private scheduleCatalogRefresh() {
+    if (this.catalogTimer !== null || !this.callbacks.catalogChanged) return;
+    this.catalogTimer = setTimeout(() => {
+      this.catalogTimer = null;
+      if (!this.disposed) this.callbacks.catalogChanged?.();
+    }, this.catalogDelayMs);
   }
 
   private stop(id: string) {
@@ -105,6 +129,8 @@ export class SessionStreamPool {
 
   dispose() {
     this.disposed = true;
+    if (this.catalogTimer !== null) clearTimeout(this.catalogTimer);
+    this.catalogTimer = null;
     for (const id of this.readers.keys()) this.stop(id);
     for (const request of this.tailReads.values()) request.abort();
     this.tailReads.clear();

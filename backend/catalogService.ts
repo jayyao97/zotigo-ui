@@ -258,7 +258,7 @@ export function createCatalogService(selection: CatalogSelectionStore = { getCat
   }
 
   async function renameCatalogConversation(id: string, title: string): Promise<DesktopState> {
-    const projection = await setCatalogSessionTitle(id, title);
+    const projection = await setCatalogSessionTitle(id, title, "rename");
     return mergeSessionPage(await getCatalogDesktopState(), projectSessionRows([projection]));
   }
 
