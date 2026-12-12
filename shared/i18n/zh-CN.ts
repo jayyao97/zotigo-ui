@@ -1540,7 +1540,6 @@ export const zhCN: Record<MessageKey, Message> = {
   "mobileUi.workspaceNotReady": "未就绪",
   "mobileUi.exitActivity": "返回项目列表",
   "mobileUi.activityFilter": "频道 · {mode}",
-  "mobileUi.recent": "最近",
   "mobileUi.allProjectsPinned": "所有项目均已置顶。",
   "time.hoursMinutes": "{hours}小时 {minutes}分",
   "time.hours": "{count}小时",

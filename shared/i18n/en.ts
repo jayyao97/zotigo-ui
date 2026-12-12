@@ -1541,7 +1541,6 @@ export const en = {
   "mobileUi.workspaceNotReady": "Not ready",
   "mobileUi.exitActivity": "Back to projects",
   "mobileUi.activityFilter": "Channels · {mode}",
-  "mobileUi.recent": "Recent",
   "mobileUi.allProjectsPinned": "All projects are pinned.",
   "time.hoursMinutes": "{hours}h {minutes}m",
   "time.hours": "{count}h",

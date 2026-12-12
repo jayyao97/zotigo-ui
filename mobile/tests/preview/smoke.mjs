@@ -216,15 +216,14 @@ try {
   await click('Parent directory'); await bodyIncludes('preview.png'); await shot('02a-files'); await back();
   await back();
   checks.push('Device switcher offers add/manage; Settings rows match their destination titles; devices and files use list rows');
-  const recent = await evaluate(`(() => { const all = ${visibleButtons}; const from = all.findIndex(e => e.getAttribute('aria-label') === 'Collapse Recent'); const to = all.findIndex(e => e.getAttribute('aria-label') === 'Collapse Projects'); return { from, to, rows: all.slice(from + 1, to).map(e => e.innerText.split(String.fromCharCode(10)).join(' | ')) }; })()`);
-  assert.ok(recent.from >= 0 && recent.to > recent.from, 'Recent comes before Projects');
-  assert.ok(recent.rows[0].startsWith('Review daemon API contracts | Zotigo Mobile · iOS client · feature/mobile'), 'Recent names the project and workspace: ' + recent.rows[0]);
-  assert.ok(recent.rows.some(row => /\| 25m$/.test(row)) && recent.rows.some(row => /\| 3h$/.test(row)), 'Read conversations show a compact age: ' + recent.rows.join(' / '));
-  assert.ok(recent.rows.some(row => row.startsWith('Home: Fix keyboard safe-area handling · 4 | 1d')), 'Conversations outside projects are listed too');
-  assert.ok(recent.rows.at(-1).startsWith('Show '), 'Recent is a short preview with a way to see more');
+  const ungrouped = await evaluate(`(() => { const all = ${visibleButtons}; const labels = all.map(e => e.getAttribute('aria-label')); const projects = labels.indexOf('Collapse Projects'); const from = labels.indexOf('Collapse Ungrouped sessions'); return { projects, from, recent: labels.includes('Collapse Recent'), rows: all.slice(from + 1).map(e => e.innerText.split(String.fromCharCode(10)).join(' | ')) }; })()`);
+  assert.equal(ungrouped.recent, false, 'Home has no Recent section; Activity lists recent conversations');
+  assert.ok(ungrouped.projects >= 0 && ungrouped.from > ungrouped.projects, 'Ungrouped sessions follow Projects');
+  assert.ok(ungrouped.rows.some(row => row.startsWith('Home: Fix keyboard safe-area handling · 4 | 1d')), 'Conversations outside projects stay reachable: ' + ungrouped.rows.join(' / '));
   assert.equal(await evaluate(`${visibleButtons}.some(e => e.getAttribute('aria-label') === 'New project')`), true, 'New project is reachable from Home');
-  checks.push('Home lists recent conversations across projects first, with location, age and a bounded preview');
-  await click('Review daemon API contracts');
+  checks.push('Home lists projects, then conversations outside any project; recent conversations live in Activity');
+  // Session 1 (in the iOS client workspace) asks a question; its title has no " · n" suffix.
+  await evaluate(`(() => { const e = ${visibleButtons}.find(e => e.textContent.trim().split(String.fromCharCode(10))[0] === 'Review daemon API contracts' || /^Review daemon API contracts(?! ·)/.test(e.textContent.trim())); e.scrollIntoView({block:'center'}); e.click(); })()`);
   await bodyIncludes('如果现在能瞬间到一个地方待半天，你想去哪儿？');
   await click('海边听浪');
   await shot('02e-async-question');

@@ -10,12 +10,12 @@ import {
   visibleSessions,
   sessionId,
   catalogRows,
-  RECENT_PREVIEW,
+  UNGROUPED_PREVIEW,
   type CatalogRow,
 } from "../src/core/catalog";
-/** Session rows of the project tree only; Recent lists the same sessions again. */
+/** Session rows of the project tree only. */
 const inTree = (row: CatalogRow): row is Extract<CatalogRow, { kind: "session" }> =>
-  row.kind === "session" && !row.key.startsWith("recent:");
+  row.kind === "session" && row.key.startsWith("workspace:");
 const item = (
   id: string,
   overrides: Partial<
@@ -107,9 +107,9 @@ test("tree collapse hides descendants, keeps pinned shortcuts and restores neste
   assert.ok(rows(["workspace:w"]).some((row) => row.key === "workspace:w"));
   assert.deepEqual(
     rows([])
-      .filter((row) => row.key.startsWith("recent:"))
+      .filter((row) => row.key.startsWith("ungrouped:"))
       .map((row) => row.key),
-    ["recent:loose", "recent:one"],
+    ["ungrouped:loose"],
   );
   assert.equal(new Set(rows([]).map((row) => row.key)).size, rows([]).length);
 });
@@ -147,7 +147,7 @@ test("empty and unavailable projects remain actionable while archived workspaces
   assert.ok(
     failed.some((row) => row.kind === "notice" && row.title === "Offline"),
   );
-  assert.ok(failed.some((row) => row.key === "recent:one"));
+  assert.ok(failed.some((row) => row.key === "ungrouped:one"), "a session whose workspace failed to load stays reachable");
   assert.ok(
     !catalogRows(
       [project],
@@ -346,21 +346,16 @@ test("workspace sessions follow daemon position before recency", () => {
     rows.filter(inTree).map((row) => sessionId(row.value)),
     ["first", "second", "new"],
   );
-  // Recent ignores the manual order: it answers "what did I touch last".
-  assert.deepEqual(
-    rows.filter((row) => row.key.startsWith("recent:")).map((row) => row.key),
-    ["recent:new", "recent:second", "recent:first"],
-  );
 });
 
  test("pinned projects follow mixed server order, omit their normal copy and keep nested pins unique", () => {
    const pins = [{ kind: "session", id: "top" }, { kind: "project", id: "p" }, { kind: "workspace", id: "w2" }];
    const rows = catalogRows([project], [workspace, { ...workspace, id: "w2" }], [item("one"), item("top", { pinned_at: "2026-01-01" })], "", new Set(), {}, new Set(), pins);
-   assert.deepEqual(rows.filter(row => ["project", "workspace", "session"].includes(row.kind)).map(row => row.key), ["pinned:top", "project:p", "workspace:w", "workspace:w:one", "workspace:w2", "recent:one"]);
+   assert.deepEqual(rows.filter(row => ["project", "workspace", "session"].includes(row.kind)).map(row => row.key), ["pinned:top", "project:p", "workspace:w", "workspace:w:one", "workspace:w2"]);
    assert.equal(new Set(rows.map(row => row.key)).size, rows.length);
    const collapsed = catalogRows([project], [workspace], [item("one")], "", new Set(["pinned"]), {}, new Set(), [{ kind: "project", id: "p" }]);
-   // Collapsing Pinned hides the pinned project; Recent and the "New project" heading remain.
-   assert.deepEqual(collapsed.map(row => row.key), ["pinned", "recent", "recent:one", "projects", "projects:empty"]);
+   // Collapsing Pinned hides the pinned project; the "New project" heading remains.
+   assert.deepEqual(collapsed.map(row => row.key), ["pinned", "projects", "projects:empty"]);
  });
 
  test("sticky pinned workspace ends before the next standalone pinned session", () => {
@@ -379,46 +374,44 @@ test("empty workspaces render no placeholder row; the workspace row itself is th
   assert.ok(!rows.some((row) => row.key.startsWith("workspace:") && row.kind === "notice"));
 });
 
-test("recent lists conversations from every project first, newest first, naming where each lives", () => {
+test("sessions outside every project tree follow the projects, newest first", () => {
   const rows = catalogRows(
     [project],
-    [workspace],
+    [workspace, { ...workspace, id: "orphan", project_id: "gone" }],
     [
       item("old", { updated_at: "2026-01-01" }),
       item("new", { updated_at: "2026-03-01" }),
       item("loose", { workspace_id: null, updated_at: "2026-02-01" }),
-      item("pin", { pinned_at: "2026-01-01", updated_at: "2026-04-01" }),
+      item("stray", { workspace_id: "orphan", updated_at: "2026-02-15" }),
+      item("pin", { workspace_id: null, pinned_at: "2026-01-01", updated_at: "2026-04-01" }),
     ],
     "",
     new Set(),
   );
   assert.deepEqual(
     rows.filter((row) => row.kind === "heading").map((row) => row.key),
-    ["pinned", "recent", "projects"],
+    ["pinned", "projects", "ungrouped"],
   );
-  const recent = rows.filter((row) => row.key.startsWith("recent:"));
   assert.deepEqual(
-    recent.map((row) => [row.key, row.kind === "session" && row.context]),
-    [
-      ["recent:new", "Mobile · iOS"],
-      ["recent:loose", undefined],
-      ["recent:old", "Mobile · iOS"],
-    ],
+    rows.filter((row) => row.key.startsWith("ungrouped:")).map((row) => row.key),
+    ["ungrouped:stray", "ungrouped:loose"],
   );
+  // Project sessions appear once, in their tree.
+  assert.deepEqual(rows.filter(inTree).map((row) => row.key), ["workspace:w:new", "workspace:w:old"]);
 });
 
-test("recent shows a short preview until expanded and collapses with its heading", () => {
-  const sessions = Array.from({ length: RECENT_PREVIEW + 3 }, (_, i) =>
-    item("s" + i, { updated_at: `2026-01-${10 + i}` }),
+test("ungrouped shows a short preview until expanded and collapses with its heading", () => {
+  const sessions = Array.from({ length: UNGROUPED_PREVIEW + 3 }, (_, i) =>
+    item("s" + i, { workspace_id: null, updated_at: `2026-01-${10 + i}` }),
   );
   const rows = (expanded = new Set<string>(), collapsed = new Set<string>()) =>
     catalogRows([project], [workspace], sessions, "", collapsed, {}, expanded);
-  const recent = (list: CatalogRow[]) =>
-    list.filter((row) => row.kind === "session" && row.key.startsWith("recent:"));
-  assert.equal(recent(rows()).length, RECENT_PREVIEW);
-  assert.ok(rows().some((row) => row.kind === "more" && row.group === "recent" && row.remaining === 3));
-  assert.equal(recent(rows(new Set(["recent"]))).length, RECENT_PREVIEW + 3);
-  assert.equal(recent(rows(new Set(), new Set(["recent"]))).length, 0);
+  const ungrouped = (list: CatalogRow[]) =>
+    list.filter((row) => row.kind === "session" && row.key.startsWith("ungrouped:"));
+  assert.equal(ungrouped(rows()).length, UNGROUPED_PREVIEW);
+  assert.ok(rows().some((row) => row.kind === "more" && row.group === "ungrouped" && row.remaining === 3));
+  assert.equal(ungrouped(rows(new Set(["ungrouped"]))).length, UNGROUPED_PREVIEW + 3);
+  assert.equal(ungrouped(rows(new Set(), new Set(["ungrouped"]))).length, 0);
   assert.equal(new Set(rows().map((row) => row.key)).size, rows().length);
 });
 
@@ -432,7 +425,7 @@ test("search shows each project conversation once, in its tree", () => {
   );
   assert.deepEqual(
     rows.filter((row) => row.kind === "session").map((row) => row.key),
-    ["recent:needle-loose", "workspace:w:needle"],
+    ["workspace:w:needle", "ungrouped:needle-loose"],
   );
 });
 
@@ -441,7 +434,7 @@ test("the projects heading stays reachable so a project can always be created", 
   // Conversations but no project yet.
   assert.deepEqual(
     key(catalogRows([], [], [item("loose", { workspace_id: null })], "", new Set())),
-    ["recent", "recent:loose", "projects", "projects:empty"],
+    ["projects", "projects:empty", "ungrouped", "ungrouped:loose"],
   );
   // Every project pinned.
   const allPinned = catalogRows([project], [workspace], [], "", new Set(), {}, new Set(), [

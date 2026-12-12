@@ -28,7 +28,7 @@ iOS 应用使用相同的 daemon API 和共享类型。
 </p>
 
 <p align="center">
-  <img src="docs/images/iphone-home.png" alt="iPhone 上的 Zotigo：设备选择、置顶和最近的会话，以及项目" width="240" />
+  <img src="docs/images/iphone-home.png" alt="iPhone 上的 Zotigo：设备选择、置顶会话和项目" width="240" />
   &nbsp;
   <img src="docs/images/iphone-conversation.png" alt="iPhone 上的一段会话，包含计划、图片和代码块" width="240" />
 </p>

@@ -29,7 +29,7 @@ types.
 </p>
 
 <p align="center">
-  <img src="docs/images/iphone-home.png" alt="Zotigo on iPhone: the device picker, pinned and recent sessions, and projects" width="240" />
+  <img src="docs/images/iphone-home.png" alt="Zotigo on iPhone: the device picker, pinned sessions and projects" width="240" />
   &nbsp;
   <img src="docs/images/iphone-conversation.png" alt="A conversation on iPhone with a plan, an image and a code block" width="240" />
 </p>

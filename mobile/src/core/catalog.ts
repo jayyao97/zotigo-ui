@@ -9,9 +9,9 @@ import type {
 } from "@zotigo/shared/zotigod";
 import { sessionActivity } from "./relativeTime";
 
-/** Sessions shown under a workspace or in Recent before "Show more". */
+/** Sessions shown under a workspace or in Ungrouped before "Show more". */
 export const WORKSPACE_PREVIEW = 5;
-export const RECENT_PREVIEW = 6;
+export const UNGROUPED_PREVIEW = 6;
 export function sessionId(item: CatalogSessionProjection): string {
   return item.organization?.session_id ?? item.runtime?.id ?? "";
 }
@@ -106,7 +106,7 @@ export type CatalogRow =
   | {
       kind: "more";
       key: string;
-      /** Key in the `expanded` set: a workspace key or "recent". */
+      /** Key in the `expanded` set: a workspace key, "ungrouped" or an Activity day. */
       group: string;
       expanded: boolean;
       remaining: number;
@@ -329,56 +329,23 @@ export function catalogRows(
       .filter((w) => projects.some((p) => p.id === w.project_id))
       .map((w) => w.id),
   );
-  // Recent comes before the tree: continuing a conversation should not need
-  // the user to remember which project and workspace it lives in. While
-  // searching, the tree already reveals matches, so only list what it cannot.
-  const recent = sessions
+  // Sessions outside every project tree, as in Desktop's sidebar: started
+  // without a project, or in a workspace the tree does not list. Recent
+  // activity across projects lives in the Activity view.
+  const ungrouped = sessions
     .filter(
       (s) =>
         !pinnedSessionIds.has(sessionId(s)) &&
         matchingSessions.has(sessionId(s)) &&
-        (!search || !assigned.has(s.organization?.workspace_id ?? "")),
+        !assigned.has(s.organization?.workspace_id ?? ""),
     )
     .sort(byRecency);
-  if (recent.length) {
-    rows.push({
-      kind: "heading",
-      key: "recent",
-      title: t("mobileUi.recent"),
-      open: open("recent"),
-    });
-    if (open("recent")) {
-      const all = !!search || expanded.has("recent");
-      for (const value of all ? recent : recent.slice(0, RECENT_PREVIEW)) {
-        const workspace = activeWorkspaces.find(
-          (w) => w.id === value.organization?.workspace_id,
-        );
-        const project = projects.find((p) => p.id === workspace?.project_id);
-        rows.push({
-          kind: "session",
-          key: `recent:${sessionId(value)}`,
-          value,
-          depth: 0,
-          context: project && workspace ? `${project.name} · ${workspace.title}` : undefined,
-        });
-      }
-      if (!search && recent.length > RECENT_PREVIEW)
-        rows.push({
-          kind: "more",
-          key: "recent:more",
-          group: "recent",
-          expanded: expanded.has("recent"),
-          remaining: recent.length - RECENT_PREVIEW,
-          depth: 0,
-        });
-    }
-  }
   const projectRows = projects
     .filter((project) => !pins.some((pin) => pin.kind === "project" && pin.id === project.id))
     .flatMap(projectBranch);
   // The heading carries "New project", so it stays even with nothing under it.
   // Nothing at all returns no rows so Home can show its empty state instead.
-  if (projectRows.length || (!search && rows.length)) {
+  if (projectRows.length || (!search && (rows.length || ungrouped.length))) {
     rows.push({
       kind: "heading",
       key: "projects",
@@ -392,6 +359,28 @@ export function catalogRows(
           kind: "notice",
           key: "projects:empty",
           title: projects.length ? t("mobileUi.allProjectsPinned") : t("app.noProjectsYet"),
+          depth: 0,
+        });
+    }
+  }
+  if (ungrouped.length) {
+    rows.push({
+      kind: "heading",
+      key: "ungrouped",
+      title: t("app.ungroupedSessions"),
+      open: open("ungrouped"),
+    });
+    if (open("ungrouped")) {
+      const all = !!search || expanded.has("ungrouped");
+      for (const value of all ? ungrouped : ungrouped.slice(0, UNGROUPED_PREVIEW))
+        rows.push({ kind: "session", key: `ungrouped:${sessionId(value)}`, value, depth: 0 });
+      if (!search && ungrouped.length > UNGROUPED_PREVIEW)
+        rows.push({
+          kind: "more",
+          key: "ungrouped:more",
+          group: "ungrouped",
+          expanded: expanded.has("ungrouped"),
+          remaining: ungrouped.length - UNGROUPED_PREVIEW,
           depth: 0,
         });
     }
