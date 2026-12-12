@@ -5,7 +5,7 @@ import { parseUsageQuery, parseUsageSessionsQuery } from "../shared/usage";
 import { parseMessageFiles, type MessageFileInput } from "../shared/messageFiles";
 import { createFileEvents } from "./fileEvents";
 import { parseModelSettingsChange, parseSettingsUpdate } from "../shared/modelSettings";
-import { getModelSettings, updateModelSettings, testModelSettings } from "./zotigod";
+import { modelFavorites, getModelSettings, updateModelSettings, testModelSettings } from "./zotigod";
 import { updateDaemon } from "./zotigod";
 import { parseUpdateRequest, type UpdateAction, type UpdateChannel, type UpdateStatus } from "../shared/updates";
 import { parseWatchedFiles, type FileEventEnvelope } from "../shared/fileEvents";
@@ -205,6 +205,7 @@ addWorkspaceSourceToCatalog,
   // Settings can address a saved host without changing workbench selection.
   const settingsHost = <T>(hostId: unknown, run: () => T): T => hostId === undefined || hostId === null
     ? run() : withHost(assertNonEmptyString(hostId, "hostId"), run);
+  handle("daemon:model-favorites", (hostId, change) => withHost(assertNonEmptyString(hostId, "hostId"), () => modelFavorites(change)));
   handle("daemon:get-model-settings", (hostId) => settingsHost(hostId, () => getModelSettings()));
   handle("updates:component", (target, action, channel, hostId, interruptBackgroundTasks) => {
     const request = parseUpdateRequest(action, channel);

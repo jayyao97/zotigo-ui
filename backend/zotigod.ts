@@ -98,6 +98,7 @@ export {
 } from "./daemon/catalog";
 export {
   updateDaemon,
+  modelFavorites,
   getModelSettings,
   updateModelSettings,
   testModelSettings,

@@ -1,5 +1,8 @@
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../../platform/i18n";
+import Bell from "lucide-react-native/icons/bell";
+import { activityRows, type ChannelMode } from "../../core/activity";
+import { useActivityChannelMode } from "../../platform/preferences";
 import LoaderCircle from "lucide-react-native/icons/loader-circle";
 import SquarePen from "lucide-react-native/icons/square-pen";
 import FolderOpen from "lucide-react-native/icons/folder-open";
@@ -40,7 +43,7 @@ import type { CatalogWorkspace, CatalogSessionProjection } from "@zotigo/shared/
 import { useDaemon } from "../../platform/context";
 import type { Routes } from "../../navigation";
 import { useLayoutTransition } from "../../components/useLayoutTransition";
-import { BottomSheet } from "../../components/BottomSheet";
+import { BottomSheet, ChoiceRow } from "../../components/BottomSheet";
 import {
   Action,
   EmptyState,
@@ -66,6 +69,11 @@ import { useCatalogLoad, useMutation } from "./hooks";
 
 type Nav = NativeStackNavigationProp<Routes>;
 const indent = 20;
+const channelOptions = {
+  pinned: "activity.channelPinned",
+  all: "activity.channelAll",
+  none: "activity.channelNone",
+} as const;
 
 function RunningIndicator() {
   useLocale();
@@ -170,6 +178,11 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
   const daemon = useDaemon();
   const nav = useNavigation<Nav>();
   const [query, setQuery] = useState("");
+  const [activity, setActivity] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const channel = useActivityChannelMode(daemon.connection.id);
+  const mode = activity && channel.loaded ? channel.mode : undefined;
+  const [focusSearch, setFocusSearch] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const animateLayout = useLayoutTransition();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -186,7 +199,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
   const [creating, setCreating] = useState(false);
   const action = useMutation();
   const load = useCatalogLoad(
-    useCallback(async () => {
+    useCallback(async (signal: AbortSignal) => {
       const [projects, sessions, navigation] = await Promise.all([
         daemon.projects(),
         daemon.catalog(),
@@ -196,21 +209,26 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
       const workspaceErrors: Record<string, string> = {};
       // Read projects in sequence rather than fan out requests to every workspace list.
       for (const project of projects) {
-        if (daemon.signal.aborted) break;
+        if (signal.aborted || daemon.signal.aborted) break;
         try {
           workspaces.push(...(await daemon.workspaces(project.id)));
         } catch (error) {
           workspaceErrors[project.id] = errorText(error);
         }
       }
-      return { projects, sessions, workspaces, workspaceErrors, navigation };
-    }, [daemon]),
+      const filtered = mode ? await daemon.activitySessions(sessions, mode, signal) : undefined;
+      return { projects, sessions, workspaces, workspaceErrors, navigation, mode, filtered };
+    }, [daemon, mode]),
     true,
     daemon,
   );
+  const filtered = load.data?.mode === mode ? load.data?.filtered : undefined;
+  const displayedMode = filtered?.supported === false ? "all" : channel.mode;
   const rows = useMemo(
-    () =>
-      catalogRows(
+    () => activity
+      ? activityRows(load.data?.projects ?? [], load.data?.workspaces ?? [], filtered?.sessions ?? [],
+          collapsed, expanded, locale, Date.now())
+      : catalogRows(
         load.data?.projects ?? [],
         load.data?.workspaces ?? [],
         load.data?.sessions ?? [],
@@ -221,7 +239,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
         load.data?.navigation.pinned,
         load.data?.navigation,
       ),
-    [load.data, query, collapsed, expanded, locale],
+    [load.data, query, collapsed, expanded, locale, activity, filtered],
   );
   const layouts = useRef(new Map<string, CatalogLayout>());
   const offset = useRef(0);
@@ -291,7 +309,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           }}
           style={({ pressed }) => [
             css.line,
-            { minHeight: 40, paddingLeft: space.md + item.depth * indent, opacity: pressed ? 0.6 : 1 },
+            { minHeight: 44, paddingLeft: space.md + item.depth * indent, opacity: pressed ? 0.6 : 1 },
           ]}
         >
           <Text style={{ color: colors.muted, ...type.footnote, fontWeight: "500" }}>
@@ -394,12 +412,39 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
       </View>
     );
   };
+  function switchView(next: boolean, search = false) {
+    offset.current = 0;
+    layouts.current.clear();
+    setSticky([]);
+    setFocusSearch(search);
+    if (search) setQuery("");
+    setActivity(next);
+  }
   const empty = load.data && !load.loading && !rows.length;
   return (
     <View style={css.page}>
-      {hostPicker}
+      <View style={{ flexDirection: "row", alignItems: "center", paddingRight: space.sm }}>
+        <View style={{ flex: 1 }}>{hostPicker}</View>
+        <IconButton icon={Bell} filled={activity}
+          label={activity ? t("mobileUi.exitActivity") : t("recentSessions.title")}
+          onPress={() => switchView(!activity)} />
+      </View>
+      {activity && (
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, gap: space.sm }}>
+          <Text accessibilityRole="header" style={{ ...type.title, color: colors.text, flex: 1 }}>{t("recentSessions.title")}</Text>
+          <Pressable accessibilityRole="button" disabled={channel.saving || filtered?.supported === false}
+            accessibilityLabel={t("activity.channelSetting")} accessibilityValue={{ text: t(channelOptions[displayedMode]) }}
+            onPress={() => setFilterOpen(true)} style={[css.line, { gap: space.xs }]}>
+            <Text style={{ ...type.footnote, color: colors.muted }}>{t("mobileUi.activityFilter", {
+              mode: t(channelOptions[displayedMode]),
+            })}</Text>
+            {filtered?.supported !== false && <ChevronDown size={14} color={colors.muted} />}
+          </Pressable>
+        </View>
+      )}
       <View style={{ flex: 1, overflow: "hidden" }}>
         <FlatList
+          key={activity ? "activity:" + mode : "home"}
           CellRendererComponent={Cell}
           onScroll={(event) => {
             offset.current = event.nativeEvent.contentOffset.y;
@@ -416,11 +461,20 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           refreshing={load.loading && !!load.data}
           onRefresh={() => void load.refresh()}
           renderItem={({ item }) => renderRow(item)}
-          ListHeaderComponent={
+          ListFooterComponent={activity ? (
+            <Action secondary icon={Search} label={t("recentSessions.searchOlder")} onPress={() => switchView(false, true)} />
+          ) : null}
+          ListHeaderComponent={activity ? (
+            <>
+              {filtered?.supported === false && <Notice text={t("activity.upgradeRequired")} />}
+              <Notice text={load.error || channel.error} error />
+            </>
+          ) : (
             <>
               <View style={css.search}>
                 <Search size={16} color={colors.faint} />
                 <TextInput
+                  autoFocus={focusSearch}
                   accessibilityLabel={t("mobile.searchSessionsAndProjects")}
                   placeholder={t("mobileUi.searchPlaceholder")}
                   placeholderTextColor={colors.faint}
@@ -444,9 +498,11 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
               </View>
               <Notice text={load.error || action.error} error />
             </>
-          }
+          )}
           ListEmptyComponent={
-            !load.data ? (
+            activity ? (
+              <Notice text={load.error ? "" : filtered ? t("recentSessions.empty") : t("activity.loading")} />
+            ) : !load.data ? (
               <Notice text={load.loading ? t("markdownImage.loading") : ""} />
             ) : query ? (
               <Notice text={t("mobileUi.noResults", { query })} />
@@ -493,6 +549,19 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           ))}
         </View>
       </View>
+      <BottomSheet visible={filterOpen} title={t("activity.channelSetting")} onClose={() => setFilterOpen(false)}>
+        {(Object.keys(channelOptions) as ChannelMode[]).map(option => (
+          <ChoiceRow key={option} title={t(channelOptions[option])} selected={channel.mode === option}
+            onPress={() => {
+              setFilterOpen(false);
+              if (option !== channel.mode) {
+                switchView(true);
+                void channel.save(option);
+              }
+            }} />
+        ))}
+        <Notice text={t("activity.channelSettingHelp", { host: daemon.connection.name })} />
+      </BottomSheet>
       <BottomSheet
         visible={creating}
         title={t("searchPalette.newProject")}

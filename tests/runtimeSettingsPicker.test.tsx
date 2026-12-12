@@ -5,6 +5,8 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { RuntimeSettingsPicker } from "../src/conversation/ConversationComposer";
+import { ClientContext } from "../src/ClientContext";
+import type { ClientApi } from "../shared/clientTypes";
 import { useModelFavorites, type ModelFavorite } from "../src/modelFavorites";
 import type { AgentKind } from "../shared/zotigod";
 
@@ -82,7 +84,16 @@ function keydown(element: Element, key: string) {
   element.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key }));
 }
 
-function Harness({ initialAgent = "zotigo", disabled = false, agentLocked = false, host = "test" }: { initialAgent?: AgentKind; disabled?: boolean; agentLocked?: boolean; host?: string }) {
+type HarnessProps = { initialAgent?: AgentKind; disabled?: boolean; agentLocked?: boolean; host?: string };
+
+function Harness(props: HarnessProps & { favorites?: ModelFavorite[] }) {
+  const [api] = useState(() => ({
+    modelFavorites: async (host: string) => host === "test" ? props.favorites ?? [] : [],
+  } as unknown as ClientApi));
+  return <ClientContext.Provider value={{ api, kind: "web" }}><Picker key={props.host} {...props} /></ClientContext.Provider>;
+}
+
+function Picker({ initialAgent = "zotigo", disabled = false, agentLocked = false, host = "test" }: HarnessProps) {
   const [agent, setAgent] = useState<AgentKind>(initialAgent);
   const [profile, setProfile] = useState("gemini");
   const [model, setModel] = useState("gpt-5");
@@ -298,8 +309,7 @@ test("portaled cascade uses viewport space even inside a clipped side-panel layo
 test("picker reads saved favorites and selects without exposing management actions", async () => {
   const restore = installDom();
   try {
-    localStorage.setItem("zotigo.model-favorites.v1:test", JSON.stringify([{ agent: "codex", model: "gpt-5", reasoningEffort: "medium" }]));
-    const mountedPicker = await mounted(<Harness />);
+    const mountedPicker = await mounted(<Harness favorites={[{ agent: "codex", model: "gpt-5", reasoningEffort: "medium" }]} />);
     await act(async () => click(document.querySelector(".runtime-settings-trigger")!));
     const favorite = document.querySelector<HTMLButtonElement>('.runtime-favorite > button')!;
     assert.match(favorite.textContent!, /GPT-5 · medium/);
@@ -317,20 +327,19 @@ test("picker reads saved favorites and selects without exposing management actio
  test("favorites stay host-scoped and incompatible saved choices are disabled", async () => {
   const restore = installDom();
   try {
-    localStorage.setItem("zotigo.model-favorites.v1:test", JSON.stringify([
+    const favorites: ModelFavorite[] = [
       { agent: "codex", model: "missing", reasoningEffort: "medium" },
       { agent: "zotigo", profile: "gemini" },
       { agent: "codex", model: "gpt-5", reasoningEffort: "medium" },
-    ]));
-    const { root } = await mounted(<Harness initialAgent="codex" agentLocked />);
+    ];
+    const { root } = await mounted(<Harness initialAgent="codex" agentLocked favorites={favorites} />);
     await act(async () => click(document.querySelector(".runtime-settings-trigger")!));
     const choices = [...document.querySelectorAll<HTMLButtonElement>(".runtime-favorite > button:first-child")];
     assert.deepEqual(choices.map((b) => b.disabled), [true, true, false]);
     assert.equal(document.querySelector(".runtime-favorite-remove"), null);
-    await act(async () => root.render(<Harness key="another-host" host="another-host" />));
+    await act(async () => root.render(<Harness host="another-host" />));
     await act(async () => click(document.querySelector(".runtime-settings-trigger")!));
     assert.equal(document.querySelector(".runtime-favorite"), null);
-    assert.ok(localStorage.getItem("zotigo.model-favorites.v1:test"));
     await act(async () => root.unmount());
   } finally { restore(); }
 });
@@ -349,5 +358,28 @@ test("touch opens a section only on click, without selecting an option under the
     assert.ok(document.querySelector('[aria-label="profile options"]'));
     assert.match(trigger.getAttribute("aria-label")!, /gemini/);
     await act(async () => root.unmount());
+  } finally { restore(); }
+});
+
+test("favorites distinguish slow loads, failures and the first empty list", async () => {
+  const restore = installDom();
+  try {
+    let reject!: (reason: Error) => void;
+    let online = false;
+    const api = {
+      modelFavorites: async () => online ? [] : new Promise<ModelFavorite[]>((_, fail) => { reject = fail; }),
+    } as unknown as ClientApi;
+    const { root } = await mounted(<ClientContext.Provider value={{ api, kind: "desktop" }}><Picker /></ClientContext.Provider>);
+    try {
+      await act(async () => click(document.querySelector(".runtime-settings-trigger")!));
+      const message = () => document.querySelector(".runtime-favorites-empty")?.textContent;
+      assert.equal(message(), "Loading favorites…");
+      await act(async () => reject(new Error("offline")));
+      assert.match(message()!, /Could not load favorites/);
+      assert.doesNotMatch(message()!, /Add favorites/);
+      online = true;
+      await act(async () => { window.dispatchEvent(new window.Event("focus")); });
+      assert.equal(message(), "Add favorites in Settings → Models → Favorite models.");
+    } finally { await act(async () => root.unmount()); }
   } finally { restore(); }
 });

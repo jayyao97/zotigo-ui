@@ -1,3 +1,4 @@
+import type { FavoritesChange, ModelFavorite } from "../shared/modelFavorites";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
@@ -18,7 +19,12 @@ test("settings add and remove persisted favorites and update mounted consumers w
   let refreshedCatalog: unknown;
   let refreshCount = 0;
   let failRefresh = false;
+  const hosts = new Map<string, ModelFavorite[]>();
   const api = {
+    modelFavorites: async (host: string, change?: FavoritesChange) => {
+      if (change) hosts.set(host, change.action === "remove" ? [] : change.items);
+      return hosts.get(host) ?? [];
+    },
     getAgents: async () => ({ agents: [{ id: "codex", label: "Codex" }] }),
     prepareCodex: async () => {
       if (failRefresh) throw new Error("model-list-test-failure");
@@ -32,20 +38,25 @@ test("settings add and remove persisted favorites and update mounted consumers w
   const onCodexRefresh = (catalog: unknown) => { refreshedCatalog = catalog; };
   const render = async (host: string) => { await act(async () => root.render(<ClientContext.Provider value={{ api, kind: "web" }}><ModelFavoritesProvider key={host} host={host}><FavoriteModelSettings hostName={host} onCodexRefresh={onCodexRefresh} /><Consumer /></ModelFavoritesProvider></ClientContext.Provider>)); };
   try {
+    const legacy = JSON.stringify([{ agent: "zotigo", profile: "old" }]);
+    localStorage.setItem("zotigo.model-favorites.v1:local", legacy);
     await render("local");
+    assert.equal(document.querySelector("output")!.textContent, "[]");
+    assert.equal(hosts.size, 0);
     assert.equal(requestedDirectory, "/workspace");
     const add = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     await act(async () => add.click());
     assert.match(document.querySelector("output")!.textContent!, /model-a/);
     assert.equal(add.disabled, true);
-    assert.match(localStorage.getItem("zotigo.model-favorites.v1:local")!, /medium/);
+    assert.match(JSON.stringify(hosts.get("local")), /medium/);
+    assert.equal(localStorage.getItem("zotigo.model-favorites.v1:local"), legacy);
     await render("remote");
     assert.equal(document.querySelector("output")!.textContent, "[]");
     await render("local");
     assert.match(document.querySelector("output")!.textContent!, /model-a/);
     await act(async () => document.querySelector<HTMLButtonElement>('[aria-label^="Remove favorite"]')!.click());
     assert.equal(document.querySelector("output")!.textContent, "[]");
-    assert.equal(localStorage.getItem("zotigo.model-favorites.v1:local"), "[]");
+    assert.deepEqual(hosts.get("local"), []);
     const refresh = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Refresh models")!;
     await act(async () => refresh.click());
     assert.equal(refreshCount, 4);

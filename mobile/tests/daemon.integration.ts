@@ -106,7 +106,21 @@ test(
         anonymous.projects(),
         (error: unknown) => error instanceof ApiError && error.status === 401,
       );
+      await assert.rejects(anonymous.modelFavorites(), (error: unknown) => error instanceof ApiError && error.status === 401);
       anonymous.dispose();
+      const other = new DaemonClient({ ...client.connection, id: "second-device" }, fetch);
+      const codex = { agent: "codex", model: "test", reasoningEffort: "high" } as const;
+      const profile = { agent: "zotigo", profile: "project" } as const;
+      try {
+        assert.deepEqual(await client.modelFavorites(), []);
+        await client.modelFavorites({ action: "add", items: [codex] });
+        assert.deepEqual(await other.modelFavorites({ action: "add", items: [profile] }), [codex, profile]);
+        await other.modelFavorites({ action: "remove", items: [codex] });
+        assert.deepEqual(await client.modelFavorites(), [profile]);
+        assert.deepEqual(await client.modelFavorites({ action: "add", items: [codex] }), [profile, codex]);
+      } finally {
+        other.dispose();
+      }
       assert.deepEqual(await client.projects(), []);
       const project = await client.createProject("Mobile integration");
       assert.equal(
@@ -165,6 +179,13 @@ test(
         (error: unknown) => error instanceof ApiError && error.status === 409,
       );
       assert.deepEqual(await client.catalog(), []);
+      // A stale client-side ID must disappear when the daemon filters activity.
+      const activity = await client.activitySessions([{
+        organization: null,
+        availability: "ready",
+        runtime: { id: "sess_removed", state: "paused", working: false, live: false, created_at: new Date().toISOString() },
+      }], "pinned");
+      assert.deepEqual(activity, { sessions: [], supported: true });
       const preview = await client.archivePreview(workspace.id);
       assert.equal(preview.workspace_id, workspace.id);
       assert.equal(

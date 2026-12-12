@@ -1,16 +1,16 @@
 import { t } from "@zotigo/shared/i18n/index";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { storage } from "./storage";
 import {
   parseThinkingDisplayMode,
   thinkingDisplayStorageKey,
   type ThinkingDisplayMode,
 } from "@zotigo/shared/thinkingDisplay";
-import {
-  favoriteKey,
-  parseModelFavorites,
-  type ModelFavorite,
-} from "@zotigo/shared/modelFavorites";
+import { createFavoritesStore } from "@zotigo/shared/modelFavoritesStore";
+import { AppState } from "react-native";
+import type { ChannelMode } from "../core/activity";
+import type { DaemonClient } from "../core/client";
+import { useVisibleEffect } from "./visibility";
 
 const listeners = new Map<string, Set<() => void>>();
 function usePreference(key: string) {
@@ -74,23 +74,29 @@ export function useThinkingDisplay() {
     setMode: (mode: ThinkingDisplayMode) => pref.save(mode),
   };
 }
-export function useModelFavorites(host: string) {
-  const pref = usePreference(`zotigo.model-favorites.v1:${host}`);
-  const items = parseModelFavorites(pref.value);
-  return {
-    ...pref,
-    items,
-    toggle: (favorite: ModelFavorite) =>
-      pref.save(
-        JSON.stringify(
-          items.some((item) => favoriteKey(item) === favoriteKey(favorite))
-            ? items.filter(
-                (item) => favoriteKey(item) !== favoriteKey(favorite),
-              )
-            : [...items, favorite],
-        ),
-      ),
-  };
+const favoritesByClient = new WeakMap<DaemonClient, ReturnType<typeof createFavoritesStore>>();
+
+export function useModelFavorites(client: DaemonClient) {
+  let store = favoritesByClient.get(client);
+  if (!store) {
+    store = createFavoritesStore(client.modelFavorites);
+    favoritesByClient.set(client, store);
+  }
+  const state = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { refresh, toggle } = store;
+  useVisibleEffect(useCallback(() => {
+    const reload = () => {
+      if (AppState.currentState === "active") void refresh();
+    };
+    reload();
+    const subscription = AppState.addEventListener("change", reload);
+    const timer = setInterval(reload, 30000);
+    return () => {
+      subscription.remove();
+      clearInterval(timer);
+    };
+  }, [refresh]));
+  return { ...state, error: state.error && t(`favorites.${state.error}Error`), toggle, refresh };
 }
 
 export function useTranslationSettings(host: string) {
@@ -103,6 +109,18 @@ export function useTranslationSettings(host: string) {
     error: language.error || profile.error,
     setLanguage: (value: "zh-CN" | "en") => language.save(value),
     setProfile: (value: string) => profile.save(value),
+  };
+}
+
+export function useActivityChannelMode(host: string) {
+  const pref = usePreference(`zotigo:activity-channels:${host}`);
+  const mode: ChannelMode = pref.value === "all" || pref.value === "none" ? pref.value : "pinned";
+  return {
+    mode,
+    loaded: pref.loaded,
+    error: pref.error,
+    save: (value: ChannelMode) => pref.save(value),
+    saving: !pref.ready && !pref.error,
   };
 }
 

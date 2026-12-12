@@ -538,6 +538,7 @@ export function RuntimeSettingsPicker({
     update();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     observer?.observe(pickerRef.current!);
+    if (menuRef.current) observer?.observe(menuRef.current);
     const conversation = pickerRef.current?.closest(".conversation");
     if (conversation) observer?.observe(conversation);
     window.addEventListener("resize", update);
@@ -666,7 +667,10 @@ export function RuntimeSettingsPicker({
               </button>
 
             </div>)}</div>
-            {favorites.items.length === 0 && <p className="runtime-favorites-empty">{t("conversationComposer.addFavoritesInSettingsGeneral")}</p>}
+            {favorites.error ? <p className="runtime-favorites-empty" role="alert">{favorites.error}</p>
+              : favorites.items.length === 0 && <p className="runtime-favorites-empty" role="status">
+                {favorites.ready === false ? t("favorites.loading") : t("conversationComposer.addFavoritesInModels")}
+              </p>}
             <button type="button" className="runtime-settings-row" role="menuitem" disabled={disabled} onClick={() => setCustom(true)}><strong>{t("conversationComposer.custom")}</strong><span /><ChevronRight size={15} /></button>
           </> : <>
           <button type="button" className="runtime-settings-row" role="menuitem" disabled={disabled} onClick={() => { setCustom(false); setSection(null); }}><strong><ChevronLeft size={14} /> {t("conversationComposer.favorites")}</strong></button>

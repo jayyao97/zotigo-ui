@@ -68,6 +68,10 @@ Drag a session onto another row to reorder it, or onto its workspace title to mo
 
 ## Activity view
 
+Select the bell to see unread sessions and the last seven calendar days of activity across projects on the current host. On iPhone the bell is beside the device name on Home. On iPad it is in the sidebar. Tap it again to return to projects, or use **Search all sessions** to find an older conversation.
+
+The Channel filter defaults to pinned sessions, including those in a pinned workspace or project. Choose all or none to change which Channel sessions appear. Each client remembers the filter separately for each host.
+
 When you resume an older conversation, the activity view groups it under the local date of its latest activity. Sending a follow-up during a running turn also counts. Unread conversations appear in the Unread group until read.
 
 ## Search
@@ -198,6 +202,8 @@ Models, Usage and Versions and updates each have a host picker. It starts on the
 | Models | Model profiles on a chosen host, connection test, favourite models, Codex model refresh |
 | Usage | Token activity on a chosen host over time, filterable by model and source (Channels or not), with per-session rankings. Sessions open from the ranking only when it shows the workbench host |
 | Versions and updates | Installed client and daemon versions, stable or development channel, check, prepare and apply updates |
+
+**Settings → Models → Favorite models** saves favorites on the selected daemon. Desktop, Web and Mobile share the same list. New lists start empty. Add favorites manually. Clients ignore old local favorites. Changes appear on other devices when they return to the foreground or refresh within 30 seconds while active.
 
 Under **Settings → Models → Web search**, choose Tavily or DeepSeek for the selected host and save its search API key. Leaving a key blank keeps its stored value. To remove the old provider’s key when switching, select its **Clear saved API key** option before saving. New native workers use the saved settings. When an agent registers a session completion watch, **Background notifications** shows the watched session and lets you cancel a pending watch.
 

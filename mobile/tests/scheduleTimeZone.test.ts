@@ -10,7 +10,7 @@ test("a local time skipped by a daylight-saving jump is refused", () => {
     process.stdout.write(JSON.stringify([parseRunAt("2027-03-14 02:30"), parseRunAt("2027-03-14 03:30")]));
   `;
   const result = spawnSync(process.execPath, ["--import", "tsx", "-e", script], {
-    cwd: new URL("..", import.meta.url).pathname,
+    cwd: new URL("..", import.meta.url),
     env: { ...process.env, TZ: "America/New_York" },
     encoding: "utf8",
   });

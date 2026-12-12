@@ -297,6 +297,7 @@ function hostClient(failDev = false, initialState = emptyState, sync?: () => Pro
         activeHost = String(args[0]);
         return undefined as T;
       }
+      if (channel === "daemon:model-favorites") return [] as T;
       if (channel === "daemon:get-config") return { baseUrl: "http://127.0.0.1:8766", token: "" } as T;
       if (channel === "desktop:get-state") return state as T;
       if (channel === "desktop:sync-state" && sync) { state = await sync(); return state as T; }
@@ -1024,12 +1025,12 @@ test("a failed host switch keeps the current host and its restored selection", a
 
 test("refreshing Codex in Settings updates the mounted composer without mismatching its selected model and effort", async () => {
   const restore = installDom();
-  localStorage.setItem("zotigo.model-favorites.v1:local", JSON.stringify([{ agent: "codex", model: "model-b", reasoningEffort: "high" }]));
   const client = hostClient();
   const capabilities = { profiles: false, models: true, steering: true, approvals: false };
   let preparations = 0;
   let updatedCatalog = false;
   const api = { ...client.api,
+    modelFavorites: async () => [{ agent: "codex" as const, model: "model-b", reasoningEffort: "high" }],
     getAgents: async () => ({ default_agent: "codex" as const, agents: [{ id: "codex" as const, label: "Codex", availability: "installed" as const, capabilities }] }),
     prepareCodex: async () => {
       preparations++;

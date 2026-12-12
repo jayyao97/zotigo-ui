@@ -24,6 +24,7 @@ test("explicit settings destinations override the workbench host without changin
     for await (const _chunk of request) { /* Consume the real HTTP request body. */ }
     received.push({host,url:request.url!,auth:request.headers.authorization});
     const data = request.url === "/updates" ? {component:"daemon",version:"1.0.0",commit:host,custom:false,channel:"stable",phase:"idle"}
+      : request.url === "/config/models/favorites" ? {items:[]}
       : request.url === "/config/models/test" ? {ok:true} : {revision:"r",default_profile:"",profiles:[]};
     response.setHeader("Content-Type","application/json");response.end(JSON.stringify({code:"ok",data}));
   }));
@@ -39,19 +40,21 @@ test("explicit settings destinations override the workbench host without changin
     const replies = await withConnection(outside, () => Promise.all([
       service.invoke("updates:component",["daemon","check",null,hosts[1].id]),
       service.invoke("daemon:get-model-settings",[hosts[1].id]),
+      service.invoke("daemon:model-favorites",[hosts[1].id]),
+      service.invoke("daemon:model-favorites",[hosts[1].id, { action: "add", items: [{agent:"zotigo",profile:"dev"}] }]),
       service.invoke("daemon:update-model-settings",[change,hosts[1].id]),
       service.invoke("daemon:test-model-settings",[change,hosts[1].id]),
       service.invoke("updates:component",["daemon","status"]),
     ]));
     assert.ok(replies.every(reply=>reply.ok),JSON.stringify(replies));
-    assert.equal(received.filter(r=>r.host==="second" && r.auth==="Bearer secret-1").length,4);
+    assert.equal(received.filter(r=>r.host==="second" && r.auth==="Bearer secret-1").length,6);
     assert.deepEqual(received.filter(r=>r.host==="first"),[{host:"first",url:"/updates",auth:"Bearer secret-0"}]);
     const rejected = await service.invoke("daemon:get-model-settings",["missing-host"]);
     assert.equal(rejected.ok,false);
-    assert.equal(received.length,5,"unknown hosts must not fall back to the active host");
+    assert.equal(received.length,7,"unknown hosts must not fall back to the active host");
     // Usage is read from the chosen host; this fake daemon's reply shape does not matter here.
     await withConnection(outside, () => service.invoke("usage:activity",[{timeZone:"UTC",from:"2026-11-01",to:"2026-11-02"},hosts[1].id]));
-    assert.deepEqual(received.slice(5).map(r=>[r.host,r.url.split("?")[0],r.auth]),[["second","/usage/activity","Bearer secret-1"]]);
+    assert.deepEqual(received.slice(7).map(r=>[r.host,r.url.split("?")[0],r.auth]),[["second","/usage/activity","Bearer secret-1"]]);
   } finally {
     service.dispose();
     await Promise.all(daemons.map(daemon=>new Promise<void>(resolve=>daemon.close(()=>resolve()))));
@@ -903,4 +906,23 @@ test("creation selects the session without starting a worker or sending a messag
       const closed = once(daemon, "close"); daemon.close(); daemon.closeAllConnections(); await closed;
     }
   }
+});
+
+test("favorites bound both reads and writes and never replay a timed-out mutation", async (t) => {
+  const service = createApplicationService(platform(), () => {});
+  const deadlines = t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort());
+  const methods: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    methods.push(init.method ?? "GET");
+    init.signal?.throwIfAborted();
+    return Response.json({ code: "ok", data: { items: [] } });
+  });
+  try {
+    const read = await service.invoke("daemon:model-favorites", ["local"]);
+    const write = await service.invoke("daemon:model-favorites", ["local", { action: "add", items: [{ agent: "zotigo", profile: "dev" }] }]);
+    assert.equal(read.ok, false);
+    assert.equal(write.ok, false);
+    assert.deepEqual(methods, ["GET", "PUT"]);
+    assert.deepEqual(deadlines.mock.calls.map(call => call.arguments[0]), [30_000, 30_000]);
+  } finally { service.dispose(); }
 });

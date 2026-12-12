@@ -140,7 +140,7 @@ export function HostPicker({
         })}
       >
         <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.green }} />
-        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 14, fontWeight: "500", maxWidth: 240 }}>
+        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 14, fontWeight: "500", flexShrink: 1, maxWidth: 240 }}>
           {current?.name ?? client.connection.name}
         </Text>
         <ChevronDown size={14} color={colors.muted} />

@@ -234,7 +234,7 @@ export function ConversationOptions({
             key={`${session.agent}:${session.model}:${session.profile}:${session.reasoning_effort}`}
             agents={agents?.agents ?? [{ id: "zotigo", label: t("app.zotigo"), models: [] }]}
             profiles={profiles}
-            profilesLoading={!profiles && !error}
+            profilesLoading={!error && (session.agent === "codex" ? !agents : !profiles)}
             fixedAgent={session.agent}
             value={
               session.agent === "codex"
