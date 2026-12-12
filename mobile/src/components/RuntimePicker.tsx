@@ -1,7 +1,7 @@
 import { stateLabel } from "@zotigo/shared/i18n/display";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -31,6 +31,7 @@ export function RuntimePicker({
   disabled,
   onConfirm,
   confirmLabel,
+  addingFavorite = false,
   profilesLoading = false,
   onConfigureModels,
 }: {
@@ -44,13 +45,12 @@ export function RuntimePicker({
   disabled: boolean;
   onConfirm: (value: ModelFavorite) => void;
   confirmLabel?: string;
+  addingFavorite?: boolean;
 }) {
   useLocale();
   const client = useDaemon();
-  const favorites = useModelFavorites(client.connection.id);
-  const [tab, setTab] = useState<"favorites" | AgentKind>(
-    favorites.items.length ? "favorites" : value.agent,
-  );
+  const favorites = useModelFavorites(client);
+  const [chosenTab, setChosenTab] = useState<"favorites" | AgentKind>();
   const [picked, setPicked] = useState(value);
   const { height } = useWindowDimensions();
   const models = agents.find((a) => a.id === "codex")?.models ?? [];
@@ -71,21 +71,21 @@ export function RuntimePicker({
     }
   }, [agents, profiles, picked, fixedAgent]);
   const saved = favorites.items.filter(valid);
-  const tabChosen = useRef(false);
-  useEffect(() => {
-    if (!tabChosen.current && favorites.ready && saved.length) {
-      setTab("favorites");
-      tabChosen.current = true;
-    }
-  }, [favorites.ready, saved.length]);
+  // Only default to compatible favorites until the user makes a choice.
+  const tab = chosenTab ?? (!addingFavorite && saved.length ? "favorites" : value.agent);
+  const alreadyAdded = addingFavorite && saved.some(item => favoriteKey(item) === favoriteKey(picked));
+  const canConfirm = !disabled && valid(picked) && !alreadyAdded;
+  function pick(choice: ModelFavorite) {
+    setChosenTab(tab);
+    setPicked(choice);
+  }
   function selectTab(next: typeof tab) {
-    tabChosen.current = true;
-    setTab(next);
+    setChosenTab(next);
     if (next === "favorites" || next === picked.agent) return;
     setPicked(defaultModelChoice(next, agents, profiles));
   }
   const tabs = [
-    "favorites" as const,
+    ...(addingFavorite ? [] : ["favorites" as const]),
     ...agents
       .filter((a) => !fixedAgent || a.id === fixedAgent)
       .map((a) => a.id),
@@ -106,6 +106,7 @@ export function RuntimePicker({
             key={tabValue}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === tabValue }}
+            aria-selected={tab === tabValue}
             disabled={disabled}
             onPress={() => selectTab(tabValue)}
             style={{
@@ -134,8 +135,8 @@ export function RuntimePicker({
         {unavailableAgents.map(agent => <Notice key={agent.id} text={`${agent.label}: ${agent.reason ?? t("favoriteModelSettings.codexUnavailable")}`} error />)}
         {tab === "favorites" && (
           <>
-            {!saved.length && (
-              <Notice text={t("mobile.noAvailableFavoritesManageFavoritesInSettingsModelsAndFavorites")} />
+            {!favorites.error && !saved.length && (
+              favorites.ready && !profilesLoading ? <Notice text={t("mobile.noAvailableFavorites")} /> : <Loading />
             )}
             {saved.map((f) => (
               <ChoiceRow
@@ -148,7 +149,7 @@ export function RuntimePicker({
                 }
                 selected={favoriteKey(f) === favoriteKey(picked)}
                 disabled={disabled}
-                onPress={() => setPicked(f)}
+                onPress={() => pick(f)}
               />
             ))}
           </>
@@ -163,7 +164,7 @@ export function RuntimePicker({
                 selected={picked.agent === "codex" && picked.model === m.id}
                 disabled={disabled}
                 onPress={() =>
-                  setPicked({
+                  pick({
                     agent: "codex",
                     model: m.id,
                     reasoningEffort: compatibleReasoningEffort(
@@ -203,7 +204,7 @@ export function RuntimePicker({
                   picked.agent === "zotigo" && picked.profile === p.name
                 }
                 disabled={disabled}
-                onPress={() => setPicked({ agent: "zotigo", profile: p.name })}
+                onPress={() => pick({ agent: "zotigo", profile: p.name })}
               />
             ))}
           </>
@@ -218,12 +219,13 @@ export function RuntimePicker({
                 <Pressable
                   key={stateLabel(e)}
                   accessibilityRole="radio"
+                  aria-checked={picked.reasoningEffort === e}
                   accessibilityState={{
                     checked: picked.reasoningEffort === e,
                     disabled,
                   }}
                   disabled={disabled}
-                  onPress={() => setPicked({ ...picked, reasoningEffort: e })}
+                  onPress={() => pick({ ...picked, reasoningEffort: e })}
                   style={{
                     minHeight: 44,
                     paddingHorizontal: 12,
@@ -253,8 +255,8 @@ export function RuntimePicker({
       </ScrollView>
       <Pressable
         accessibilityRole="button"
-        disabled={disabled || !valid(picked)}
-        accessibilityState={{ disabled: disabled || !valid(picked) }}
+        disabled={!canConfirm}
+        accessibilityState={{ disabled: !canConfirm }}
         onPress={() => onConfirm(picked)}
         style={{
           minHeight: 44,
@@ -263,14 +265,14 @@ export function RuntimePicker({
           padding: 10,
           borderRadius: 14,
           backgroundColor: colors.text,
-          opacity: disabled || !valid(picked) ? 0.4 : 1,
+          opacity: !canConfirm ? 0.4 : 1,
         }}
       >
         <Text
           numberOfLines={1}
           style={{ color: colors.background, fontWeight: "500" }}
         >
-          {confirmLabel ??
+          {alreadyAdded ? t("favoriteModelSettings.alreadyAdded") : confirmLabel ??
             t("mobile.useValue", {p0: picked.agent === "codex" ? picked.model : picked.profile})}
         </Text>
       </Pressable>

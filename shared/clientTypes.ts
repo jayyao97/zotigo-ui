@@ -356,6 +356,7 @@ export interface ClientApi {
   /** Optional daemon capabilities from GET /health, such as "session_titles". */
   getDaemonFeatures?(): Promise<string[]>;
   getProfiles(workingDirectory?: string, scope?: "global", hostId?: string): Promise<ProfilesResponse>;
+  modelFavorites(hostId: string, change?: import("./modelFavorites").FavoritesChange): Promise<import("./modelFavorites").ModelFavorite[]>;
   getModelSettings(hostId?: string): Promise<import("./modelSettings").ModelSettings>;
   updateComponent(target: "client" | "daemon", action: import("./updates").UpdateAction, channel?: import("./updates").UpdateChannel, hostId?: string, interruptBackgroundTasks?: boolean): Promise<import("./updates").UpdateStatus>;
   updateModelSettings(change: import("./modelSettings").SettingsUpdate, hostId?: string): Promise<import("./modelSettings").ModelSettings>;

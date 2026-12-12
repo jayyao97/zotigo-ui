@@ -89,12 +89,17 @@ export function FavoriteModelSettings({ hostName, targetHost, profileRevision, o
       </div>
       {codexWarning && <div className="settings-row" role="alert">{codexWarning}</div>}
       {refreshed && <div className="settings-row" role="status"><span><small>{t("favorites.refreshed", { count: models.length })}{agents.find((item) => item.id === "codex")?.version ? t("favoriteModelSettings.runtime", { p0: agents.find((item) => item.id === "codex")!.version ?? "" }) : ""}</small></span></div>}
-      {favorites.items.length === 0 && <div className="settings-row"><span><small>{t("favoriteModelSettings.noFavoriteModelsYet")}</small></span></div>}
+      {favorites.error && <div className="settings-row" role="alert">{favorites.error}
+        <button type="button" className="settings-secondary-button" onClick={() => void favorites.refresh()}>{t("app.retry2")}</button>
+      </div>}
+      {!favorites.error && favorites.items.length === 0 && <div className="settings-row"><span><small>
+        {favorites.ready ? t("favoriteModelSettings.noFavoriteModelsYet") : t("favorites.loading")}
+      </small></span></div>}
       {favorites.items.map((item) => <div className="settings-row" key={favoriteKey(item)}>
         <span><strong>{label(item)}</strong><small>{item.agent === "codex" ? t("app.codex") : t("app.zotigo")}</small></span>
-        <button type="button" className="settings-secondary-button" aria-label={t("favoriteModelSettings.removeFavorite", { p0: label(item) })} onClick={() => favorites.toggle(item)}>{t("favoriteModelSettings.remove")}</button>
+        <button type="button" className="settings-secondary-button" aria-label={t("favoriteModelSettings.removeFavorite", { p0: label(item) })} disabled={!favorites.ready} onClick={() => void favorites.toggle(item)}>{t("favoriteModelSettings.remove")}</button>
       </div>)}
-      <form className="settings-favorite-form" onSubmit={(event) => { event.preventDefault(); if (valid && !exists && !loading && !error && !profileError) favorites.toggle(favorite); }}>
+      <form className="settings-favorite-form" onSubmit={(event) => { event.preventDefault(); if (favorites.ready && valid && !exists && !loading && !error && !profileError) favorites.toggle(favorite); }}>
         <h3>{t("favoriteModelSettings.addFavorite")}</h3>
         {loading ? <p role="status">{t("favoriteModelSettings.loadingModels")}</p> : (error || profileError) ? <p role="alert">{error || profileError} <button type="button" onClick={() => setRetry((value) => value + 1)}>{t("app.retry2")}</button></p> : <>
           <div className="settings-favorite-fields">
@@ -104,7 +109,7 @@ export function FavoriteModelSettings({ hostName, targetHost, profileRevision, o
               <label>{t("app.thinking")}<select value={effort} onChange={(event) => setEffort(event.target.value)}>{selectedModel?.supported_reasoning_efforts.map((value) => <option key={value} value={value}>{stateLabel(value)}</option>)}</select></label>
             </> : <label>{t("app.profile")}<select value={profile} onChange={(event) => setProfile(event.target.value)}>{profiles.map((item) => <option key={item.name}>{item.name}</option>)}</select></label>}
           </div>
-          <button type="submit" className="settings-secondary-button" disabled={!valid || exists}>{exists ? t("favoriteModelSettings.alreadyAdded") : t("favoriteModelSettings.addFavorite")}</button>
+          <button type="submit" className="settings-secondary-button" disabled={!favorites.ready || !valid || exists}>{exists ? t("favoriteModelSettings.alreadyAdded") : t("favoriteModelSettings.addFavorite")}</button>
         </>}
       </form>
     </div>

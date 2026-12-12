@@ -72,10 +72,23 @@ try {
   // The fixture remembers Home as the last device, so launch connects directly.
   await bodyIncludes('Home: Multi-host mobile architecture'); await shot('01-home');
   checks.push('Last-used device connects on launch and Home renders populated data');
+  await click('Activity view'); await bodyIncludes('Unread'); await bodyIncludes('Search all sessions');
+  await wait(`!document.body.innerText.includes('Fix keyboard safe-area handling · 4')`, 'unpinned Channel hidden by default');
+  await click('Channel sessions in activity view'); await click('All sessions');
+  await bodyIncludes('Fix keyboard safe-area handling · 4');
+  await shot('01-activity');
+  await click('Channel sessions in activity view'); await click('Pinned only');
+  await bodyIncludes('Implement persistent drafts');
   await click('Implement persistent drafts');
   await wait(`[...document.querySelectorAll('[role="alert"]')].some(e => e.textContent.includes('Session error') && e.textContent.includes('Model provider refused this request: example explanation.'))`, 'failed turn shows the session error heading and provider explanation');
   await shot('01a-provider-refusal');
-  await back();
+  await back(); await bodyIncludes('Search all sessions');
+  await click('Search all sessions');
+  await wait(`!!document.querySelector('[aria-label="Search sessions and projects"]')`, 'return to full catalog search');
+  await input('Search sessions and projects', 'handling · 8');
+  await bodyIncludes('Fix keyboard safe-area handling · 8');
+  await click('Cancel'); await bodyIncludes('Home: Multi-host mobile architecture');
+  checks.push('Activity filters Channel sessions, opens conversations and finds older sessions through search');
   await click('Switch device'); await bodyIncludes('Work Linux'); await shot('01b-device-switcher');
   // A device that does not answer must not trap the user: every row stays usable while it connects.
   await evaluate(`__ZOTIGO_PREVIEW__.fault('work','unreachable')`);
@@ -131,6 +144,26 @@ try {
   for (const row of ['Model profiles', 'Favorite models', 'Runtime status']) {
     await click(row);
     await wait(`[...document.querySelectorAll('[role="heading"]')].some(e => e.getClientRects().length && e.textContent.trim() === ${JSON.stringify(row)})`, 'screen titled ' + row);
+    if (row === "Favorite models") {
+      await bodyIncludes("shared across devices");
+      await click("Add favorite");
+      await wait(`${visibleButtons}.filter(e => e.textContent.trim() === 'Add favorite').length >= 2`, "add favorite sheet");
+      await evaluate(`${visibleButtons}.filter(e => e.textContent.trim() === 'Add favorite').at(-1).click()`);
+      await wait(`!!document.querySelector('[aria-label^="Remove favorite"]')`, "favorite added");
+      await shot("02b-favorites");
+      await click("Add favorite"); await bodyIncludes("Already added");
+      assert.equal(await evaluate(`[...document.querySelectorAll('[role="tab"]')].some(e => e.textContent === 'Favorites')`), false);
+      await click("high");
+      await evaluate(`${visibleButtons}.filter(e => e.textContent.trim() === 'Add favorite').at(-1).click()`);
+      await wait(`document.querySelectorAll('[aria-label^="Remove favorite"]').length === 2`, "different efforts can be saved");
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[aria-label^="Remove favorite"]')].map(e => e.getAttribute("aria-label"))`),
+        ["Remove favorite gpt-5.3-codex · medium", "Remove favorite gpt-5.3-codex · high"], "remove labels distinguish effort");
+      for (const count of [1, 0]) {
+        await evaluate(`document.querySelector('[aria-label^="Remove favorite"]').click()`);
+        await wait(`document.querySelectorAll('[aria-label^="Remove favorite"]').length === ${count}`, "favorite removed");
+      }
+      checks.push("Adding favorites excludes duplicates and supports distinct efforts");
+    }
     if (row === "Model profiles") {
       await bodyIncludes("Web search");
       await click("Search provider"); await click("DeepSeek"); await click("Save");
@@ -202,6 +235,16 @@ try {
   checks.push('Async question can be answered during its turn');
   // A new conversation offers the same attachment sources as a conversation.
   await click('New conversation');
+  await evaluate(`window.releaseFavorites = __ZOTIGO_PREVIEW__.holdFavoriteRead('home'); __ZOTIGO_PREVIEW__.takeRequests('/config/models/favorites')`);
+  await click('gpt-5.3-codex');
+  await wait(`__ZOTIGO_PREVIEW__.takeRequests('/config/models/favorites') > 0`, 'picker requests favorites');
+  await click('high');
+  await evaluate(`window.releaseFavorites([{agent:'zotigo', profile:'balanced'}])`);
+  await delay(350);
+  await wait(`[...document.querySelectorAll('[role="radio"][aria-checked="true"]')].some(e => e.textContent === 'high')`, 'delayed favorites leave the selected effort visible');
+  await click('Use gpt-5.3-codex');
+  await bodyIncludes('gpt-5.3-codex · high');
+  checks.push("A delayed favorites response preserves a manual effort choice");
   await click('Attach');
   for (const source of ['Photo library', 'Take photo', 'Choose file'])
     await wait(`${visibleButtons}.some(e => e.textContent.trim().startsWith(${JSON.stringify(source)}))`, 'new conversation offers ' + source);
@@ -212,6 +255,13 @@ try {
   await back();
   await bodyIncludes('Home: Multi-host mobile architecture');
   checks.push('New conversation offers photo library, camera and files, like a conversation');
+  await click('Implement persistent drafts');
+  await click('gpt-5.3-codex');
+  await wait(`document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Codex'`, 'an incompatible favorite does not open an empty tab');
+  await evaluate(`[...document.querySelectorAll('[role="tab"]')].find(e => e.textContent === 'Favorites').click()`);
+  await bodyIncludes('No available favorites. Manage favorites in Settings → Favorite models.');
+  await click('Close sheet'); await delay(400); await back();
+  checks.push('Codex sessions ignore incompatible cached favorites and can open the empty list');
   await click('Collapse Zotigo Mobile');
   assert.equal(await evaluate(`${visibleButtons}.some(e => e.getAttribute('aria-label') === 'New conversation in iOS client · feature/mobile')`), false);
   await shot('02b-project-collapsed');
@@ -329,6 +379,13 @@ try {
   await click('Settings'); await bodyIncludes('Model profiles'); await back(); await delay(500);
   assert.equal(await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/catalog/navigation')`), 0, 'navigating on iPad does not reload the sidebar');
   await shot('13-ipad-sidebar');
+  await click('Activity view'); await bodyIncludes('Search all sessions');
+  await click('Implement persistent drafts'); await wait(`!!document.querySelector('[aria-label="Message"]')`, 'activity opens iPad detail');
+  await bodyIncludes("Search all sessions"); await shot('13a-ipad-activity');
+  await click('Back to projects'); await bodyIncludes('Projects');
+  assert.ok(await evaluate(`!!document.querySelector('[aria-label="Message"]')`), 'switching the sidebar preserves the open conversation');
+  await back();
+  checks.push('iPad keeps Activity in the sidebar while opening a conversation');
   checks.push('iPad sidebar is not reloaded by opening and leaving detail screens');
   // A change made in a detail screen shows in the sidebar at once.
   await click('Implement persistent drafts'); await wait(`!!document.querySelector('[aria-label="Message"]')`, 'conversation opens');

@@ -1,3 +1,7 @@
+import { activityCutoff } from "@zotigo/shared/recentConversations";
+import { inActivity, type ChannelMode } from "./activity";
+import { sessionId } from "./catalog";
+import { parseFavoritesResponse, type FavoritesChange } from "@zotigo/shared/modelFavorites";
 import { usableContextUsage } from "@zotigo/shared/contextUsage";
 import { hostRequestHeaders, resolveHostHeaders, type HostHeader } from "@zotigo/shared/hostHeaders";
 import { parseModelSettings, parseSettingsUpdate, type SettingsUpdate, parseModelSettingsChange, type ModelSettingsChange, type ModelTestResult } from "@zotigo/shared/modelSettings";
@@ -530,10 +534,32 @@ export class DaemonClient {
         ? this.mergeSessionReadState(entry.runtime)
         : entry.runtime,
     }));
+  // Home already reads the catalog for search and the workspace tree. Ask the
+  // daemon only about eligible IDs so Channel membership never needs to be inferred.
+  async activitySessions(catalog: D.CatalogSessionProjection[], channel: ChannelMode, signal?: AbortSignal) {
+    const cutoff = activityCutoff(Date.now());
+    const candidates = catalog.filter(item => inActivity(item, cutoff));
+    if (channel === "all" || !candidates.length) return { sessions: candidates, supported: true };
+    const allowed = new Set<string>();
+    for (let start = 0; start < candidates.length; start += 100) {
+      if (signal?.aborted || this.signal.aborted) throw new Error("Activity request cancelled");
+      const ids = candidates.slice(start, start + 100).map(sessionId);
+      const query = new URLSearchParams({ page: "true", channel, limit: String(ids.length), ids: ids.join(",") });
+      const page = await this.request<{ query_version?: number; sessions: D.CatalogSessionProjection[] }>(
+        "/catalog/sessions?" + query, "GET", undefined, signal,
+      );
+      // Older daemons ignore the paging parameters and return their full catalog.
+      if (page.query_version !== 1) return { sessions: candidates, supported: false };
+      for (const item of page.sessions) allowed.add(sessionId(item));
+    }
+    return { sessions: candidates.filter(item => allowed.has(sessionId(item))), supported: true };
+  }
   session = async (id: string) =>
     this.mergeSessionReadState(
       await this.request<D.ZotigoSession>(`/sessions/${enc(id)}`),
     );
+  modelFavorites = async (change?: FavoritesChange) =>
+    parseFavoritesResponse(await this.request("/config/models/favorites", change ? "PUT" : "GET", change));
   getModelSettings = async () => parseModelSettings(await this.request("/config/models"));
   updateModelSettings = async (change: SettingsUpdate) =>
     parseModelSettings(await this.request("/config/models", "PUT", parseSettingsUpdate(change)));

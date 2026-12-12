@@ -92,6 +92,8 @@ curl -fsSL https://raw.githubusercontent.com/jayyao97/zotigo-ui/master/install.s
 - 文件面板：浏览和编辑文本文件、Markdown 预览，以及图片和视频查看器。
 - 远程主机：保存多个 daemon，并在它们之间切换。
 - 频道：把飞书/Lark 机器人连接到工作区或会话。
+- 连接同一个 daemon 的 Desktop、Web 和 Mobile 共享模型收藏。
+- 点击 Desktop、Web 或 iOS 的铃铛，可以跨项目查看未读和最近会话。
 - 设置：模型、token 用量、应用内更新（正式版或开发版更新渠道），以及界面语言（English 和简体中文）。
 - 搜索面板、会话内查找，以及对选中文本的翻译。
 

@@ -12,7 +12,7 @@ import { Action, colors, errorText, space, styles } from "../../components/ui";
 // and changes only if the answer differs. Only the first load and pull to
 // refresh show progress.
 export function useCatalogLoad<T>(
-  load: () => Promise<T>,
+  load: (signal: AbortSignal) => Promise<T>,
   poll = false,
   /** Refreshes quietly after a change made through this connection. */
   changes?: DaemonClient,
@@ -25,6 +25,7 @@ export function useCatalogLoad<T>(
   // The ticket of the request in flight, if any; a quiet refresh skips while
   // the current one is still out.
   const pending = useRef(0);
+  const request = useRef<AbortController | null>(null);
   const loaded = useRef(false);
   const refresh = useCallback(
     async (silent = false, fresh = false) => {
@@ -33,12 +34,15 @@ export function useCatalogLoad<T>(
       if (silent && !fresh && pending.current === generation.current && pending.current) return;
       const ticket = ++generation.current;
       pending.current = ticket;
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
       if (!silent) {
         setLoading(true);
         setError("");
       }
       try {
-        const result = await load();
+        const result = await load(controller.signal);
         if (active.current && ticket === generation.current) {
           loaded.current = true;
           setData(result);
@@ -69,6 +73,7 @@ export function useCatalogLoad<T>(
       active.current = false;
       // Its answer would be dropped, so a return starts a fresh one.
       generation.current++;
+      request.current?.abort();
       setLoading(false);
     };
   }, [refresh, poll, changes]);

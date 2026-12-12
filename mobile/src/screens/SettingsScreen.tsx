@@ -83,11 +83,11 @@ function ModelRows() {
   useLocale();
   const client = useDaemon();
   const nav = useNavigation<NativeStackNavigationProp<Routes>>();
-  const favorites = useModelFavorites(client.connection.id);
+  const favorites = useModelFavorites(client);
   return <Section title={t("mobileUi.modelsGroup")}>
     <ListGroup>
       <ListRow icon={Cpu} title={t("mobileUi.modelProfiles")} onPress={() => nav.navigate("Profiles")} />
-      <ListRow icon={Star} title={t("favoriteModelSettings.favoriteModels")} value={String(favorites.items.length)} onPress={() => nav.navigate("Models")} />
+      <ListRow icon={Star} title={t("favoriteModelSettings.favoriteModels")} value={favorites.error ? t("favorites.unavailable") : favorites.ready ? String(favorites.items.length) : "…"} onPress={() => nav.navigate("Models")} />
       <ListRow icon={Terminal} title={t("mobileUi.runtimeStatus")} onPress={() => nav.navigate("RuntimeSettings")} />
     </ListGroup>
   </Section>;
@@ -167,7 +167,7 @@ export function ModelsScreen() {
   const route = useRoute();
   const nav = useNavigation<NativeStackNavigationProp<Routes>>();
   const section = route.name;
-  const favorites = useModelFavorites(client.connection.id);
+  const favorites = useModelFavorites(client);
   const [adding, setAdding] = useState(false);
   const [health, setHealth] = useState<HealthResponse>();
   const [agents, setAgents] = useState<AgentCatalogResponse>();
@@ -234,8 +234,8 @@ export function ModelsScreen() {
         <>
           <Section
             title={t("conversationComposer.favorites")}
-            footer={t("mobile.shownFirstInTheModelPickerSavedLocallyForValue", {
-              p0: client.connection.name,
+            footer={t("favorites.savedFor", {
+              host: client.connection.name,
             })}
           >
             <ListGroup>
@@ -252,7 +252,9 @@ export function ModelsScreen() {
                     <IconButton
                       icon={Star}
                       label={t("favoriteModelSettings.removeFavorite", {
-                        p0: f.agent === "codex" ? f.model : f.profile,
+                        p0: f.agent === "codex"
+                          ? [f.model, stateLabel(f.reasoningEffort)].filter(Boolean).join(" · ")
+                          : f.profile,
                       })}
                       disabled={!favorites.ready}
                       onPress={() => void favorites.toggle(f)}
@@ -264,11 +266,12 @@ export function ModelsScreen() {
                 icon={Plus}
                 title={t("favoriteModelSettings.addFavorite")}
                 chevron={false}
-                disabled={busy || !agents || !favorites.ready}
+                disabled={busy || !agents?.agents.length || !favorites.ready}
                 onPress={() => setAdding(true)}
               />
             </ListGroup>
             <Notice text={favorites.error} error />
+            {!!favorites.error && <Action label={t("mobile.refresh")} onPress={() => void favorites.refresh()} />}
           </Section>
           <Section title={t("mobile.modelCatalog")}>
             <ListGroup>
@@ -356,7 +359,10 @@ export function ModelsScreen() {
             unavailableAgents={agents?.unavailable_agents}
             agents={agents?.agents ?? []}
             profiles={profiles}
-            value={{ agent: "codex", model: "", reasoningEffort: "medium" }}
+            addingFavorite
+            value={agents?.agents.some(a => a.id === "codex")
+              ? { agent: "codex", model: "", reasoningEffort: "medium" }
+              : { agent: "zotigo", profile: "" }}
             disabled={!favorites.ready || busy}
             confirmLabel={t("favoriteModelSettings.addFavorite")}
             onConfirm={(favorite) => {

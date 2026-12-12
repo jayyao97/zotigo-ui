@@ -1,3 +1,4 @@
+import { parseFavoritesChange, parseFavoritesResponse } from "../../shared/modelFavorites";
 import { parseUpdateStatus, type UpdateAction, type UpdateChannel } from "../../shared/updates";
 import { parseModelSettings, type SettingsUpdate, type ModelSettingsChange, type ModelTestResult } from "../../shared/modelSettings";
 import { attachmentReference, type MessageFileInput } from "../../shared/messageFiles";
@@ -196,4 +197,13 @@ export async function listDaemonDirectory(input: { path: string; purpose: "files
     if (error instanceof ZotigodRequestError && error.status === 404) throw new Error("Update this daemon to support directory browsing.");
     throw error;
   }
+}
+
+export async function modelFavorites(change?: unknown) {
+  const options = change === undefined ? {} : {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(parseFavoritesChange(change)),
+  };
+  return parseFavoritesResponse(await requestJSON("/config/models/favorites", { ...options, signal: AbortSignal.timeout(30_000) }));
 }

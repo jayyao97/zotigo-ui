@@ -1,3 +1,4 @@
+import { favoriteKey, type ModelFavorite, type FavoritesChange } from "@zotigo/shared/modelFavorites";
 import type { ModelSettings, SettingsUpdate } from "@zotigo/shared/modelSettings";
 import { pickedImageInput } from "../../src/core/imageInput";
 import { attachmentPng } from "./attachment";
@@ -25,6 +26,8 @@ type Fault =
   // A daemon with no channel rows encodes its Go nil slices as null.
   | "channels-empty";
 type HostState = {
+  favorites?: ModelFavorite[];
+  favoriteRead?: Promise<void>;
   schedules?: import("@zotigo/shared/schedules").Schedule[];
   repositories?: import("@zotigo/shared/clientTypes").ManagedRepository[];
   cancelledNotifications?: Set<string>;
@@ -644,10 +647,25 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
   if (path === "/usage/sessions") return envelope(usageSessions(host, url.searchParams));
   if (path === "/catalog/sessions" && url.searchParams.get("ids")) {
     const ids = url.searchParams.get("ids")!.split(",");
-    return envelope({ query_version: 1, sessions: ids.filter((id) => host.sessions.has(id)).map((id) => ({ ...projection(host, id), availability: "ready" })) });
+    // Session 4 is an unpinned Channel conversation.
+    const channel = url.searchParams.get("channel") ?? "all";
+    return envelope({ query_version: 1, sessions: ids.filter((id) => host.sessions.has(id) && (id !== "session-4" || channel === "all")).map((id) => ({ ...projection(host, id), availability: "ready" })) });
   }
   if (path === "/agents") return envelope(agents);
   if (path === "/agents/codex/prepare") return envelope(agents.agents[0]);
+  if (path === "/config/models/favorites") {
+    if (method === "GET") await host.favoriteRead;
+    const saved = new Map((host.favorites ?? []).map(item => [favoriteKey(item), item]));
+    if (method === "PUT") {
+      const change = body as unknown as FavoritesChange;
+      for (const item of change.items) {
+        if (change.action === "remove") saved.delete(favoriteKey(item));
+        else saved.set(favoriteKey(item), item);
+      }
+    }
+    host.favorites = [...saved.values()];
+    return envelope({ items: host.favorites });
+  }
   if (path === "/config/models/test") return envelope({ ok: true });
   if (path === "/config/models") {
     const settings = modelSettings[key];
@@ -1407,6 +1425,16 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
 };
 export const preview = {
   hosts: ["home", "work"],
+  holdFavoriteRead(key: "home" | "work") {
+    const host = hosts[key];
+    let release!: () => void;
+    host.favoriteRead = new Promise<void>(resolve => { release = resolve; });
+    return (items: ModelFavorite[]) => {
+      host.favorites = items;
+      host.favoriteRead = undefined;
+      release();
+    };
+  },
   /** How many times `path` was requested since the last call; resets the count. */
   takeRequests(path: string) {
     const count = requested.filter((value) => value === path).length;
