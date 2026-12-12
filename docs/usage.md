@@ -115,6 +115,9 @@ Session details are available from the details button at the top right.
 
 ## Conversations
 
+- Type `/` in Desktop, Web or Mobile to refresh the list of skills on the
+  connected daemon. Reopen the menu after moving a skill. Existing sessions
+  include skills from their workspace.
 - The composer sends in one of two modes: **steering** adds the message to the
   running turn, **queue** sends it after the turn finishes. ⌘Enter / Ctrl+Enter
   uses the other mode; the default is set in **Settings → General**.

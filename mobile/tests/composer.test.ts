@@ -8,6 +8,25 @@ import {
 } from "../src/core/composer";
 import { DaemonClient } from "../src/core/client";
 import type { Storage } from "../src/core/hosts";
+
+test("opening the skill menu refreshes global and session skills on older daemons", async () => {
+  const requests: URL[] = [];
+  const client = new DaemonClient(
+    { id: "home", name: "home", baseUrl: "https://home.test", token: "" },
+    async (url) => {
+      requests.push(new URL(url));
+      return Response.json({ code: "ok", data: { skills: [], diagnostics: [] } });
+    },
+  );
+  await client.skills();
+  await client.skills("sess_a&b");
+  assert.deepEqual(requests.map((url) => url.searchParams.get("session_id")), [null, "sess_a&b"]);
+  for (const url of requests) {
+    assert.equal(url.pathname, "/skills");
+    assert.equal(url.searchParams.get("force_reload"), "true");
+  }
+});
+
 test("references preserve the draft and serialize once into an immutable submission", async () => {
   const reference = {
     id: "ref-1",

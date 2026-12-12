@@ -443,7 +443,7 @@ export class DaemonClient {
     );
   skills = (id?: string) =>
     this.request<D.SkillsResponse>(
-      `/skills${id ? "?session_id=" + enc(id) : ""}`,
+      `/skills?force_reload=true${id ? "&session_id=" + enc(id) : ""}`,
     );
   projects = async () =>
     (await this.request<{ projects: D.CatalogProject[] }>("/projects"))
