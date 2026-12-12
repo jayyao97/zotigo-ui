@@ -308,6 +308,25 @@ try {
   checks.push('Fenced code has a native block with wrap/copy; Mermaid opens its offline diagram viewer');
   assert.equal(await evaluate(`${visibleButtons}.some(e => e.getAttribute('aria-label') === 'Select message text')`), false, 'No per-message source-selection buttons');
   checks.push('Inline native selection replaces source-sheet buttons; iOS menu actions require native verification');
+  const richFooter = `[...document.querySelectorAll('[aria-label="Copy message"]')].find(e => e.parentElement.parentElement.textContent.includes('Workspace checks'))`;
+  // VirtualizedList may have unmounted the recent turn while showing the tool result.
+  for (let i = 0; i < 12 && !await evaluate(`!!(${richFooter})`); i++) {
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 350, deltaX: 0, deltaY: -500 });
+    await delay(300);
+  }
+  await wait(`!!(${richFooter})`, 'user message with two tables');
+  await evaluate(`(${richFooter}).scrollIntoView({block:'center'})`);
+  await bodyIncludes('I’ll check the host boundary');
+  assert.ok(await evaluate(`(() => {
+    const footer = (${richFooter}).parentElement;
+    const bubble = footer.previousElementSibling;
+    const tables = [...bubble.querySelectorAll('div')].filter(e => getComputedStyle(e).overflowX === 'auto');
+    const reply = [...document.querySelectorAll('span,div')].find(e => e.textContent.startsWith('I’ll check the host boundary'));
+    return tables.length === 2 && tables.every(e => getComputedStyle(e).flexGrow === '0')
+      && bubble.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top
+      && footer.getBoundingClientRect().bottom <= reply?.getBoundingClientRect().top;
+  })()`), 'Tables keep intrinsic height and the user footer fits before the reply');
+  await shot('06d-user-tables'); checks.push('Multi-table user bubble, copy action and reply do not overlap');
   if (await evaluate(`${visibleButtons}.some(e => e.getAttribute('aria-label') === 'Jump to latest')`)) await click('Jump to latest');
   await wait(`!!document.querySelector('img[alt="Conversation attachment"]') || [...document.querySelectorAll('[role="img"]')].some(e => e.getAttribute('aria-label') === 'Conversation attachment')`, 'fixture image rendered'); await shot('07-attachment');
   // Headless Chrome opens the picker immediately; intercept the hidden input before it is clicked.

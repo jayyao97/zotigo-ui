@@ -105,7 +105,26 @@ function history(work: boolean): DisplayItem[] {
       content: [
         {
           type: "text",
-          text: `${prefix}: review the **multi-host mobile architecture** and improve reconnect reliability. Show the relevant changes before applying them.`,
+          text: `${prefix}: review the **multi-host mobile architecture** and improve reconnect reliability. Show the relevant changes before applying them.
+
+### Workspace checks
+
+| Workspace | Before | After |
+| --- | --- | --- |
+| Global | 44 | 7 |
+| Mobile | 41 | 7 |
+| CLI | 44 | 62 |
+
+### Refresh behavior
+
+| Action | Expected result |
+| --- | --- |
+| Open the skills menu | Read the current workspace from disk |
+| Switch devices | Refresh the available skills |
+| Open a new session | Use the selected workspace |
+
+- Check [client.ts](src/client.ts).
+- Verify the refresh behavior.`,
         },
         {
           type: "image",

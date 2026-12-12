@@ -159,6 +159,7 @@ const Code = memo(function Code({
       ) : (
         <ScrollView
           horizontal
+          style={{ flexGrow: 0 }}
           contentContainerStyle={{ padding: 12, paddingTop: 0 }}
         >
           {code}
@@ -343,7 +344,9 @@ function MarkdownTable({
       // Rounded, and an equal value bails out of the render: the sidebar
       // drag relays every visible row each frame.
       onLayout={(event) => setWidth(Math.round(event.nativeEvent.layout.width))}
-      style={{ marginVertical: 8 }}
+      // Horizontal ScrollViews grow vertically by default. In a shrink-to-fit
+      // bubble Yoga can then lay out the footer below the measured list cell.
+      style={{ marginVertical: 8, flexGrow: 0 }}
     >
       <View
         style={{
