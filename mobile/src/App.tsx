@@ -50,6 +50,7 @@ import {
 import { ChannelsScreen } from "./screens/ChannelsScreen";
 import { SchedulesScreen } from "./features/schedules/SchedulesScreen";
 import { UsageScreen } from "./features/usage/UsageScreen";
+import { DaemonUpdatesScreen } from "./screens/DaemonUpdatesScreen";
 import { NewSessionScreen } from "./screens/NewSessionScreen";
 import { ConversationScreen } from "./screens/ConversationScreen";
 const Stack = createNativeStackNavigator<Routes>();
@@ -485,6 +486,11 @@ export default function App() {
               name="Usage"
               component={UsageScreen}
               options={{ title: t("usage.title") }}
+            />
+            <Stack.Screen
+              name="DaemonUpdates"
+              component={DaemonUpdatesScreen}
+              options={{ title: t("updates.title") }}
             />
           </Stack.Navigator>
         </NavigationContainer>

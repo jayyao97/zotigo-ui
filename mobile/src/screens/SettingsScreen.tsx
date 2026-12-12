@@ -29,6 +29,7 @@ import FolderOpen from "lucide-react-native/icons/folder-open";
 import Radio from "lucide-react-native/icons/radio";
 import CalendarClock from "lucide-react-native/icons/calendar-clock";
 import ChartColumn from "lucide-react-native/icons/chart-column";
+import CircleArrowUp from "lucide-react-native/icons/circle-arrow-up";
 import type {
   AgentCatalogResponse,
   HealthResponse,
@@ -61,6 +62,7 @@ export function SettingsScreen({ connected = true }: { connected?: boolean }) {
         {connected && <ListRow icon={Radio} title={t("app.channels")} onPress={() => nav.navigate("Channels")} />}
         {connected && <ListRow icon={CalendarClock} title={t("app.scheduled")} onPress={() => nav.navigate("Schedules")} />}
         {connected && <ListRow icon={ChartColumn} title={t("usage.title")} onPress={() => nav.navigate("Usage")} />}
+        {connected && <ListRow icon={CircleArrowUp} title={t("updates.title")} onPress={() => nav.navigate("DaemonUpdates")} />}
         {connected && <SessionSync />}
       </ListGroup>
     </Section>

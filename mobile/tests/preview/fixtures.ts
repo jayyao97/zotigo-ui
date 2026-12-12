@@ -28,6 +28,17 @@ type Fault =
 type HostState = {
   favorites?: ModelFavorite[];
   favoriteRead?: Promise<void>;
+  /** The daemon's update job; each status read advances an applying job one step. */
+  update?: import("@zotigo/shared/updates").UpdateStatus;
+  /** Held update actions answer only once released (see holdUpdate). */
+  updateHolds?: Map<string, Promise<void>>;
+  /** The next request for an action fails with this HTTP status. */
+  updateFailures?: Map<string, number>;
+  updateCalls?: string[];
+  /** Keeps an applied update waiting for running work until cancelled. */
+  updateWaits?: boolean;
+  /** A cancel was accepted; the daemon's worker returns to "ready" before the next request, unseen by the client. */
+  updateCancelled?: boolean;
   schedules?: import("@zotigo/shared/schedules").Schedule[];
   repositories?: import("@zotigo/shared/clientTypes").ManagedRepository[];
   cancelledNotifications?: Set<string>;
@@ -539,6 +550,52 @@ function usageSessions(host: HostState, query: URLSearchParams) {
 }
 
 const envelope = (data: unknown) => Response.json({ code: "ok", data });
+// A managed daemon one development release behind; applying walks through
+// waiting, applying and verifying on successive status reads.
+async function updateResponse(host: HostState, method: string, body: Record<string, unknown>) {
+  const action = method === "GET" ? "status" : String(body.action);
+  (host.updateCalls ??= []).push(action);
+  const failing = host.updateFailures?.get(action);
+  if (failing) {
+    host.updateFailures!.delete(action);
+    return failure("Service unavailable", failing, "http_error");
+  }
+  // The daemon answers at once; a held request only reaches the client late.
+  const hold = host.updateHolds?.get(action);
+  const reply = answerUpdate(host, method, body);
+  if (hold) await hold;
+  return reply;
+}
+function answerUpdate(host: HostState, method: string, body: Record<string, unknown>) {
+  const status0 = host.update;
+  if (host.updateCancelled && status0?.phase === "waiting") {
+    host.updateCancelled = false;
+    status0.phase = "ready";
+  }
+  const target = { version: "0.0.5-dev.8", commit: "8f3c2a1b9d0e4f5a" };
+  const status = host.update ??= {
+    component: "daemon", version: "0.0.5-dev.7", commit: "2b7d9e0c4a1f3e6d", custom: false,
+    channel: "development", phase: "idle", checked_at: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(), target,
+  };
+  const steps = ["waiting", "applying", "verifying", "completed"] as const;
+  if (method === "GET") {
+    const at = steps.indexOf(status.phase as (typeof steps)[number]);
+    if (at >= 0 && at < steps.length - 1 && !(status.phase === "waiting" && host.updateWaits)) status.phase = steps[at + 1];
+    if (status.phase === "completed" && status.target) Object.assign(status, target, { target: undefined });
+    return envelope({ ...status });
+  }
+  if (body.action === "channel") status.channel = body.channel as "stable" | "development";
+  if (body.action === "check") status.checked_at = new Date().toISOString();
+  if (body.action === "prepare") status.phase = "ready";
+  if (body.action === "apply") status.phase = "waiting";
+  if (body.action === "cancel") {
+    // As the daemon: only a waiting update can be cancelled; an accepted
+    // cancel is recorded and still answers "waiting".
+    if (status.phase !== "waiting") return failure("no update is waiting", 409, "conflict");
+    host.updateCancelled = true;
+  }
+  return envelope({ ...status });
+}
 const failure = (message: string, status = 400, code = "fixture_error") =>
   Response.json({ code, message }, { status });
 function publish(host: HostState, id: string, event: SessionDisplayEvent) {
@@ -657,6 +714,9 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     return failure("Fixture: daemon token is invalid.", 401, "unauthorized");
   if (path === "/health")
     return envelope({ status: "ok", protocol_version: "1" });
+  // Work Linux runs a daemon that cannot update itself (not a managed install).
+  if (path === "/updates" && key === "work") return failure("updates unavailable", 501, "not_implemented");
+  if (path === "/updates") return updateResponse(host, method, body);
   // Work Linux runs an older daemon without scheduled tasks.
   if (path.startsWith("/schedules") && key === "work") return failure("Not found", 404, "not_found");
   if (path.startsWith("/schedules")) return scheduleResponse(host, path, method, body);
@@ -1444,6 +1504,28 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
 };
 export const preview = {
   hosts: ["home", "work"],
+  /** Holds the next `action` update request until the returned function is called. */
+  holdUpdate(key: "home" | "work", action: string) {
+    const holds = (hosts[key].updateHolds ??= new Map());
+    let release!: () => void;
+    holds.set(action, new Promise<void>(resolve => { release = resolve; }));
+    return () => { holds.delete(action); release(); };
+  },
+  failUpdate(key: "home" | "work", action: string, status = 503) {
+    (hosts[key].updateFailures ??= new Map()).set(action, status);
+  },
+  expireUpdateCheck(key: "home" | "work") {
+    const status = hosts[key].update;
+    if (status) status.checked_at = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString();
+  },
+  waitUpdate(key: "home" | "work", waits: boolean) {
+    hosts[key].updateWaits = waits;
+  },
+  updateCalls(key: "home" | "work") {
+    const calls = hosts[key].updateCalls ?? [];
+    hosts[key].updateCalls = [];
+    return calls;
+  },
   holdFavoriteRead(key: "home" | "work") {
     const host = hosts[key];
     let release!: () => void;

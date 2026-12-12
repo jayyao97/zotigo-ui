@@ -3,6 +3,7 @@ import { inActivity, type ChannelMode } from "./activity";
 import { sessionId } from "./catalog";
 import { parseFavoritesResponse, type FavoritesChange } from "@zotigo/shared/modelFavorites";
 import { usableContextUsage } from "@zotigo/shared/contextUsage";
+import { parseUpdateStatus, type UpdateChannel, type UpdateStatus } from "@zotigo/shared/updates";
 import { hostRequestHeaders, resolveHostHeaders, type HostHeader } from "@zotigo/shared/hostHeaders";
 import { parseModelSettings, parseSettingsUpdate, type SettingsUpdate, parseModelSettingsChange, type ModelSettingsChange, type ModelTestResult } from "@zotigo/shared/modelSettings";
 import { mergeReadState } from "@zotigo/shared/sessionReadState";
@@ -413,6 +414,20 @@ export class DaemonClient {
     return branches;
   };
   health = () => this.request<D.HealthResponse>("/health");
+  /** The daemon's own update job (`/updates`); the owner token is required. */
+  updates = async (
+    action: "status" | "check" | "channel" | "prepare" | "apply" | "cancel",
+    { channel, interruptBackgroundTasks, timeout }: { channel?: UpdateChannel; interruptBackgroundTasks?: boolean; timeout?: number } = {},
+  ): Promise<UpdateStatus> => {
+    const body: Record<string, unknown> = { action };
+    if (action === "channel") body.channel = channel;
+    if (interruptBackgroundTasks) body.interrupt_background_tasks = true;
+    return parseUpdateStatus(
+      action === "status"
+        ? await this.request("/updates", "GET", undefined, undefined, timeout)
+        : await this.request("/updates", "POST", body, undefined, timeout),
+    );
+  };
   agents = () => this.request<D.AgentCatalogResponse>("/agents");
   prepareCodex = () =>
     this.request<D.AgentCatalogEntry>("/agents/codex/prepare", "POST");

@@ -212,7 +212,9 @@ Under **Settings → Models → Web search**, choose Tavily or DeepSeek for the 
 
 Updates are described in the daemon's
 [Application updates](https://github.com/jayyao97/zotigo/blob/master/docs/application-updates.md)
-guide. Desktop quits and relaunches itself when an update is applied.
+guide. Desktop quits and relaunches itself when an update is applied. On iOS,
+**Settings → Versions and updates** updates the connected daemon the same way;
+the app itself updates through its own distribution channel.
 
 ## Keyboard shortcuts
 

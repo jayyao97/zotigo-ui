@@ -159,7 +159,9 @@ daemon 维护，所以客户端关闭后它仍然可以工作。字段级别的�
 
 更新的说明见 daemon 的
 [应用更新](https://github.com/jayyao97/zotigo/blob/master/docs/zh-CN/application-updates.md)
-指南。应用更新时，Desktop 会退出并自动重新启动。
+指南。应用更新时，Desktop 会退出并自动重新启动。在 iOS 上，
+**设置 → 版本与更新** 可以用同样的方式更新当前连接的 daemon；
+App 本身通过它的分发渠道更新。
 
 ## 键盘快捷键
 
