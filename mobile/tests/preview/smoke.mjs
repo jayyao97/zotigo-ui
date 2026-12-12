@@ -36,8 +36,8 @@ async function evaluate(expression) {
   return result.result.value;
 }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function wait(expression, description = expression) {
-  const deadline = Date.now() + 12000;
+async function wait(expression, description = expression, timeout = 12000) {
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) { if (await evaluate(expression)) return; await delay(100); }
   throw new Error('Timed out: ' + description);
 }
@@ -196,6 +196,84 @@ try {
   assert.ok(await evaluate(`document.body.innerText.includes(${JSON.stringify(day)} + ' · ')`), 'period summary names the tapped day ' + day);
   await back();
   checks.push('Usage shows totals and the year chart; tapping a day narrows period details to it');
+  // The connected daemon can be updated from the phone, as from Desktop.
+  // The last check is five hours old: opening checks again. A failed check
+  // is reported with Refresh, which recovers without checking again.
+  await evaluate(`__ZOTIGO_PREVIEW__.failUpdate('home', 'check'); true`);
+  await click('Versions and updates'); await bodyIncludes('Service unavailable');
+  await click('Refresh'); await bodyIncludes('Available: 0.0.5-dev.8');
+  await wait(`!document.body.innerText.includes('Service unavailable')`, 'Refresh clears the failed check');
+  await wait(`${visibleButtons}.some(e => e.textContent.trim() === 'Update now' && e.getAttribute('aria-disabled') !== 'true')`, 'Refresh recovers from a failed check');
+  await back();
+  // An immediate check can batch both busy transitions into one render.
+  // The reader must still resume with a fresh GET after the check.
+  await evaluate(`__ZOTIGO_PREVIEW__.updateCalls('home'); window.openingCalls = []; true`);
+  await click('Versions and updates');
+  await wait(`(window.openingCalls.push(...__ZOTIGO_PREVIEW__.updateCalls('home')), window.openingCalls.join(',').includes('status,check,status'))`, 'an immediate check restarts the status reader');
+  await back();
+  // Opening again checks again, and actions wait for that check, as on Desktop.
+  await evaluate(`__ZOTIGO_PREVIEW__.expireUpdateCheck('home'); window.releaseCheck = __ZOTIGO_PREVIEW__.holdUpdate('home', 'check'); __ZOTIGO_PREVIEW__.updateCalls('home'); true`);
+  await click('Versions and updates'); await bodyIncludes('0.0.5-dev.7'); await bodyIncludes('Available: 0.0.5-dev.8');
+  await wait(`__ZOTIGO_PREVIEW__.updateCalls('home').includes('check')`, 'opening checks a stale result');
+  const updateButton = `${visibleButtons}.find(e => e.textContent.trim() === 'Update now')`;
+  assert.equal(await evaluate(`${updateButton}?.getAttribute('aria-disabled')`), 'true', 'Update waits for the automatic check');
+  // Background and back while the check is still in flight (React Native
+  // Web's AppState follows the page's visibility): still waiting for it.
+  await evaluate(`(() => { window.setVisibility = (state) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state }); document.dispatchEvent(new Event('visibilitychange')); }; setVisibility('hidden'); return true; })()`);
+  await delay(500);
+  await evaluate(`setVisibility('visible'); true`);
+  await evaluate(`__ZOTIGO_PREVIEW__.updateCalls('home'); true`);
+  await delay(1500);
+  // The check is an action like any other: until it answers, the screen
+  // stays busy and its reader waits.
+  const returned = await evaluate(`__ZOTIGO_PREVIEW__.updateCalls('home')`);
+  assert.equal(await evaluate(`${updateButton}?.getAttribute('aria-disabled')`), 'true', 'returning from the background does not skip the pending check');
+  assert.deepEqual(returned.filter(c => c === 'check'), [], 'the check in flight is not sent again: ' + returned.join(','));
+  await evaluate(`window.releaseCheck(); true`);
+  await wait(`!!${updateButton} && ${updateButton}.getAttribute('aria-disabled') !== 'true'`, 'Update is available once the check answered');
+  await shot('02f-daemon-update');
+  // Cancel while it waits: one request, however often it is tapped; the
+  // update stays prepared. As the daemon, an accepted cancel answers
+  // "waiting" and its worker returns to "ready" afterwards: the button stays
+  // disabled until a read shows that.
+  await evaluate(`__ZOTIGO_PREVIEW__.waitUpdate('home', true); window.releaseCancel = __ZOTIGO_PREVIEW__.holdUpdate('home', 'cancel'); true`);
+  await click('Update now'); await bodyIncludes('Cancel waiting');
+  await evaluate(`__ZOTIGO_PREVIEW__.updateCalls('home'); window.holdRead = __ZOTIGO_PREVIEW__.holdUpdate('home', 'status'); true`);
+  await click('Cancel waiting'); await click('Cancel waiting');
+  await evaluate(`window.releaseCancel(); true`);
+  await delay(300);
+  const cancelButton = `${visibleButtons}.find(e => e.textContent.trim() === 'Cancel waiting')`;
+  assert.equal(await evaluate(`${cancelButton}?.getAttribute('aria-disabled')`), 'true', 'an accepted cancel keeps the button disabled while the phase is still waiting');
+  await click('Cancel waiting');
+  assert.deepEqual(await evaluate(`__ZOTIGO_PREVIEW__.updateCalls('home').filter(c => c === 'cancel')`), ['cancel'], 'a cancel is sent once');
+  await evaluate(`window.holdRead(); true`);
+  await wait(`!!${updateButton} && ${updateButton}.getAttribute('aria-disabled') !== 'true'`, 'a cancelled wait offers Update again');
+  // Again, with the cancel answer arriving only after the reads showed "ready":
+  // that late answer must not bring "Cancel waiting" back.
+  await click('Update now'); await bodyIncludes('Cancel waiting');
+  await evaluate(`window.releaseCancel = __ZOTIGO_PREVIEW__.holdUpdate('home', 'cancel'); true`);
+  await click('Cancel waiting');
+  await wait(`!!${updateButton} && ${updateButton}.getAttribute('aria-disabled') !== 'true'`, 'the reads show the cancelled wait');
+  await evaluate(`window.releaseCancel(); true`);
+  await delay(800);
+  assert.equal(await evaluate(`${visibleButtons}.some(e => e.textContent.trim() === 'Cancel waiting')`), false, 'a late cancel answer does not bring back the waiting state');
+  await evaluate(`__ZOTIGO_PREVIEW__.waitUpdate('home', false); true`);
+  // Applying walks through three phases two seconds apart; allow for slow
+  // headless timers. After the apply, three reads follow the update to its
+  // end and the fourth is the screen reading again once the update is over:
+  // look right after that one, before the next 15-second look could correct
+  // anything an earlier check result had overwritten.
+  await evaluate(`__ZOTIGO_PREVIEW__.updateCalls('home'); window.applied = []; true`);
+  await click('Update now');
+  await wait(`(window.applied.push(...__ZOTIGO_PREVIEW__.updateCalls('home')), window.applied.slice(window.applied.indexOf('apply') + 1).filter(c => c === 'status').length >= 4 && window.applied.includes('apply'))`, 'the screen reads again after the update', 30000);
+  // Watched for a while rather than at one instant: headless timers are slow.
+  for (const until = Date.now() + 6000; Date.now() < until; await delay(250))
+    assert.equal(await evaluate(`${visibleButtons}.some(e => e.textContent.trim() === 'Update now')`), false, 'an earlier check result does not overwrite the installed version');
+  await bodyIncludes('Update completed'); await bodyIncludes('0.0.5-dev.8');
+  await wait(`${visibleButtons}.some(e => e.textContent.trim() === 'Check for updates')`, 'an updated daemon offers a new check');
+  assert.equal(await evaluate(`document.body.innerText.split('Update completed').length - 1`), 1, 'completion is shown once, by the phase row, not as a lingering notice');
+  await back();
+  checks.push('The connected daemon shows its version and installs an available update from the phone');
   // Channels show the progress detail Desktop configures, in the app's words.
   await click('Channels'); await bodyIncludes('Development bot');
   await bodyIncludes('Detailed: tool arguments and interim replies');
@@ -216,15 +294,14 @@ try {
   await click('Parent directory'); await bodyIncludes('preview.png'); await shot('02a-files'); await back();
   await back();
   checks.push('Device switcher offers add/manage; Settings rows match their destination titles; devices and files use list rows');
-  const recent = await evaluate(`(() => { const all = ${visibleButtons}; const from = all.findIndex(e => e.getAttribute('aria-label') === 'Collapse Recent'); const to = all.findIndex(e => e.getAttribute('aria-label') === 'Collapse Projects'); return { from, to, rows: all.slice(from + 1, to).map(e => e.innerText.split(String.fromCharCode(10)).join(' | ')) }; })()`);
-  assert.ok(recent.from >= 0 && recent.to > recent.from, 'Recent comes before Projects');
-  assert.ok(recent.rows[0].startsWith('Review daemon API contracts | Zotigo Mobile · iOS client · feature/mobile'), 'Recent names the project and workspace: ' + recent.rows[0]);
-  assert.ok(recent.rows.some(row => /\| 25m$/.test(row)) && recent.rows.some(row => /\| 3h$/.test(row)), 'Read conversations show a compact age: ' + recent.rows.join(' / '));
-  assert.ok(recent.rows.some(row => row.startsWith('Home: Fix keyboard safe-area handling · 4 | 1d')), 'Conversations outside projects are listed too');
-  assert.ok(recent.rows.at(-1).startsWith('Show '), 'Recent is a short preview with a way to see more');
+  const ungrouped = await evaluate(`(() => { const all = ${visibleButtons}; const labels = all.map(e => e.getAttribute('aria-label')); const projects = labels.indexOf('Collapse Projects'); const from = labels.indexOf('Collapse Ungrouped sessions'); return { projects, from, recent: labels.includes('Collapse Recent'), rows: all.slice(from + 1).map(e => e.innerText.split(String.fromCharCode(10)).join(' | ')) }; })()`);
+  assert.equal(ungrouped.recent, false, 'Home has no Recent section; Activity lists recent conversations');
+  assert.ok(ungrouped.projects >= 0 && ungrouped.from > ungrouped.projects, 'Ungrouped sessions follow Projects');
+  assert.ok(ungrouped.rows.some(row => row.startsWith('Home: Fix keyboard safe-area handling · 4 | 1d')), 'Conversations outside projects stay reachable: ' + ungrouped.rows.join(' / '));
   assert.equal(await evaluate(`${visibleButtons}.some(e => e.getAttribute('aria-label') === 'New project')`), true, 'New project is reachable from Home');
-  checks.push('Home lists recent conversations across projects first, with location, age and a bounded preview');
-  await click('Review daemon API contracts');
+  checks.push('Home lists projects, then conversations outside any project; recent conversations live in Activity');
+  // Session 1 (in the iOS client workspace) asks a question; its title has no " · n" suffix.
+  await evaluate(`(() => { const e = ${visibleButtons}.find(e => e.textContent.trim().split(String.fromCharCode(10))[0] === 'Review daemon API contracts' || /^Review daemon API contracts(?! ·)/.test(e.textContent.trim())); e.scrollIntoView({block:'center'}); e.click(); })()`);
   await bodyIncludes('如果现在能瞬间到一个地方待半天，你想去哪儿？');
   await click('海边听浪');
   await shot('02e-async-question');
@@ -308,6 +385,25 @@ try {
   checks.push('Fenced code has a native block with wrap/copy; Mermaid opens its offline diagram viewer');
   assert.equal(await evaluate(`${visibleButtons}.some(e => e.getAttribute('aria-label') === 'Select message text')`), false, 'No per-message source-selection buttons');
   checks.push('Inline native selection replaces source-sheet buttons; iOS menu actions require native verification');
+  const richFooter = `[...document.querySelectorAll('[aria-label="Copy message"]')].find(e => e.parentElement.parentElement.textContent.includes('Workspace checks'))`;
+  // VirtualizedList may have unmounted the recent turn while showing the tool result.
+  for (let i = 0; i < 12 && !await evaluate(`!!(${richFooter})`); i++) {
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 350, deltaX: 0, deltaY: -500 });
+    await delay(300);
+  }
+  await wait(`!!(${richFooter})`, 'user message with two tables');
+  await evaluate(`(${richFooter}).scrollIntoView({block:'center'})`);
+  await bodyIncludes('I’ll check the host boundary');
+  assert.ok(await evaluate(`(() => {
+    const footer = (${richFooter}).parentElement;
+    const bubble = footer.previousElementSibling;
+    const tables = [...bubble.querySelectorAll('div')].filter(e => getComputedStyle(e).overflowX === 'auto');
+    const reply = [...document.querySelectorAll('span,div')].find(e => e.textContent.startsWith('I’ll check the host boundary'));
+    return tables.length === 2 && tables.every(e => getComputedStyle(e).flexGrow === '0')
+      && bubble.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top
+      && footer.getBoundingClientRect().bottom <= reply?.getBoundingClientRect().top;
+  })()`), 'Tables keep intrinsic height and the user footer fits before the reply');
+  await shot('06d-user-tables'); checks.push('Multi-table user bubble, copy action and reply do not overlap');
   if (await evaluate(`${visibleButtons}.some(e => e.getAttribute('aria-label') === 'Jump to latest')`)) await click('Jump to latest');
   await wait(`!!document.querySelector('img[alt="Conversation attachment"]') || [...document.querySelectorAll('[role="img"]')].some(e => e.getAttribute('aria-label') === 'Conversation attachment')`, 'fixture image rendered'); await shot('07-attachment');
   // Headless Chrome opens the picker immediately; intercept the hidden input before it is clicked.

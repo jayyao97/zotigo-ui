@@ -115,6 +115,9 @@ Session details are available from the details button at the top right.
 
 ## Conversations
 
+- Type `/` in Desktop, Web or Mobile to refresh the list of skills on the
+  connected daemon. Reopen the menu after moving a skill. Existing sessions
+  include skills from their workspace.
 - The composer sends in one of two modes: **steering** adds the message to the
   running turn, **queue** sends it after the turn finishes. ⌘Enter / Ctrl+Enter
   uses the other mode; the default is set in **Settings → General**.
@@ -209,7 +212,9 @@ Under **Settings → Models → Web search**, choose Tavily or DeepSeek for the 
 
 Updates are described in the daemon's
 [Application updates](https://github.com/jayyao97/zotigo/blob/master/docs/application-updates.md)
-guide. Desktop quits and relaunches itself when an update is applied.
+guide. Desktop quits and relaunches itself when an update is applied. On iOS,
+**Settings → Versions and updates** updates the connected daemon the same way;
+the app itself updates through its own distribution channel.
 
 ## Keyboard shortcuts
 

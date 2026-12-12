@@ -29,7 +29,7 @@ types.
 </p>
 
 <p align="center">
-  <img src="docs/images/iphone-home.png" alt="Zotigo on iPhone: the device picker, pinned and recent sessions, and projects" width="240" />
+  <img src="docs/images/iphone-home.png" alt="Zotigo on iPhone: the device picker, pinned sessions and projects" width="240" />
   &nbsp;
   <img src="docs/images/iphone-conversation.png" alt="A conversation on iPhone with a plan, an image and a code block" width="240" />
 </p>
@@ -103,7 +103,8 @@ logs, LAN and HTTPS setups, and uninstalling.
 - Model favorites shared by Desktop, Web and Mobile on the same daemon.
 - Open the bell on Desktop, Web or iOS to see unread and recent sessions across projects.
 - Settings for models, token usage, in-app updates (stable or development
-  channel) and interface language (English and 简体中文).
+  channel; iOS updates the connected daemon) and interface language
+  (English and 简体中文).
 - Search palette, find in conversation, and translation of selected text.
 
 [Using Desktop and Web](docs/usage.md) explains hosts, the files panel, Codex

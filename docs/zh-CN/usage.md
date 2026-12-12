@@ -90,6 +90,7 @@ Enter 打开结果，按 Esc 关闭。
 
 ## 对话
 
+- 在桌面、Web 或移动端输入 `/`，即可刷新当前 daemon 的 Skills 列表。移动 Skill 后，重新打开菜单就能看到变化。已有会话的列表还会包含对应工作区的 Skills。
 - 输入框有两种发送模式：**立即引导** 把消息加入正在运行的轮次，**加入下一轮队列**
   在当前轮次结束后再发送。⌘Enter / Ctrl+Enter 使用另一种模式；默认模式在
   **设置 → 通用** 中设置。
@@ -158,7 +159,9 @@ daemon 维护，所以客户端关闭后它仍然可以工作。字段级别的�
 
 更新的说明见 daemon 的
 [应用更新](https://github.com/jayyao97/zotigo/blob/master/docs/zh-CN/application-updates.md)
-指南。应用更新时，Desktop 会退出并自动重新启动。
+指南。应用更新时，Desktop 会退出并自动重新启动。在 iOS 上，
+**设置 → 版本与更新** 可以用同样的方式更新当前连接的 daemon；
+App 本身通过它的分发渠道更新。
 
 ## 键盘快捷键
 

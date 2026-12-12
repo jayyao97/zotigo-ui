@@ -28,7 +28,7 @@ iOS 应用使用相同的 daemon API 和共享类型。
 </p>
 
 <p align="center">
-  <img src="docs/images/iphone-home.png" alt="iPhone 上的 Zotigo：设备选择、置顶和最近的会话，以及项目" width="240" />
+  <img src="docs/images/iphone-home.png" alt="iPhone 上的 Zotigo：设备选择、置顶会话和项目" width="240" />
   &nbsp;
   <img src="docs/images/iphone-conversation.png" alt="iPhone 上的一段会话，包含计划、图片和代码块" width="240" />
 </p>
@@ -94,7 +94,7 @@ curl -fsSL https://raw.githubusercontent.com/jayyao97/zotigo-ui/master/install.s
 - 频道：把飞书/Lark 机器人连接到工作区或会话。
 - 连接同一个 daemon 的 Desktop、Web 和 Mobile 共享模型收藏。
 - 点击 Desktop、Web 或 iOS 的铃铛，可以跨项目查看未读和最近会话。
-- 设置：模型、token 用量、应用内更新（正式版或开发版更新渠道），以及界面语言（English 和简体中文）。
+- 设置：模型、token 用量、应用内更新（正式版或开发版更新渠道；iOS 可更新当前连接的 daemon），以及界面语言（English 和简体中文）。
 - 搜索面板、会话内查找，以及对选中文本的翻译。
 
 [使用 Desktop 和 Web](docs/zh-CN/usage.md) 介绍了主机、文件面板、Codex 会话、设置以及全部键盘快捷键。最常用的几个：
