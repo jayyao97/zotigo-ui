@@ -323,7 +323,7 @@ try {
   await bodyIncludes('gpt-5.3-codex · high');
   checks.push("A delayed favorites response preserves a manual effort choice");
   await click('Attach');
-  for (const source of ['Photo library', 'Take photo', 'Choose file'])
+  for (const source of ['Photo library', 'Choose video', 'Take photo', 'Choose file'])
     await wait(`${visibleButtons}.some(e => e.textContent.trim().startsWith(${JSON.stringify(source)}))`, 'new conversation offers ' + source);
   await shot('02-new-session-attach');
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -331,7 +331,7 @@ try {
   await delay(400);
   await back();
   await bodyIncludes('Home: Multi-host mobile architecture');
-  checks.push('New conversation offers photo library, camera and files, like a conversation');
+  checks.push('New conversation offers photos, videos, camera and files, like a conversation');
   await click('Implement persistent drafts');
   await click('gpt-5.3-codex');
   await wait(`document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Codex'`, 'an incompatible favorite does not open an empty tab');
@@ -424,16 +424,40 @@ try {
   await wait(`!!document.querySelector('img[alt="Conversation attachment"]') || [...document.querySelectorAll('[role="img"]')].some(e => e.getAttribute('aria-label') === 'Conversation attachment')`, 'fixture image rendered'); await shot('07-attachment');
   // Headless Chrome opens the picker immediately; intercept the hidden input before it is clicked.
   await call('Page.setInterceptFileChooserDialog', { enabled: true });
-  const chooser = new Promise((resolve) => socket.addEventListener('message', function listener({ data }) {
-    const message = JSON.parse(String(data));
-    if (message.method === 'Page.fileChooserOpened') { socket.removeEventListener('message', listener); resolve(message.params); }
-  }));
-  await click('Attach'); await click('Photo library');
-  const { backendNodeId } = await chooser;
+  async function chooseAttachment(source, filename) {
+    const chooser = new Promise((resolve) => socket.addEventListener('message', function listener({ data }) {
+      const message = JSON.parse(String(data));
+      if (message.method === 'Page.fileChooserOpened') { socket.removeEventListener('message', listener); resolve(message.params); }
+    }));
+    await click('Attach'); await click(source);
+    const { backendNodeId } = await chooser;
+    await call('DOM.setFileInputFiles', { backendNodeId, files: [filename] });
+  }
+  // Encode a short test clip locally for the real picker and player.
+  const clip = await evaluate(`(async () => {
+    const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 90;
+    const ctx = canvas.getContext('2d');
+    const stream = canvas.captureStream(10);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const recorded = new Promise(resolve => { recorder.ondataavailable = e => resolve(e.data); });
+    recorder.start();
+    ctx.fillStyle = '#335577'; ctx.fillRect(0,0,160,90);
+    ctx.fillStyle = 'white'; ctx.fillText('Video preview', 43, 45);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    recorder.stop(); stream.getTracks().forEach(t => t.stop());
+    return Array.from(new Uint8Array(await (await recorded).arrayBuffer()));
+  })()`);
+  const video = path.join(output, 'recording.webm');
+  await fs.writeFile(video, Buffer.from(clip));
+  await chooseAttachment('Choose video', video);
+  await click('recording.webm');
+  await wait(`document.querySelector('[role="dialog"] video')?.videoWidth === 160`, 'draft video decoded');
+  await shot('07a-video-preview');
+  await click('Close sheet'); await delay(400);
   // A real browser-encoded JPEG intentionally bears a .png filename, reproducing picker metadata mismatch.
   const jpeg = await evaluate(`(() => { const c=document.createElement('canvas');c.width=240;c.height=140;const x=c.getContext('2d');x.fillStyle='#303030';x.fillRect(0,0,240,140);x.fillStyle='#77b7ff';x.fillRect(20,20,200,60);x.fillStyle='white';x.font='16px sans-serif';x.fillText('JPEG bytes / PNG name',20,115);return c.toDataURL('image/jpeg').split(',')[1];})()`);
   const upload = path.join(output, 'jpeg-bytes-named-png.png'); await fs.writeFile(upload, Buffer.from(jpeg, 'base64'));
-  await call('DOM.setFileInputFiles', { backendNodeId, files: [upload] });
+  await chooseAttachment('Photo library', upload);
   await wait(`${visibleButtons}.some(e => e.getAttribute('aria-label') === 'Remove image 1')`, 'attached image');
   await input('Message', 'Verify the uploaded screenshot and host isolation.');
   await evaluate(`__ZOTIGO_PREVIEW__.fault('home','send-rejected')`); await click('Send'); await bodyIncludes('Fixture: message rejected.');
@@ -443,8 +467,17 @@ try {
   await evaluate(`__ZOTIGO_PREVIEW__.fault('home','none')`); await click('Send');
   await wait(`__ZOTIGO_PREVIEW__.snapshot('home').lastSubmission?.accepted === true`);
   const submission = await evaluate(`__ZOTIGO_PREVIEW__.snapshot('home').lastSubmission`);
-  assert.equal(submission.body.images[0].mime_type, 'image/jpeg'); assert.ok(submission.body.client_message_id); assert.equal(submission.body.text, 'Verify the uploaded screenshot and host isolation.');
+  assert.equal(submission.body.images[0].mime_type, 'image/jpeg'); assert.ok(submission.body.client_message_id); assert.equal(submission.body.images.length, 1);
+  assert.equal(submission.body.text, 'Verify the uploaded screenshot and host isolation.\n\nAttached files (use tools to read or analyze):\n\n[recording.webm](</workspace/.attachments/recording.webm>)');
+  checks.push('Video picker and preview work, and a rejected draft retries with a video file reference and one image');
   await wait(`document.querySelector('[aria-label="Message"]').value === ''`); await delay(1200); await shot('09-send-complete'); checks.push('Actual uploaded JPEG bytes are sent as image/jpeg with a durable client message ID; accepted draft clears');
+  const uploadedLink = `[...document.querySelectorAll('span')].find(e => !e.children.length && e.textContent === 'recording.webm')`;
+  await wait(`!!(${uploadedLink})`, 'video link in sent message');
+  await evaluate(`(${uploadedLink}).click()`);
+  await wait(`document.querySelector('video')?.videoWidth === 160`, 'uploaded video reopened in Files');
+  await shot('09a-reopened-video');
+  await back(); await wait(`__ZOTIGO_PREVIEW__.snapshot('home').activeStreams === 1`);
+  checks.push('Sent video link opens the uploaded clip in Files');
   await back(); await wait(`__ZOTIGO_PREVIEW__.snapshot('home').activeStreams === 0`); checks.push('Leaving conversation releases its event stream');
   await back(); await back(); await click('Switch device'); await click('Switch device: Work Linux');
   await bodyIncludes('Work: Multi-host mobile architecture'); await shot('10-work-host');

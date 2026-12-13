@@ -491,6 +491,8 @@ function ConversationContent() {
       .join(" · ") || t("mobile.modelAndReasoning");
   const canSend =
     composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
+  const attachmentsDisabled = !canSend || !!saved.attempt ||
+    draft.images.length + (draft.files?.length ?? 0) >= maxMessageImageCount;
   const skillReturn = useRef<(() => boolean) | undefined>(undefined);
   const hasDraft =
     !!draft.text.trim() ||
@@ -857,36 +859,23 @@ function ConversationContent() {
       >
         <ChoiceRow
           title={t("mobile.photoLibrary")}
-          disabled={
-            !canSend ||
-            draft.images.length + (draft.files?.length ?? 0) >=
-              maxMessageImageCount
-          }
-          onPress={() => {
-            openAttachmentPicker(() => composer.attachImages("library"));
-          }}
+          disabled={attachmentsDisabled}
+          onPress={() => openAttachmentPicker(() => composer.attachImages("library"))}
+        />
+        <ChoiceRow
+          title={t("mobile.chooseVideo")}
+          disabled={attachmentsDisabled}
+          onPress={() => openAttachmentPicker(() => composer.attachFiles("videos"))}
         />
         <ChoiceRow
           title={t("mobile.takePhoto")}
-          disabled={
-            !canSend ||
-            draft.images.length + (draft.files?.length ?? 0) >=
-              maxMessageImageCount
-          }
-          onPress={() => {
-            openAttachmentPicker(() => composer.attachImages("camera"));
-          }}
+          disabled={attachmentsDisabled}
+          onPress={() => openAttachmentPicker(() => composer.attachImages("camera"))}
         />
         <ChoiceRow
           title={t("mobile.chooseFile")}
-          disabled={
-            !canSend ||
-            draft.images.length + (draft.files?.length ?? 0) >=
-              maxMessageImageCount
-          }
-          onPress={() => {
-            openAttachmentPicker(composer.attachFiles);
-          }}
+          disabled={attachmentsDisabled}
+          onPress={() => openAttachmentPicker(composer.attachFiles)}
         />
         <ChoiceRow
           title={

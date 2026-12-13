@@ -65,6 +65,8 @@ The `.env` files contain trusted shell assignments owned by the installing user;
 
 Client defaults are created only when the corresponding configuration and `COMPONENT/current/INSTALLATION` are both absent, after daemon installation. They use the daemon's configured token file and address (wildcard bind addresses become loopback URLs). Existing configurations are never rewritten; a new client alongside a legacy unauthenticated daemon remains unauthenticated. Older installed Desktop versions without `desktop.json` keep their environment-based behavior. A missing configuration for an already installed Web service is an error, not a fresh install. Retry after an interrupted installation reuses existing configuration and credentials.
 
+On iOS, install the updated app to pick videos from Photos. The paired daemon supports video uploads and previews without extra configuration.
+
 For grouped subagent rounds, use the paired daemon on each host. Older records without a subagent ID cannot be grouped reliably.
 
 The paired daemon revision is the tag or commit in `daemon-version`. Publish that daemon tag before publishing the UI tag. When testing unpublished changes in both repositories, use `--daemon-source /path/to/zotigo`.

@@ -89,6 +89,7 @@ test("relative file requests carry daemon session directory and explicit user-op
     path: "src/main.ts",
     sessionId: "session-a",
     explicitOpen: true,
+    includeVideo: true,
     basePath: "/repo",
     baseKind: "directory",
   });

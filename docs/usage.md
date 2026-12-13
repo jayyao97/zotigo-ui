@@ -130,7 +130,8 @@ Session details are available from the details button at the top right.
   events without a subagent ID keep their original presentation.
 - Selected conversation text can be translated into the language chosen in
   **Settings → General → Translation language**.
-- Images can be attached to messages; they are uploaded to the selected daemon.
+- Attach images, videos and files from the composer. On iOS, tap **+ → Choose video** for Photos or **+ → Choose file** for Files. Tap the filename to preview a supported clip. You can attach up to five items totaling 20 MiB per message. Each model image is limited to 5 MiB.
+- Videos upload to the selected daemon. The message includes a file link for tools to access. Open the link to preview the uploaded video. Playback depends on device codec support.
 
 ## Codex sessions
 

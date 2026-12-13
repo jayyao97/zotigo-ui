@@ -65,6 +65,8 @@ Go 必须满足配对 daemon 的 `go.mod`；Node 至少为 22.12.0，pnpm 必须
 
 只有当对应的配置和 `COMPONENT/current/INSTALLATION` 都不存在时，才会在 daemon 安装完成后创建客户端默认配置。默认配置使用 daemon 已配置的 token 文件和地址（通配绑定地址会转换为 loopback URL）。已有配置永远不会被重写；如果新客户端搭配的是旧版未启用认证的 daemon，它仍保持未认证状态。没有 `desktop.json` 的旧版已安装 Desktop 继续沿用基于环境变量的行为。已安装的 Web 服务缺少配置时会报错，而不是当作全新安装处理。安装中断后重试，会复用已有的配置和凭据。
 
+在 iOS 上更新 App 后即可从相册选择视频。配套的 daemon 支持视频上传和预览，无需额外配置。
+
 如需按子 Agent 聚合多轮记录，请在各台主机上使用配套的 daemon。缺少子 Agent ID 的旧记录无法可靠地聚合。
 
 配对的 daemon revision 是 `daemon-version` 中的 tag 或 commit。发布 UI tag 之前，先发布对应的 daemon tag。同时测试两个仓库中未发布的改动时，使用 `--daemon-source /path/to/zotigo`。

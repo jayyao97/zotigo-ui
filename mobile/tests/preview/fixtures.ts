@@ -72,6 +72,7 @@ type HostState = {
   historyRequests: number;
   translationRequests: number;
   lastTranslationText?: string;
+  videoUpload?: { path: string; dataBase64: string; sizeBytes: number };
   lastSubmission?: {
     sessionId: string;
     body: Record<string, unknown>;
@@ -999,14 +1000,25 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
   if (path === "/files/upload" && method === "POST") {
     if (!host.sessions.has(url.searchParams.get("sessionId") ?? ""))
       return failure("Session missing", 404);
-    return envelope({
-      path: `/workspace/.attachments/${url.searchParams.get("name")}`,
-    });
+    const uploaded = `/workspace/.attachments/${url.searchParams.get("name")}`;
+    if (uploaded.endsWith(".webm") && init.body instanceof ArrayBuffer && init.body.byteLength < 65536) {
+      host.videoUpload = {
+        path: uploaded,
+        dataBase64: btoa(String.fromCharCode(...new Uint8Array(init.body))),
+        sizeBytes: init.body.byteLength,
+      };
+    }
+    return envelope({ path: uploaded });
   }
   if (path === "/files/open") {
     const target = String(body.path).startsWith("/")
       ? String(body.path)
       : String(body.basePath) + "/" + String(body.path);
+    if (host.videoUpload?.path === target && body.includeVideo && !body.imageOnly)
+      return envelope({
+        kind: "video",
+        file: { ...host.videoUpload, name: target.split("/").at(-1), mediaType: "video/webm", mtimeMs: 1 },
+      });
     if (target.endsWith(".png"))
       return envelope({
         kind: "image",

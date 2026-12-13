@@ -368,6 +368,7 @@ export const en = {
   "mobile.resumeRuntime": "Resume runtime",
   "mobile.retryLoadingModels": "Retry loading models",
   "mobile.photoLibrary": "Photo library",
+  "mobile.chooseVideo": "Choose video",
   "mobile.takePhoto": "Take photo",
   "mobile.cameraDenied": "Camera access is off. Allow it in Settings > Zotigo to take a photo.",
   "mobile.chooseFile": "Choose file",

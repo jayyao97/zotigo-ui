@@ -290,10 +290,11 @@ export function useComposerDraft({
     const picked = await pickImages(source, images, files ?? []);
     if (picked && alive.current) update({ images: picked });
   }
-  async function attachFiles() {
+  async function attachFiles(source: "files" | "videos" = "files") {
     const picked = await pickAttachments(
       draftRef.current.draft.images,
       draftRef.current.draft.files ?? [],
+      source,
     );
     if (picked && alive.current) update(picked);
   }

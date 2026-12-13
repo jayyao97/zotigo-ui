@@ -54,7 +54,7 @@ Conversation search queries the daemon's full history and opens an isolated mess
 
 Queue mode submits the next input through the daemon queue API. Queue rows support revision-checked editing/deletion and resuming a paused queue; polling stops when the screen loses focus or the app enters the background. Unknown send results retain the original request ID, payload, and send mode.
 
-Image and file attachments share a five-item, 20 MiB total limit (5 MiB per model image). Uploaded paths persist with the draft so retrying a partial upload keeps completed files. Text/image/video draft previews are bounded; video playback pauses in the background. iOS skill tokens use the local UIKit editor for atomic selection/deletion; Web previews use plain text editing.
+Choose **Attach → Choose video** in a new or existing conversation to select videos from Photos. **Choose file** also accepts videos. Videos upload as files and the message references their paths. Image and file attachments share a five-item, 20 MiB total limit (5 MiB per model image). Uploaded paths persist with the draft so retrying a partial upload keeps completed files. Text/image/video draft previews are bounded; video playback pauses in the background. iOS skill tokens use the local UIKit editor for atomic selection/deletion; Web previews use plain text editing.
 
 Current limits:
 

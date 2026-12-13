@@ -37,7 +37,7 @@ const config: ExpoConfig = {
       "expo-image-picker",
       {
         photosPermission:
-          "Attach a screenshot or photo to a Zotigo conversation.",
+          "Attach photos or videos to a Zotigo conversation.",
         cameraPermission: "Take a photo to attach to a Zotigo conversation.",
         microphonePermission: false,
       },

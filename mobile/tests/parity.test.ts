@@ -8,7 +8,7 @@ import {
   submissionAttempt,
   type ComposerState,
 } from "../src/core/composer";
-import { validateAttachments, attachmentPrompt } from "../src/core/attachments";
+import { validateAttachments, attachmentPrompt, pickedVideo, validateAttachmentSizes, videoMediaType } from "../src/core/attachments";
 import { localSearch, mergeHits } from "../src/core/conversationSearch";
 import type { Storage } from "../src/core/hosts";
 import type { DisplayItem } from "@zotigo/shared/zotigod";
@@ -239,4 +239,52 @@ test("queue send now and image editing use revision-checked public endpoints", a
     { url: "https://home.test/sessions/s%2F1/queue/q%2F2", method: "PATCH", body: { revision: 4, text: "", image_indices: [1] } },
     { url: "https://home.test/sessions/s%2F1/queue/q%2F2", method: "PATCH", body: { revision: 5, text: "keep images" } },
   ]);
+});
+
+test("Photos videos preserve names and get a usable extension when iOS omits metadata", () => {
+  assert.deepEqual(pickedVideo({ uri: "file:///cache/uuid.MOV", fileName: null }, 0),
+    { name: "video-1.mov", mimeType: "video/quicktime" });
+  assert.deepEqual(pickedVideo({ uri: "file:///cache/uuid", mimeType: "video/mp4" }, 1),
+    { name: "video-2.mp4", mimeType: "video/mp4" });
+  assert.deepEqual(pickedVideo({ uri: "file:///cache/uuid.mp4", fileName: "录屏 1.MP4" }, 0),
+    { name: "录屏 1.MP4", mimeType: "video/mp4" });
+  assert.equal(videoMediaType("preview.WebM", "application/octet-stream"), "video/webm");
+  assert.equal(videoMediaType("preview.m4v"), "video/x-m4v");
+  assert.equal(videoMediaType("notes.txt", "text/plain"), "text/plain");
+});
+
+test("video preflight uses the remaining attachment count and byte budget across all sources", () => {
+  const images = [{ mime_type: "image/jpeg" as const, data_base64: btoa("1234") }];
+  const files = [file("a.txt")];
+  const video = (size: number) => ({ size, image: false });
+  const remaining = 20 * 1024 * 1024 - 9;
+  validateAttachmentSizes(images, files, [video(remaining)]);
+  assert.throws(() => validateAttachmentSizes(images, files, [video(remaining), video(1)]), /20 MiB/);
+  assert.throws(() => validateAttachmentSizes(images, files, Array(4).fill(video(1))), /5 attachments/);
+});
+
+test("a video-only draft sends the original binary and keeps a file reference across retries", async () => {
+  const bytes = Uint8Array.from([0, 0, 0, 20, 102, 116, 121, 112, 113, 116, 32, 32, 128, 255]);
+  const name = "录屏.MOV";
+  const path = "/workspace/attachments/" + name;
+  let count = 0;
+  const client = new DaemonClient(host, async (url, init) => {
+    count++;
+    assert.equal(new URL(url).pathname, "/files/upload");
+    assert.equal(new URL(url).searchParams.get("name"), name);
+    assert.deepEqual(new Uint8Array(init?.body as ArrayBuffer), bytes);
+    return Response.json({ code: "ok", data: { path } });
+  });
+  const store = new ComposerStore(memory(), "home", "s");
+  const current: { current: ComposerState } = { current: { draft: {
+    ...emptyDraft(), files: [{ name, mimeType: "video/quicktime", data_base64: btoa(String.fromCharCode(...bytes)) }],
+  } } };
+  await prepareAttachments(client, "s", current, store, () => {});
+  current.current = await store.read();
+  await prepareAttachments(client, "s", current, store, () => {});
+  assert.equal(count, 1);
+  const sent = submissionAttempt(current.current, "video", false);
+  assert.deepEqual(sent.images, []);
+  assert.ok(sent.text.includes(encodeURI(path)));
+  client.dispose();
 });
