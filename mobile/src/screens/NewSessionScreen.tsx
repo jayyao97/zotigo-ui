@@ -589,6 +589,7 @@ export function NewSessionScreen() {
         }}
       >
         <ChoiceRow title={t("mobile.photoLibrary")} onPress={() => attach(photos("library"))} />
+        <ChoiceRow title={t("mobile.chooseVideo")} onPress={() => attach(() => pickAttachments(images, files, "videos"))} />
         <ChoiceRow title={t("mobile.takePhoto")} onPress={() => attach(photos("camera"))} />
         <ChoiceRow title={t("mobile.chooseFile")} onPress={() => attach(() => pickAttachments(images, files))} />
       </BottomSheet>

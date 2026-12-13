@@ -1,3 +1,4 @@
+import { parseSessionItemsResponse } from "../backend/daemon/displayParsers";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, test } from "node:test";
@@ -199,4 +200,17 @@ test("activity frames carry an optional catalog_revision", () => {
   assert.deepEqual(parse({ revision: 3, catalog_revision: 12, active: {} }), { type: "activity", revision: 3, catalog_revision: 12, active: {} });
   assert.throws(() => parse({ revision: 3, catalog_revision: -1, active: {} }), /catalog_revision/);
   assert.throws(() => parse({ revision: 3, catalog_revision: "1", active: {} }), /catalog_revision/);
+});
+
+test("HTTP history and SSE retain managed round identity and interruption", () => {
+  const item = { ...displayItem("event-1", 1, "stopped"),
+    subagent: { subagent_id: "child-1", round: 2, tool_call_id: "follow", status: "interrupted" } };
+  const page = parseSessionItemsResponse({ items: [item], next_cursor: "", prev_cursor: "", has_more: false }, "test");
+  const event = parseSessionEventFrame({ event: "item", id: "1", data: [JSON.stringify(item)] });
+  assert.ok(event?.type === "item");
+  for (const row of [page.items[0], event.item]) {
+    assert.equal(row.subagent?.subagent_id, "child-1");
+    assert.equal(row.subagent?.round, 2);
+    assert.equal(row.subagent?.status, "interrupted");
+  }
 });

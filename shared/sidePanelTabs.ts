@@ -1,7 +1,7 @@
 export type SidePanelTab =
   | { id: "notifications"; kind: "notifications"; triggerId?: string }
   | { id: "subagents"; kind: "subagents" }
-  | { id: `subagent:${string}`; kind: "subagent"; runId: string }
+  | { id: `subagent:${string}`; kind: "subagent"; runId: string; round?: number }
   | { id: `file:${string}`; kind: "file"; path: string; line?: number; column?: number };
 
 export interface SidePanelTabsState {
@@ -27,8 +27,8 @@ export function closeSidePanelTab(state: SidePanelTabsState, tabId: string): Sid
   return { tabs, activeTabId: tabs[Math.min(index, tabs.length - 1)]?.id ?? null };
 }
 
-export function subagentSidePanelTab(runId: string): SidePanelTab {
-  return { id: `subagent:${runId}`, kind: "subagent", runId };
+export function subagentSidePanelTab(runId: string, round?: number): SidePanelTab {
+  return { id: `subagent:${runId}`, kind: "subagent", runId, ...(round ? { round } : {}) };
 }
 
 export function fileSidePanelTab(path: string, line?: number, column?: number): SidePanelTab {

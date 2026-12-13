@@ -161,6 +161,14 @@ test(
       const opened = await client.openFile(path.join(source, "sample.txt"));
       assert.equal(opened.kind, "text");
       if (opened.kind !== "text") throw new Error("Expected text snapshot");
+      const mov = Buffer.from("0000001466747970717420200000000071742020", "hex");
+      const videoPath = path.join(source, "recording.MOV");
+      await writeFile(videoPath, mov);
+      const videoPreview = await client.openFile(videoPath);
+      assert.equal(videoPreview.kind, "video");
+      if (videoPreview.kind !== "video") throw new Error("Expected video snapshot");
+      assert.equal(videoPreview.file.mediaType, "video/quicktime");
+      assert.equal(videoPreview.file.dataBase64, mov.toString("base64"));
       const baseline = opened.file;
       const saved = await client.saveFile({
         path: baseline.path,

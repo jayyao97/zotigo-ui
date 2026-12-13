@@ -1,3 +1,4 @@
+import { SubagentSheet } from "../components/SubagentSheet";
 import { interactionState } from "@zotigo/shared/interactionState";
 import { t } from "@zotigo/shared/i18n/index";
 import { maxMessageImageCount } from "@zotigo/shared/messageImages";
@@ -113,6 +114,7 @@ function ConversationContent() {
   });
   // Which pane of the options sheet is open; undefined while it is closed.
   const [optionPane, setOptionPane] = useState<OptionPane>();
+  const [subagent, setSubagent] = useState<{ id: string; round?: number }>();
   const [attachmentMenu, setAttachmentMenu] = useState(false);
   const pendingAttachmentPicker = useRef<(() => void) | undefined>(undefined);
   function openAttachmentPicker(action: () => Promise<void>) {
@@ -217,6 +219,7 @@ function ConversationContent() {
           !history &&
           !optionPane &&
           !selection &&
+          subagent === undefined &&
           !attachmentMenu &&
           state.status === "connected" &&
           !state.error,
@@ -237,7 +240,7 @@ function ConversationContent() {
     history,
     optionPane,
     selection,
-    attachmentMenu,
+    attachmentMenu, subagent,
     readTracking,
   ]);
   useFocusEffect(
@@ -446,6 +449,7 @@ function ConversationContent() {
           onFork={forkFrom}
           forkDisabled={busy || !!turn}
           projection={projection}
+          onSubagent={setSubagent}
           revealReasoning={row.revealReasoning}
           onSelectText={selectText}
           onLocateMessage={(target) => setHistory({ target })}
@@ -487,6 +491,8 @@ function ConversationContent() {
       .join(" · ") || t("mobile.modelAndReasoning");
   const canSend =
     composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
+  const attachmentsDisabled = !canSend || !!saved.attempt ||
+    draft.images.length + (draft.files?.length ?? 0) >= maxMessageImageCount;
   const skillReturn = useRef<(() => boolean) | undefined>(undefined);
   const hasDraft =
     !!draft.text.trim() ||
@@ -500,6 +506,10 @@ function ConversationContent() {
   );
   const requestsView = (
     <View style={{ gap: 12, padding: 16 }}>
+      {!!projection.subagents?.threads.size && (
+        <Action secondary label={t("app.subagents") + " · " + projection.subagents.threads.size}
+          onPress={() => setSubagent({ id: "" })} />
+      )}
       {requests.map((item) => (
         <HumanRequest
           key={item.id}
@@ -849,36 +859,23 @@ function ConversationContent() {
       >
         <ChoiceRow
           title={t("mobile.photoLibrary")}
-          disabled={
-            !canSend ||
-            draft.images.length + (draft.files?.length ?? 0) >=
-              maxMessageImageCount
-          }
-          onPress={() => {
-            openAttachmentPicker(() => composer.attachImages("library"));
-          }}
+          disabled={attachmentsDisabled}
+          onPress={() => openAttachmentPicker(() => composer.attachImages("library"))}
+        />
+        <ChoiceRow
+          title={t("mobile.chooseVideo")}
+          disabled={attachmentsDisabled}
+          onPress={() => openAttachmentPicker(() => composer.attachFiles("videos"))}
         />
         <ChoiceRow
           title={t("mobile.takePhoto")}
-          disabled={
-            !canSend ||
-            draft.images.length + (draft.files?.length ?? 0) >=
-              maxMessageImageCount
-          }
-          onPress={() => {
-            openAttachmentPicker(() => composer.attachImages("camera"));
-          }}
+          disabled={attachmentsDisabled}
+          onPress={() => openAttachmentPicker(() => composer.attachImages("camera"))}
         />
         <ChoiceRow
           title={t("mobile.chooseFile")}
-          disabled={
-            !canSend ||
-            draft.images.length + (draft.files?.length ?? 0) >=
-              maxMessageImageCount
-          }
-          onPress={() => {
-            openAttachmentPicker(composer.attachFiles);
-          }}
+          disabled={attachmentsDisabled}
+          onPress={() => openAttachmentPicker(composer.attachFiles)}
         />
         <ChoiceRow
           title={
@@ -902,6 +899,10 @@ function ConversationContent() {
           }}
         />
       </BottomSheet>
+      {projection.subagents && (subagent || projection.subagents.threads.size > 0) && (
+        <SubagentSheet threads={projection.subagents.threads} selected={subagent}
+          select={setSubagent} sessionId={id} openFile={openFile} onSelection={selectText} />
+      )}
       {history && (
         <ConversationHistory
           sessionId={id}

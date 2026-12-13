@@ -1,39 +1,59 @@
 import * as DocumentPicker from "expo-document-picker";
-import { File } from "expo-file-system";
+import * as ImagePicker from "expo-image-picker";
+import { File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
-import {
-  maxAttachmentBytes,
-  modelImageTypes,
-} from "@zotigo/shared/messageFiles";
+import { t } from "@zotigo/shared/i18n/index";
+import { maxMessageImageCount } from "@zotigo/shared/messageImages";
+import { modelImageTypes } from "@zotigo/shared/messageFiles";
 import type { MessageImageInput } from "@zotigo/shared/zotigod";
 import { pickedImageInput } from "../core/imageInput";
-import { validateAttachments, type DraftFile } from "../core/attachments";
+import { pickedVideo, validateAttachmentSizes, validateAttachments, type DraftFile } from "../core/attachments";
+
+async function chooseVideos(remaining: number) {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ["videos"],
+    allowsMultipleSelection: true,
+    selectionLimit: remaining,
+    shouldDownloadFromNetwork: true,
+    // Native video assets expose a local URI, even when base64 is requested.
+    base64: Platform.OS === "web",
+  });
+  return result.assets?.map((asset, index) => ({
+    ...pickedVideo(asset, index),
+    uri: asset.uri,
+    size: asset.fileSize,
+    base64: asset.base64 ?? undefined,
+  }));
+}
+
 export async function pickAttachments(
   images: MessageImageInput[],
   files: DraftFile[],
+  source: "files" | "videos" = "files",
 ) {
-  const result = await DocumentPicker.getDocumentAsync({
-    multiple: true,
-    copyToCacheDirectory: true,
-  });
-  if (result.canceled) return;
-  const cached = result.assets.map((asset) =>
+  const remaining = maxMessageImageCount - images.length - files.length;
+  if (remaining <= 0) throw new Error(t("messageFiles.aMessageCanIncludeAtMost5Attachments"));
+  const assets = source === "videos"
+    ? await chooseVideos(remaining)
+    : (await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true })).assets;
+  if (!assets?.length) return;
+  const cached = assets.map((asset) =>
     Platform.OS === "web" ? undefined : new File(asset.uri),
   );
   try {
-    if (images.length + files.length + result.assets.length > 5)
-      throw new Error("A message can include at most 5 attachments.");
+    // Check the entire selection before reading native videos into the JS heap.
+    validateAttachmentSizes(images, files, assets.map((asset, index) => ({
+      size: cached[index]?.size ?? asset.size ?? NaN,
+      image: modelImageTypes.has(asset.mimeType ?? ""),
+    })));
     const nextImages = [...images],
       nextFiles = [...files];
-    for (const [index, asset] of result.assets.entries()) {
+    for (const [index, asset] of assets.entries()) {
       const file = cached[index];
-      const size = asset.size ?? file?.size;
-      if (size == null || size > maxAttachmentBytes)
-        throw new Error("Attachments can total at most 20 MiB per message.");
       const base64 = file
         ? await file.base64()
         : asset.base64?.replace(/^data:[^,]*,/, "");
-      if (!base64) throw new Error("Could not read the selected file.");
+      if (!base64) throw new Error(t("messageFiles.invalidAttachmentData"));
       if (modelImageTypes.has(asset.mimeType ?? ""))
         nextImages.push(pickedImageInput({ base64 }));
       else
@@ -42,10 +62,12 @@ export async function pickAttachments(
           data_base64: base64,
           mimeType: asset.mimeType,
         });
-      validateAttachments(nextImages, nextFiles);
     }
+    validateAttachments(nextImages, nextFiles);
     return { images: nextImages, files: nextFiles };
   } finally {
-    for (const file of cached) if (file?.exists) file.delete();
+    for (const file of cached) {
+      if (file?.uri.startsWith(Paths.cache.uri.replace(/\/?$/, "/")) && file.exists) file.delete();
+    }
   }
 }

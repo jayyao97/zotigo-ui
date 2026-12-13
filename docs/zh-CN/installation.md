@@ -65,6 +65,10 @@ Go 必须满足配对 daemon 的 `go.mod`；Node 至少为 22.12.0，pnpm 必须
 
 只有当对应的配置和 `COMPONENT/current/INSTALLATION` 都不存在时，才会在 daemon 安装完成后创建客户端默认配置。默认配置使用 daemon 已配置的 token 文件和地址（通配绑定地址会转换为 loopback URL）。已有配置永远不会被重写；如果新客户端搭配的是旧版未启用认证的 daemon，它仍保持未认证状态。没有 `desktop.json` 的旧版已安装 Desktop 继续沿用基于环境变量的行为。已安装的 Web 服务缺少配置时会报错，而不是当作全新安装处理。安装中断后重试，会复用已有的配置和凭据。
 
+在 iOS 上更新 App 后即可从相册选择视频。配套的 daemon 支持视频上传和预览，无需额外配置。
+
+如需按子 Agent 聚合多轮记录，请在各台主机上使用配套的 daemon。缺少子 Agent ID 的旧记录无法可靠地聚合。
+
 配对的 daemon revision 是 `daemon-version` 中的 tag 或 commit。发布 UI tag 之前，先发布对应的 daemon tag。同时测试两个仓库中未发布的改动时，使用 `--daemon-source /path/to/zotigo`。
 
 新版 macOS daemon 源码安装器需要一个持久的代码签名证书，并使用标识符 `com.zotigo.daemon`。请按配对 daemon 的 `docs/installation.md` 中的说明配置；UI 安装器会继承 `ZOTIGO_MACOS_SIGNING_IDENTITY`，并把签名交给该安装器处理。已保存的 `~/.config/zotigo/macos-signing-identity` 会在后续构建中复用。Desktop 的开发用 daemon 构建器在替换其稳定的 user-data 二进制文件之前，也会调用源码 checkout 中的 `scripts/sign-macos-daemon.sh`。在 macOS 上，不包含这个辅助脚本的旧版 daemon checkout 不能用于受管理的开发构建；请更新它，或者设置 `ZOTIGO_DESKTOP_MANAGE_DAEMON=0` 并连接到已安装的 daemon。签名失败时会保留之前的二进制文件。开发用 daemon 和已安装的 daemon 使用不同的稳定路径，可能需要分别授予 macOS 权限。这些改动不会重置系统隐私权限，也不会自动配置证书。

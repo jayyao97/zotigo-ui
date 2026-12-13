@@ -4,7 +4,7 @@ import { useState } from "react";
 import { FlatList, Image, Text } from "react-native";
 import FileIcon from "lucide-react-native/icons/file";
 import X from "lucide-react-native/icons/x";
-import type { DraftFile } from "../core/attachments";
+import { videoMediaType, type DraftFile } from "../core/attachments";
 import { decodedBase64Size } from "@zotigo/shared/messageImages";
 import { BottomSheet } from "./BottomSheet";
 import { VideoPreview } from "./VideoPreview";
@@ -21,13 +21,9 @@ export function AttachmentFiles({
   useLocale();
   const [preview, setPreview] = useState<DraftFile>();
   if (!files.length) return null;
-  const mediaType =
-    preview?.mimeType ||
-    (/\.(mp4|m4v)$/i.test(preview?.name ?? "")
-      ? "video/mp4"
-      : /\.mov$/i.test(preview?.name ?? "")
-        ? "video/quicktime"
-        : "");
+  const mediaType = preview
+    ? videoMediaType(preview.name, preview.mimeType) ?? ""
+    : "";
   const text =
     preview &&
     (/^text\//.test(mediaType) ||

@@ -222,9 +222,10 @@ export class DaemonClient {
   }
   async uploadAttachment(id: string, file: MessageFileInput): Promise<string> {
     parseMessageFiles([file]);
-    const bytes = Uint8Array.from(atob(file.data_base64), (char) =>
-      char.charCodeAt(0),
-    );
+    // Avoid allocating an intermediate array of millions of characters for a video.
+    const binary = atob(file.data_base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return this.response(
       `/files/upload?${new URLSearchParams({ sessionId: id, name: file.name })}`,
       {
@@ -703,6 +704,7 @@ export class DaemonClient {
       path,
       sessionId,
       explicitOpen,
+      includeVideo: true,
       ...base,
     });
   previewImage = (

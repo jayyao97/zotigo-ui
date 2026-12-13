@@ -1,3 +1,4 @@
+import { isDelegation, managedSubagents } from "./subagentRounds";
 import { isCompletionTriggerCall } from "./completionTriggerDisplay";
 import { t } from "./i18n/index";
 import type { CommandImageMetadata, DisplayDelta, DisplayItem, DisplaySubagent, DisplayToolCall, DisplayToolResult, SessionCommandResponse, SessionState, ZotigoSession } from "./zotigod";
@@ -15,6 +16,7 @@ export interface EphemeralDisplayBlock {
 }
 
 export interface ToolRenderProjection {
+  subagents?: ReturnType<typeof managedSubagents>;
   runningSpawns: Set<string>;
   resultsByCall: Map<string, DisplayToolResult>;
   progressByCall: Map<string, string>;
@@ -517,11 +519,13 @@ export function reconcileDisplayPreviews(blocks: EphemeralDisplayBlock[], item: 
   const completedToolCalls = new Set(
     (item.content ?? []).map((part) => part.tool_result?.tool_call_id).filter((id): id is string => Boolean(id)),
   );
-  return blocks.filter((block) => (
-    block.id !== item.id
-    && !completedToolCalls.has(block.toolCallID ?? "")
-    && !completedToolCalls.has(block.subagent?.tool_call_id ?? "")
-  ));
+  return blocks.filter(block => {
+    if (block.id === item.id) return false;
+    const owner = block.subagent?.tool_call_id;
+    if (owner === item.subagent?.tool_call_id) return !completedToolCalls.has(block.toolCallID ?? "");
+    // Only a legacy synchronous spawn result ends its child's previews.
+    return !!item.subagent || !!block.subagent?.subagent_id || !completedToolCalls.has(owner ?? "");
+  });
 }
 
 export function ephemeralDisplayItems(blocks: EphemeralDisplayBlock[]): DisplayItem[] {
@@ -602,12 +606,13 @@ export function buildToolRenderProjection(items: DisplayItem[]): ToolRenderProje
       }
     }
   }
-  return { resultsByCall, progressByCall, consumedResults, runningSpawns };
+  return { resultsByCall, progressByCall, consumedResults, runningSpawns, subagents: managedSubagents(items, contentLocation) };
 }
 
 export function latestPendingToolCall(items: DisplayItem[], toolName?: string): DisplayToolCall | null {
   let pending = new Map<string, DisplayToolCall>();
   for (const item of items) {
+    if (item.subagent) continue;
     if (item.type === "turn_started" || isFinalTurnItem(item)) {
       pending = new Map();
     }
@@ -677,7 +682,7 @@ export function groupTimelineItems(items: DisplayItem[], activeTurnSequence?: nu
     const isToolActivity = isAssistant &&
       content.every((part) => part.type === "tool_call" || part.type === "tool_result" || part.type === "tool_progress");
 
-    const notification = content.some(part => isCompletionTriggerCall(part.tool_call) ||
+    const notification = content.some(part => isDelegation(part.tool_call?.name) || isCompletionTriggerCall(part.tool_call) ||
       (part.tool_result?.tool_call_id && completionCalls.has(part.tool_result.tool_call_id)));
     if (notification) {
       flushActivity(false);
@@ -742,7 +747,7 @@ export function historicalToolSummary(items: DisplayItem[]): string {
         : ["grep", "glob", "search"].includes(name) ? "search"
         : ["edit", "write", "write_file", "apply_patch"].includes(name) ? "edit"
         : ["shell", "bash", "exec", "exec_command"].includes(name) ? "command"
-        : name === "spawn" ? "subagent"
+        : name === "spawn" || isDelegation(name) ? "subagent"
         : "tool";
       counts.set(category, (counts.get(category) ?? 0) + 1);
     }

@@ -1,3 +1,4 @@
+import { stateLabel } from "@zotigo/shared/i18n/display";
 import { RequestRetryStatus } from "./RequestRetryStatus";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
@@ -42,7 +43,7 @@ import { displayOriginText, formatChannelOrigin } from "@zotigo/shared/channelOr
 import * as Clipboard from "expo-clipboard";
 import type { DisplayItem } from "@zotigo/shared/zotigod";
 import { useDaemon } from "../platform/context";
-import { Action, IconButton, colors, errorText, Notice, space, styles, type } from "./ui";
+import { Action, ListRow, IconButton, colors, errorText, Notice, space, styles, type } from "./ui";
 
 function Detail({
   label,
@@ -285,7 +286,9 @@ export const MessageCard = memo(function MessageCard({
   highlight,
   onLocateMessage,
   interactionPending,
+  onSubagent,
 }: {
+  onSubagent?: (target: { id: string; round: number }) => void;
   item: DisplayItem;
   interactionPending?: boolean;
   highlight?: string;
@@ -526,6 +529,12 @@ export const MessageCard = memo(function MessageCard({
           const result = projection?.resultsByCall.get(
             contentLocation(item.id, index),
           );
+          const round = projection?.subagents?.links.get(location);
+          if (round && onSubagent && !result?.is_error) {
+            return <ListRow key={index} title={t("subagentPanel.roundLink", {
+              name: round.name, n: round.number, status: stateLabel(round.status),
+            })} subtitle={round.task} onPress={() => onSubagent({ id: round.id, round: round.number })} />;
+          }
           const detail = toolDetail(
             p.tool_call,
             result,

@@ -73,3 +73,19 @@ test("a running spawn link keeps the running tool style", async () => {
     assert.ok(document.querySelector(".tool-disclosure.subagent-open-link.running"));
   });
 });
+
+test("managed follow-up opens the specified round even after its tool receipt", async () => {
+  await withTimeline(async render => {
+    const call: DisplayItem = { ...spawn, content: [{ type:"tool_call", tool_call: {id:"follow",name:"send_subagent_message",arguments:"{}"} }] };
+    const event: DisplayItem = { id: "event", sequence: 3, created_at: at, type: "assistant_message",
+      subagent: { subagent_id: "child", round: 2, tool_call_id: "follow", name: "Reviewer", status: "running" } };
+    const receipt: DisplayItem = { id: "receipt", sequence: 4, created_at: at, type: "assistant_message",
+      content: [{ type: "tool_result", tool_result: { tool_call_id: "follow", tool_name: "send_subagent_message", text: "accepted" } }] };
+    let target: unknown;
+    await render([turn, call, event, receipt], { has: id => id === "child", open: (id, round) => { target = [id,round]; } });
+    const button = document.querySelector<HTMLButtonElement>(".subagent-open-link.running > button");
+    assert.ok(button);
+    await act(async () => button.click());
+    assert.deepEqual(target, ["child",2]);
+  });
+});
