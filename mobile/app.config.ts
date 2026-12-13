@@ -4,7 +4,7 @@ const config: ExpoConfig = {
   name: "Zotigo",
   slug: "zotigo-mobile",
   icon: "../resources/brand/zotigo-charcoal.png",
-  version: "0.1.5",
+  version: "0.1.6",
   scheme: "zotigo",
   orientation: "default",
   userInterfaceStyle: "dark",
