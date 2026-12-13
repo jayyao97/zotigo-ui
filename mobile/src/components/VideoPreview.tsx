@@ -6,7 +6,10 @@ import { useIsFocused } from "@react-navigation/native";
 import { File, Paths } from "expo-file-system";
 import { randomUUID } from "expo-crypto";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { maxAttachmentBytes } from "@zotigo/shared/messageFiles";
+import { maxVideoSnapshotBytes, type DiskVideo } from "../core/attachments";
+import type { VideoStream } from "../core/client";
+import { useDaemon } from "../platform/context";
+import { openStream, videoUri } from "../platform/videoTransfer";
 import { decodedBase64Size } from "@zotigo/shared/messageImages";
 import { Notice, errorText } from "./ui";
 function Player({ uri }: { uri: string }) {
@@ -21,13 +24,13 @@ function Player({ uri }: { uri: string }) {
     });
     const status = player.addListener("statusChange", (event) => {
       if (event.status === "error")
-        setError(t("mobile.thisVideosEncodingCannotBePlayedOnThisDevice"));
+        setError(t(uri.startsWith("zotigo-video:") ? "mobile.videoStreamFailed" : "mobile.thisVideosEncodingCannotBePlayedOnThisDevice"));
     });
     return () => {
       subscription.remove();
       status.remove();
     };
-  }, [player, focused]);
+  }, [player, focused, uri]);
   return (
     <View>
       <Notice text={error} error />
@@ -40,19 +43,35 @@ function Player({ uri }: { uri: string }) {
     </View>
   );
 }
-export function VideoPreview({
-  data,
-  mediaType,
-}: {
-  data: string;
-  mediaType: string;
-}) {
+export function VideoPreview(props:
+  | { data: string; mediaType: string }
+  | { local: DiskVideo }
+  | { remote: { stream: VideoStream; explicit: boolean }; sessionId?: string }
+) {
+  const client = useDaemon();
+  const local = "local" in props ? props.local : undefined;
+  const remote = "remote" in props ? props.remote : undefined;
+  const sessionId = "sessionId" in props ? props.sessionId : undefined;
+  const { data, mediaType } = "data" in props ? props : { data: "", mediaType: "" };
   useLocale();
   const [uri, setUri] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
     setUri("");
     setError("");
+    if (local || remote) {
+      try {
+        if (remote) {
+          const stream = openStream(client, remote.stream, sessionId, remote.explicit);
+          setUri(stream.uri);
+          return stream.close;
+        }
+        if (local) setUri(videoUri(local));
+      } catch (e) {
+        setError(errorText(e));
+      }
+      return;
+    }
     if (
       !["video/mp4", "video/quicktime", "video/webm", "video/x-m4v"].includes(
         mediaType,
@@ -61,8 +80,8 @@ export function VideoPreview({
       setError(t("mobile.unsupportedVideoFormat"));
       return;
     }
-    if (decodedBase64Size(data) > maxAttachmentBytes) {
-      setError(t("mobile.videoPreviewIsLimitedTo20MiB"));
+    if (decodedBase64Size(data) > maxVideoSnapshotBytes) {
+      setError(t("mobile.videoPreviewIsLimitedTo32MiB"));
       return;
     }
     if (Platform.OS === "web") {
@@ -88,7 +107,7 @@ export function VideoPreview({
     return () => {
       if (file.exists) file.delete();
     };
-  }, [data, mediaType]);
+  }, [client, data, mediaType, remote, local, sessionId]);
   return (
     <View>
       <Notice text={error} error />

@@ -130,7 +130,9 @@ Session details are available from the details button at the top right.
   events without a subagent ID keep their original presentation.
 - Selected conversation text can be translated into the language chosen in
   **Settings → General → Translation language**.
-- Attach images, videos and files from the composer. On iOS, tap **+ → Choose video** for Photos or **+ → Choose file** for Files. Tap the filename to preview a supported clip. You can attach up to five items totaling 20 MiB per message. Each model image is limited to 5 MiB.
+- Tap **+ → Photo library** on iOS to select photos and videos together, **Camera** to take a photo or record a video, or **Choose file** to browse Files. Allow microphone access to record sound. Tap a clip to preview it before sending.
+- Each message accepts five attachments. Images and ordinary files share a 20 MiB budget, including up to 5 MiB per model image. With an updated daemon, MP4, MOV, M4V and WebM videos on iOS have a separate 512 MiB total budget. Keep the app open during a long upload. A proxy may impose a lower limit.
+- Earlier daemons accept up to 20 MiB per video and return video previews up to 32 MiB. Desktop and Web retain a combined 20 MiB upload budget and 32 MiB video preview limit. On iOS, if the system has removed a cached video from an unsent draft, remove the attachment and select it again.
 - Videos upload to the selected daemon. The message includes a file link for tools to access. Open the link to preview the uploaded video. Playback depends on device codec support.
 
 ## Codex sessions

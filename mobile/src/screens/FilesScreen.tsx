@@ -1,3 +1,4 @@
+import type { VideoStream } from "../core/client";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
 import { VideoPreview } from "../components/VideoPreview";
@@ -61,7 +62,7 @@ export function FilesScreen({ route, navigation }: Props) {
   const [directory, setDirectory] = useState<DirectoryListing>();
   const [file, setFile] = useState<TextFileSnapshot>();
   const [image, setImage] = useState<string>();
-  const [video, setVideo] = useState<VideoFileSnapshot>();
+  const [video, setVideo] = useState<VideoFileSnapshot | { stream: VideoStream; explicit: boolean }>();
   const [draft, setDraft] = useState("");
   // Typing a path is the rare case, so it lives one tap away from the list.
   const [goTo, setGoTo] = useState<string>();
@@ -166,8 +167,8 @@ export function FilesScreen({ route, navigation }: Props) {
     if (result.kind === "requires_confirmation")
       throw new Error(t("mobile.thisFileRequiresAnExplicitOpenAction"));
     setVideo(undefined);
-    if (result.kind === "video") {
-      setVideo(result.file);
+    if (result.kind === "video" || result.kind === "videoStream") {
+      setVideo(result.kind === "video" ? result.file : { stream: result.file, explicit });
       setImage(undefined);
       setFile(undefined);
       setDraft("");
@@ -324,7 +325,8 @@ export function FilesScreen({ route, navigation }: Props) {
           </View>
         </View>
       ) : video ? (
-        <VideoPreview data={video.dataBase64} mediaType={video.mediaType} />
+        "stream" in video ? <VideoPreview remote={video} sessionId={sessionId} /> :
+          <VideoPreview data={video.dataBase64} mediaType={video.mediaType} />
       ) : image ? (
         <View style={s.editor}>
           <Image

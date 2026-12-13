@@ -8,7 +8,8 @@
       "SkillInputModule",
       "KeyboardInsetModule",
       "BackgroundTaskModule",
-      "AppLanguageModule"
+      "AppLanguageModule",
+      "MediaTransferModule"
     ]
   }
 }

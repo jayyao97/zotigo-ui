@@ -4,7 +4,7 @@ const config: ExpoConfig = {
   name: "Zotigo",
   slug: "zotigo-mobile",
   icon: "../resources/brand/zotigo-charcoal.png",
-  version: "0.1.6",
+  version: "0.1.7",
   scheme: "zotigo",
   orientation: "default",
   userInterfaceStyle: "dark",
@@ -38,8 +38,8 @@ const config: ExpoConfig = {
       {
         photosPermission:
           "Attach photos or videos to a Zotigo conversation.",
-        cameraPermission: "Take a photo to attach to a Zotigo conversation.",
-        microphonePermission: false,
+        cameraPermission: "Take photos or record videos for a Zotigo conversation.",
+        microphonePermission: "Record audio with videos you attach to a Zotigo conversation.",
       },
     ],
   ],

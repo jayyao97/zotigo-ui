@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { access, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { access, mkdtemp, mkdir, writeFile, rm, truncate } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -169,6 +169,27 @@ test(
       if (videoPreview.kind !== "video") throw new Error("Expected video snapshot");
       assert.equal(videoPreview.file.mediaType, "video/quicktime");
       assert.equal(videoPreview.file.dataBase64, mov.toString("base64"));
+      // Exercise the streaming contract over real HTTP without allocating a
+      // 512 MiB fixture or reading a full response into memory.
+      await truncate(videoPath, 512 << 20);
+      const streaming = new DaemonClient(client.connection, fetch, async () => {
+        throw new Error("Unexpected upload");
+      });
+      const metadata = await streaming.openFile(videoPath);
+      assert.equal(metadata.kind, "videoStream");
+      if (metadata.kind !== "videoStream") throw new Error("Expected a stream");
+      assert.equal(metadata.file.sizeBytes, 512 << 20);
+      const { url, headers } = streaming.videoRequest(metadata.file, undefined, false);
+      headers.set("Range", "bytes=4-7");
+      const clip = await fetch(url, { headers });
+      assert.equal(clip.status, 206);
+      assert.equal(clip.headers.get("Content-Range"), "bytes 4-7/536870912");
+      assert.equal(await clip.text(), "ftyp");
+      headers.set("Range", "bytes=536870911-536870911");
+      const last = await fetch(url, { headers });
+      assert.equal(last.status, 206);
+      assert.equal((await last.arrayBuffer()).byteLength, 1);
+      streaming.dispose();
       const baseline = opened.file;
       const saved = await client.saveFile({
         path: baseline.path,

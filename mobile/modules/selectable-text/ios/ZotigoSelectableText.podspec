@@ -10,6 +10,7 @@ Pod::Spec.new do |s|
   s.source = { :git => 'https://github.com/jayyao97/zotigo-ui.git' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
+  s.dependency 'ExpoVideo'
   s.source_files = '**/*.swift'
   s.swift_version = '5.9'
 end

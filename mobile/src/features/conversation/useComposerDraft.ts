@@ -23,8 +23,8 @@ import {
 import type { ConversationReference } from "../../core/conversationReferences";
 import { activeTurn, type Timeline } from "../../core/timeline";
 import { finishInBackground } from "../../platform/backgroundTask";
-import { pickAttachments } from "../../platform/pickAttachments";
-import { pickImages } from "../../platform/pickImages";
+import { pickAttachments, type AttachmentSource } from "../../platform/pickAttachments";
+import { discardVideos } from "../../platform/videoTransfer";
 import { storage } from "../../platform/storage";
 
 /**
@@ -111,14 +111,18 @@ export function useComposerDraft({
     // is free again. Never while a send is still running.
     const attempt = draftRef.current.attempt;
     if (loadedRef.current && attempt && durable.has(attempt.client_message_id) && !composer.sending()) {
+      const sentFiles = draftRef.current.draft.files;
       const settled = { draft: emptyDraft() };
-      void composer.transition(draftRef, settled).catch(() => {});
+      void composer.transition(draftRef, settled).then(() => discardVideos(sentFiles)).catch(() => {});
       setSaved(settled);
     }
   }, [items, composer, loaded]);
   const update = useCallback(
     (patch: Partial<Draft>) => {
       if (!loadedRef.current) return;
+      const removed = patch.files && draftRef.current.draft.files?.filter(
+        file => file.videoCache && !patch.files!.some(next => next.videoCache === file.videoCache),
+      );
       const next = {
         ...draftRef.current,
         draft: { ...draftRef.current.draft, ...patch },
@@ -127,6 +131,12 @@ export function useComposerDraft({
       draftRef.current = next;
       setSaved(next);
       if (draftTimer.current) clearTimeout(draftTimer.current);
+      if (removed?.length) {
+        void composer.write(next).then(() => discardVideos(removed)).catch(e => {
+          if (alive.current) onError(t("mobile.draftSaveFailed", { error: errorText(e) }));
+        });
+        return;
+      }
       draftTimer.current = setTimeout(() => {
         draftTimer.current = undefined;
         void composer.write(draftRef.current).catch((e) => {
@@ -273,10 +283,11 @@ export function useComposerDraft({
         ]);
         setQueueRevision((value) => value + 1);
       }
+      const sentFiles = draftRef.current.draft.files;
       const empty = { draft: emptyDraft() };
       const persisted = composer.transition(draftRef, empty);
       if (alive.current) setSaved(empty);
-      await persisted.catch((e) => {
+      await persisted.then(() => discardVideos(sentFiles)).catch((e) => {
         if (alive.current) onError(t("mobile.draftSaveFailed", { error: errorText(e) }));
       });
     } catch (e) {
@@ -285,18 +296,14 @@ export function useComposerDraft({
       throw e;
     }
   }
-  async function attachImages(source: "library" | "camera") {
-    const { images, files } = draftRef.current.draft;
-    const picked = await pickImages(source, images, files ?? []);
-    if (picked && alive.current) update({ images: picked });
-  }
-  async function attachFiles(source: "files" | "videos" = "files") {
+  async function attachFiles(source: AttachmentSource = "files") {
     const picked = await pickAttachments(
       draftRef.current.draft.images,
       draftRef.current.draft.files ?? [],
       source,
     );
     if (picked && alive.current) update(picked);
+    else if (picked) discardVideos(picked.files.slice(draftRef.current.draft.files?.length ?? 0));
   }
   return {
     loaded,
@@ -307,7 +314,6 @@ export function useComposerDraft({
     // Leaving the app right after Send must not cut the request off.
     submit: (mode: "queue" | "steering") =>
       composer.submit(() => finishInBackground("send-message", () => sendRequest(mode))),
-    attachImages,
     attachFiles,
     promptPreviews,
     promptAnchors,

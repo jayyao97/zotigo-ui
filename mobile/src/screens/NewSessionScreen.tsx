@@ -4,8 +4,8 @@ import { KeyboardFrameView } from "../components/KeyboardFrameView";
 import { DraftImages } from "../components/DraftImages";
 import { SkillInput } from "../components/SkillInput";
 import { AttachmentFiles } from "../components/AttachmentFiles";
-import { pickAttachments } from "../platform/pickAttachments";
-import { pickImages } from "../platform/pickImages";
+import { pickAttachments, type AttachmentSource } from "../platform/pickAttachments";
+import { discardVideos } from "../platform/videoTransfer";
 import type { DraftFile } from "../core/attachments";
 import type { MessageImageInput } from "@zotigo/shared/zotigod";
 import { ComposerSkills } from "../components/ComposerSkills";
@@ -113,17 +113,17 @@ export function NewSessionScreen() {
   // Same sources as a conversation's composer: photo library, camera, files.
   const [attachmentMenu, setAttachmentMenu] = useState(false);
   const pendingPicker = useRef<(() => void) | undefined>(undefined);
-  function attach(pick: () => Promise<{ images: MessageImageInput[]; files: DraftFile[] } | undefined>) {
+  function attach(source: AttachmentSource) {
     const open = () => {
       if (lock.current || !mounted.current) return;
       lock.current = true;
       setBusy(true);
-      void pick()
+      void pickAttachments(images, files, source)
         .then((result) => {
           if (result && mounted.current) {
             setFiles(result.files);
             setImages(result.images);
-          }
+          } else if (result) discardVideos(result.files.slice(files.length));
         })
         .catch((e) => {
           if (mounted.current) setError(errorText(e));
@@ -138,10 +138,6 @@ export function NewSessionScreen() {
     if (Platform.OS === "ios") pendingPicker.current = open;
     else open();
   }
-  const photos = (source: "library" | "camera") => async () => {
-    const picked = await pickImages(source, images, files);
-    return picked && { images: picked, files };
-  };
   const completed = useRef(false);
   const lock = useRef(false),
     mounted = useRef(true);
@@ -158,7 +154,10 @@ export function NewSessionScreen() {
             {
               text: t("mobile.discard"),
               style: "destructive",
-              onPress: () => nav.dispatch(data.action),
+              onPress: () => {
+                if (!createdSession) discardVideos(files);
+                nav.dispatch(data.action);
+              },
             },
           ],
         );
@@ -366,21 +365,27 @@ export function NewSessionScreen() {
         return;
       }
       const pending = { current: { draft } };
-      await prepareAttachments(
-        client,
-        session.id,
-        pending,
-        composer,
-        (state) => {
+      let attempt;
+      try {
+        await prepareAttachments(client, session.id, pending, composer, (state) => {
           if (mounted.current) setFiles(state.draft.files ?? []);
-        },
-      );
-      draft = {
-        ...pending.current.draft,
-        files: pending.current.draft.files ?? [],
-      };
-      const attempt = submissionAttempt({ draft }, randomUUID(), false);
-      await composer.write({ draft, attempt });
+        });
+        draft = { ...pending.current.draft, files: pending.current.draft.files ?? [] };
+        attempt = submissionAttempt({ draft }, randomUUID(), false);
+        await composer.write({ draft, attempt });
+      } catch (error) {
+        // Once a session owns the draft, edits and cache cleanup must happen
+        // there too. Preserve partial uploads and never create a second session.
+        await composer.write(pending.current);
+        completed.current = true;
+        if (mounted.current && !client.signal.aborted) {
+          lock.current = false;
+          setBusy(false);
+          nav.replace("Conversation", { id: session.id, title: t("app.newSession") });
+          Alert.alert(t("mobile.sessionCreated"), t("mobile.firstMessageRejected", { error: errorText(error) }));
+        }
+        return;
+      }
       let sendError: unknown;
       try {
         // Leaving the app right after Create must not cut the first message off.
@@ -403,7 +408,7 @@ export function NewSessionScreen() {
         // Accepted: a failure to clear the local copy must not report the
         // message as uncertain. At worst the conversation offers a retry,
         // which the daemon answers without sending twice.
-        await composer.write({ draft: emptyDraft() }).catch(() => {});
+        await composer.write({ draft: emptyDraft() }).then(() => discardVideos(draft.files)).catch(() => {});
       } else {
         const next = failedSendState(
           draft,
@@ -500,7 +505,10 @@ export function NewSessionScreen() {
         <AttachmentFiles
           files={files}
           disabled={busy}
-          onRemove={(index) => setFiles(files.filter((_, i) => i !== index))}
+          onRemove={(index) => {
+            discardVideos([files[index]]);
+            setFiles(files.filter((_, i) => i !== index));
+          }}
         />
         {!!images.length && (
           <DraftImages
@@ -588,10 +596,9 @@ export function NewSessionScreen() {
           open?.();
         }}
       >
-        <ChoiceRow title={t("mobile.photoLibrary")} onPress={() => attach(photos("library"))} />
-        <ChoiceRow title={t("mobile.chooseVideo")} onPress={() => attach(() => pickAttachments(images, files, "videos"))} />
-        <ChoiceRow title={t("mobile.takePhoto")} onPress={() => attach(photos("camera"))} />
-        <ChoiceRow title={t("mobile.chooseFile")} onPress={() => attach(() => pickAttachments(images, files))} />
+        <ChoiceRow title={t("mobile.photoLibrary")} onPress={() => attach("library")} />
+        <ChoiceRow title={t("mobile.camera")} onPress={() => attach("camera")} />
+        <ChoiceRow title={t("mobile.chooseFile")} onPress={() => attach("files")} />
       </BottomSheet>
       <BottomSheet
         anchorRef={composerAnchor}

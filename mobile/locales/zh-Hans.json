@@ -1,5 +1,6 @@
 {
-  "NSCameraUsageDescription": "拍照并添加到 Zotigo 对话中。",
+  "NSCameraUsageDescription": "拍照或录制视频并添加到 Zotigo 对话中。",
+  "NSMicrophoneUsageDescription": "为添加到 Zotigo 对话的视频录制声音。",
   "NSPhotoLibraryUsageDescription": "将照片或视频添加到 Zotigo 对话中。",
   "NSLocalNetworkUsageDescription": "连接你在私有网络中的 Zotigo 守护进程。"
 }
