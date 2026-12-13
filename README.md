@@ -92,6 +92,7 @@ logs, LAN and HTTPS setups, and uninstalling.
 
 ## Features
 
+- Restore projects, workspaces and sessions from the past 30 days in Settings → Archive management.
 - Projects, Sources and Workspaces from the daemon's catalog, with pinning,
   ordering and unread state.
 - Zotigo and Codex sessions, with streamed tool calls, approvals, subagents,

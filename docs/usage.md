@@ -74,6 +74,15 @@ The Channel filter defaults to pinned sessions, including those in a pinned work
 
 When you resume an older conversation, the activity view groups it under the local date of its latest activity. Sending a follow-up during a running turn also counts. Unread conversations appear in the Unread group until read.
 
+## Archive management
+
+Open **Settings → Archive management** or follow **View archives** after archiving. Desktop and Web start on the workbench host and let you choose another host for this page. On iPhone and iPad, open the row under Device for the connected host. Search by name or location, or filter by type. The list covers the last 30 days by archive time, regardless of when a session was last active. Older archives are not deleted.
+
+- Restore a session to its original workspace or Ungrouped sessions. Removed pins and Channel bindings stay removed.
+- If a session disappeared with its workspace, find it under Sessions or by searching. Confirm the workspace and any required project before restoring. Other sessions archived separately stay archived.
+- When restoring a project, choose which archived workspaces to restore with it. None are selected by default. If only some steps succeed, review the message and retry the unfinished steps.
+- For retained sessions marked as coming from a deleted workspace, **View history** shows read-only text messages. It cannot recover deleted files.
+
 ## Search
 
 Press ⌘K / Ctrl+K, or click the search icon in the sidebar. The palette searches

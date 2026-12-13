@@ -86,6 +86,7 @@ curl -fsSL https://raw.githubusercontent.com/jayyao97/zotigo-ui/master/install.s
 
 ## 功能
 
+- 通过「设置 → 归档管理」找回最近 30 天归档的项目、工作区和会话。
 - 来自 daemon 目录的项目、来源和工作区，支持置顶、排序和未读状态。
 - Zotigo 和 Codex 会话，流式展示工具调用、审批、子 Agent、Markdown、Mermaid
   和图片。消息可以用来引导正在运行的轮次，也可以排队发送。

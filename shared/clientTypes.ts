@@ -333,6 +333,9 @@ export interface ClientApi {
   closeWindow?: () => Promise<void>;
   uploadAttachment(sessionId: string, file: MessageFileInput): Promise<string>;
 	listChannelConnections(): Promise<import("./channels").ChannelConnection[]>;
+  listArchives(hostId: string): Promise<import("./archives").ArchiveItem[]>;
+  restoreArchive(hostId: string, kind: import("./archives").ArchiveKind, id: string): Promise<void>;
+  archiveHistory(hostId: string, id: string, before?: number): Promise<SessionItemsResponse>;
   getUsageActivity(query: import("./usage").UsageQuery, hostId?: string): Promise<import("./usage").UsageResult<import("./usage").UsageActivity>>;
   getUsageSessions(query: import("./usage").UsageSessionsQuery, hostId?: string): Promise<import("./usage").UsageResult<import("./usage").UsageSessionPage>>;
 	createChannelConnection(input: import("./channels").ChannelConnectionInput): Promise<import("./channels").ChannelConnection>;

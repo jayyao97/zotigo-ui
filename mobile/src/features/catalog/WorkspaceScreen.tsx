@@ -1,7 +1,8 @@
 import { stateLabel } from "@zotigo/shared/i18n/display";
 import { t } from "@zotigo/shared/i18n/index";
 import type { CatalogWorkspaceSourceInput } from "@zotigo/shared/zotigod";
-import { useCallback, useMemo, useState } from "react";
+import { ArchiveNoticeContext } from "../../screens/ArchiveScreen";
+import { useContext, useCallback, useMemo, useState } from "react";
 import { Alert, FlatList, Modal, SafeAreaView, ScrollView, Text, View } from "react-native";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -123,6 +124,7 @@ export function WorkspaceScreen() {
   useLocale();
   const { params } = useRoute<RouteProp<Routes, "Workspace">>();
   const daemon = useDaemon();
+  const showArchived = useContext(ArchiveNoticeContext);
   const nav = useNavigation<Nav>();
   const [title, setTitle] = useState("");
   const [panel, setPanel] = useState<"manage" | "add" | null>(null);
@@ -152,7 +154,7 @@ export function WorkspaceScreen() {
         );
       Alert.alert(
         t("app.archiveWorkspace"),
-        t("mobile.archiveSummary", { title: preview.workspace_title, path: preview.root_path, count: preview.worktree_paths.length, changes: t("mobile.noDirtyWorktreesReported") }),
+        t("mobile.archiveSummary", { title: preview.workspace_title, path: preview.root_path, count: preview.worktree_paths.length, changes: t("mobile.noDirtyWorktreesReported") }) + "\n" + t("archives.hint"),
         [
           { text: t("app.cancel"), style: "cancel" },
           {
@@ -161,6 +163,9 @@ export function WorkspaceScreen() {
             onPress: () =>
               void action.run(async () => {
                 await daemon.archiveWorkspace(params.id);
+                if (!action.isCurrent()) return;
+                setPanel(null);
+                showArchived({ client: daemon, name: preview.workspace_title });
                 await load.refresh();
               }),
           },

@@ -1,3 +1,5 @@
+import { readArchives, restorePath, type ArchivePage } from "../shared/archives";
+import { requestJSON } from "./daemon/http";
 import { setCatalogSelection } from "./preferencesStore";
 import { queryCatalogSessions, getUsageActivity } from "./zotigod";
 import { getUsageSessions } from "./usageService";
@@ -235,6 +237,19 @@ addWorkspaceSourceToCatalog,
   handle("daemon:get-agents", (hostId) => settingsHost(hostId, getAgents));
   handle("daemon:prepare-codex", (hostId) => settingsHost(hostId, prepareCodex));
 	handle("channels:list-connections", () => listChannelConnections());
+  handle("archives:list", host => settingsHost(host, () => readArchives(async cursor => {
+    try {
+      return await requestJSON("/catalog/archives?limit=200" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")) as ArchivePage;
+    } catch (err) {
+      if (err instanceof ZotigodRequestError && [404, 405, 501].includes(err.status)) return null;
+      throw err;
+    }
+  })));
+  handle("archives:restore", (host, kind, id) => settingsHost(host, async () => {
+    await requestJSON(restorePath(kind, id), { method: "POST" });
+  }));
+  handle("archives:history", (host, id, before) => settingsHost(host, () =>
+    listSessionItems(assertNonEmptyString(id, "sessionId"), assertSessionItemsQuery({ limit: 50, ...(before == null ? {} : { before }) }))));
   handle("usage:activity", (query, hostId) => settingsHost(hostId, () => getUsageActivity(parseUsageQuery(query))));
   handle("usage:sessions", (query, hostId) => settingsHost(hostId, () => getUsageSessions(parseUsageSessionsQuery(query))));
 	handle("channels:create-connection", (input) => createChannelConnection(assertChannelConnectionInput(input)));

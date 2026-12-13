@@ -1,3 +1,4 @@
+import { readArchives, restorePath, type ArchivePage, type RestoreStep } from "@zotigo/shared/archives";
 import { t } from "@zotigo/shared/i18n/index";
 import { validateAttachments, type DiskVideo, type DraftFile } from "./attachments";
 import { activityCutoff } from "@zotigo/shared/recentConversations";
@@ -540,6 +541,15 @@ export class DaemonClient {
     this.request<D.WorkspaceArchivePreview>(
       `/workspaces/${enc(id)}/archive-preview`,
     );
+  listArchives = () => readArchives(async cursor => {
+    try {
+      return await this.request<ArchivePage>("/catalog/archives?limit=200" + (cursor ? "&cursor=" + enc(cursor) : ""));
+    } catch (e) {
+      if (e instanceof ApiError && [404, 405, 501].includes(e.status)) return null;
+      throw e;
+    }
+  });
+  restoreArchive = (step: RestoreStep) => this.request(restorePath(step.kind, step.id), "POST", undefined, undefined, 120000);
   archiveWorkspace = (id: string) =>
     this.request<D.CatalogWorkspace>(`/workspaces/${enc(id)}/archive`, "POST");
   navigation = () =>

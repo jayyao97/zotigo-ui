@@ -221,6 +221,12 @@ test(
         (await client.archiveWorkspace(workspace.id)).status,
         "archived",
       );
+      const archived = (await client.listArchives()).find(item => item.kind === "workspace" && item.id === workspace.id);
+      assert.ok(archived);
+      assert.equal(archived.project_name, "Renamed integration");
+      await client.restoreArchive(archived);
+      assert.deepEqual(await client.listArchives(), []);
+      await client.archiveWorkspace(workspace.id);
       await client.removeSource(project.id, registered.id);
       assert.equal((await client.project(project.id)).sources.length, 0);
     } finally {

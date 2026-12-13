@@ -45,6 +45,7 @@ function installDom() {
 test("host-scoped settings pages start on the workbench host", async () => {
   const { dom, restore } = installDom();
   discardUsageCache();
+  const restored: string[] = [];
   const modelHosts: Array<string | undefined> = [];
   const usageHosts: Array<string | undefined> = [];
   const sessionLimits: number[] = [];
@@ -53,6 +54,8 @@ test("host-scoped settings pages start on the workbench host", async () => {
   let finishPoll!: () => void;
   const pollGate = new Promise<void>(resolve => { finishPoll = resolve; });
   const api = {
+    listArchives: async (host: string) => restored.includes(host) ? [] : [{ kind: "session", id: "same-id", name: host + " archived", at: 1234 }],
+    restoreArchive: async (host: string) => { restored.push(host); },
     getAgents: async () => ({ agents: [] }),
     getProfiles: async () => ({ profiles: [] }),
     getModelSettings: async (hostId?: string) => { modelHosts.push(hostId); return { revision: "r", default_profile: "", profiles: [] }; },
@@ -87,7 +90,15 @@ test("host-scoped settings pages start on the workbench host", async () => {
     assert.equal(document.querySelector<HTMLSelectElement>('[aria-label="Host to configure"]')!.value, "remote");
     assert.deepEqual(modelHosts, ["remote"]);
 
-    await act(async () => (document.querySelectorAll("nav button")[3] as HTMLButtonElement).click());
+    const openPage = (title: string) => act(async () => [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(b => b.textContent === title)!.click());
+    await openPage("Archive management");
+    assert.match(document.body.textContent!, /remote archived/);
+    await choose("Host to configure", "local");
+    assert.doesNotMatch(document.body.textContent!, /remote archived/);
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Restore local archived"]')!.click());
+    assert.deepEqual(restored, ["local"]);
+    assert.doesNotMatch(document.body.textContent!, /local archived/);
+    await openPage("Versions and updates");
     assert.equal(document.querySelector<HTMLSelectElement>('[aria-label="Update target"]')!.value, "remote");
     assert.match(document.querySelector(".settings-page-header p")!.textContent ?? "", /remote\.test/);
 

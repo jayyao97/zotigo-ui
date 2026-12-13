@@ -26,6 +26,7 @@ type Fault =
   // A daemon with no channel rows encodes its Go nil slices as null.
   | "channels-empty";
 type HostState = {
+  archives?: import("@zotigo/shared/archives").ArchiveItem[];
   favorites?: ModelFavorite[];
   favoriteRead?: Promise<void>;
   /** The daemon's update job; each status read advances an applying job one step. */
@@ -728,6 +729,53 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     return failure("Fixture: daemon token is invalid.", 401, "unauthorized");
   if (path === "/health")
     return envelope({ status: "ok", protocol_version: "1" });
+  if (path === "/catalog/archives") {
+    if (key === "work") return failure("Not found", 404, "not_found");
+    const at = Date.now(), yesterday = at - 86400000;
+    host.archives ??= [
+      { kind: "session", id: "demo-chat", name: "Video uploads and playback", project_name: "Zotigo Mobile", workspace_name: "Stream recovery review", workspace_id: "workspace-review", at },
+      { kind: "project", id: "demo-project", name: "Picocli", at: yesterday },
+      { kind: "workspace", id: "demo-cli", name: "Command line", project_name: "Picocli", project_id: "demo-project", project_at: yesterday, at: yesterday },
+      { kind: "session", id: "demo-help", name: "Improve CLI help", inherited: true, project_id: "demo-project", project_name: "Picocli", project_at: yesterday, workspace_name: "Command line", workspace_id: "demo-cli", workspace_at: yesterday, at: yesterday },
+      { kind: "session", id: "demo-older", name: "Investigate skill discovery", at: yesterday - 5 * 86400000 },
+    ];
+    const items = [...host.archives];
+    for (const [id, s] of host.sessions) {
+      if (s.archived) items.push({ kind: "session", id, name: s.title, at: Date.parse(now) });
+    }
+    for (const w of host.workspaces) {
+      if (w.status === "archived") items.push({ kind: "workspace", id: w.id, name: w.title, project_name: host.projects.find(p => p.id === w.project_id)?.name, at: Date.parse(now) });
+    }
+    return envelope({ items });
+  }
+  const restore = path.match(/^\/(projects|workspaces|sessions)\/([^/]+)\/unarchive$/);
+  if (restore && method === "POST") {
+    const id = restore[2];
+    const entry = host.archives?.find(x => x.id === id);
+    if (entry?.kind === "project") {
+      host.projects.push({ id, name: entry.name, sources: [], created_at: now, updated_at: now });
+    }
+    if (entry?.kind === "workspace") {
+      if (entry.project_at) return failure("Project archived", 409);
+      host.workspaces.push({ id, project_id: entry.project_id!, title: entry.name, root_path: "/workspace/" + id,
+        status: "ready", created_at: now, updated_at: now });
+      host.bindings.set(id, []);
+    }
+    for (const row of host.archives ?? []) {
+      if (row.kind !== "session" || !(row.id === id || (row.inherited && row.workspace_id === id))) continue;
+      host.sessions.set(row.id, {
+        runtime: { id: row.id, state: "created", live: false, working: false, created_at: now },
+        workspaceId: row.workspace_id, title: row.name, activityAt: now, items: [], pinned: false, archived: false,
+      });
+    }
+    const session = host.sessions.get(id);
+    if (session) session.archived = false;
+    const workspace = host.workspaces.find(w => w.id === id);
+    if (workspace) workspace.status = "ready";
+    host.archives = host.archives?.filter(x => x.id !== id && !(x.inherited && x.workspace_id === id));
+    for (const row of host.archives ?? []) if (row.project_id === id) delete row.project_at;
+    return envelope({});
+  }
   // Work Linux runs a daemon that cannot update itself (not a managed install).
   if (path === "/updates" && key === "work") return failure("updates unavailable", 501, "not_implemented");
   if (path === "/updates") return updateResponse(host, method, body);

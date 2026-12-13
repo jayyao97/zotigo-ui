@@ -33,7 +33,7 @@ export function ArchiveWorkspaceDialog({
           </div>
           <button type="button" className="dialog-close" onClick={onClose} disabled={isBusy} aria-label={t("app.close2")}><X size={15} /></button>
         </header>
-        <p className="archive-workspace-copy">{t("app.sessionsGitBranchesArtifactsAndNotesAreKept")}</p>
+        <p className="archive-workspace-copy">{t("app.sessionsGitBranchesArtifactsAndNotesAreKept")} {t("archives.hint")}</p>
         <div className="archive-workspace-path-row">
           <code className="archive-workspace-path">{preview.root_path}</code>
           <button type="button" className="copy-path-button" title={t("app.copyPath")} aria-label={t("app.copyWorkspacePath")} onClick={onCopyPath}>

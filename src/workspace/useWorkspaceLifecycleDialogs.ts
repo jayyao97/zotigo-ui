@@ -13,6 +13,7 @@ export interface WorkspaceLifecycleDialogsArgs {
   setSidebarActionError: Dispatch<SetStateAction<string | null>>;
   setProjectMenuId: Dispatch<SetStateAction<string | null>>;
   setWorkspaceMenuId: Dispatch<SetStateAction<string | null>>;
+  showArchived?: (title: string) => void;
   // Called after a workspace was archived or deleted.
   clearProjectOverview: () => void;
   // Called after a project was deleted, with that project's id.
@@ -50,7 +51,7 @@ export interface WorkspaceLifecycleDialogs {
 // their targets, previews, typed confirmations, the shared error and the copied-path marker.
 export function useWorkspaceLifecycleDialogs({
   client, isBusy, setIsBusy, applyDesktopState, setSidebarActionError, setProjectMenuId, setWorkspaceMenuId,
-  clearProjectOverview, clearProjectOverviewIfShowing,
+  clearProjectOverview, clearProjectOverviewIfShowing, showArchived,
 }: WorkspaceLifecycleDialogsArgs): WorkspaceLifecycleDialogs {
   const [archiveWorkspaceTarget, setArchiveWorkspaceTarget] = useState<DesktopWorkspace | null>(null);
   const [workspaceArchivePreview, setWorkspaceArchivePreview] = useState<WorkspaceArchivePreview | null>(null);
@@ -94,6 +95,7 @@ export function useWorkspaceLifecycleDialogs({
     setIsBusy(true);
     try {
       const state = await client.archiveWorkspace(archiveWorkspaceTarget.id);
+      showArchived?.(archiveWorkspaceTarget.title);
       applyDesktopState(state);
       clearProjectOverview();
       setArchiveWorkspaceTarget(null);

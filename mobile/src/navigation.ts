@@ -16,6 +16,7 @@ export type Routes = {
   Channels: undefined;
   Schedules: undefined;
   Usage: undefined;
+  Archives: undefined;
   DaemonUpdates: undefined;
   Sources: { projectId: string; title: string };
   SourcePicker: { projectId: string };

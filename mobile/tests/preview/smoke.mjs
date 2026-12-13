@@ -512,6 +512,25 @@ try {
   await evaluate('__streamCode.scrollIntoView({block:"center"})');
   await shot('12-streaming-rich-content');
   checks.push('Repeated SSE text updates preserve existing code and image nodes instead of remounting them');
+  // Restoring archives changes the tree. Use a fresh fixture so tests of
+  // navigation and conversation scrolling keep their original list sizes.
+  await evaluate(`__ZOTIGO_PREVIEW__.reset(); __ZOTIGO_PREVIEW__.resetStorage(); true`);
+  await call('Page.navigate', { url: address });
+  await bodyIncludes('Home: Multi-host mobile architecture');
+  await click('Settings'); await bodyIncludes('Model profiles');
+  await click('Archive management'); await bodyIncludes('Video uploads and playback'); await shot('02b-archives');
+  await click('Restore… Picocli'); await bodyIncludes('Restore project only');
+  await evaluate(`document.querySelector('[role="checkbox"]').click()`);
+  await bodyIncludes('Restore project and 1 workspace'); await shot('02b-archive-project');
+  await click('Close sheet'); await delay(400);
+  await input('Search projects, workspaces or sessions', 'CLI help');
+  await bodyIncludes('Improve CLI help'); await click('Restore workspace… Improve CLI help');
+  await bodyIncludes('This session was archived with its workspace'); await shot('02b-archive-confirm');
+  await evaluate(`${visibleButtons}.find(e => e.textContent.trim() === 'Restore workspace').click()`);
+  await bodyIncludes('Restored to Picocli / Command line');
+  await click('Show all'); await click('Restore Video uploads and playback');
+  await bodyIncludes('Restored to Zotigo Mobile / Stream recovery review'); await back();
+  checks.push('Archives find inherited sessions and restore both ancestors or a single session');
   // iPad: the sidebar stays on screen, so opening and leaving detail screens
   // must not reload it (the list would flash and lose its place).
   await call('Emulation.setDeviceMetricsOverride', { width: 1180, height: 820, deviceScaleFactor: 2, mobile: true });
