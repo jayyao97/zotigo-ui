@@ -25,7 +25,7 @@ export function AttachmentFiles({
     ? videoMediaType(preview.name, preview.mimeType) ?? ""
     : "";
   const text =
-    preview &&
+    preview && preview.data_base64 &&
     (/^text\//.test(mediaType) ||
       /\.(md|json|csv|log|ya?ml|tsx?|jsx?|py|go)$/i.test(preview.name))
       ? new TextDecoder().decode(
@@ -45,7 +45,7 @@ export function AttachmentFiles({
           <ListRow
             icon={FileIcon}
             title={item.name}
-            subtitle={`${Math.ceil(decodedBase64Size(item.data_base64) / 1024)} KiB · ${item.path ? t("mobile.uploaded") : t("mobile.readyToUpload")}`}
+            subtitle={`${Math.ceil((item.videoCache !== undefined ? item.size : decodedBase64Size(item.data_base64)) / 1024)} KiB · ${item.path ? t("mobile.uploaded") : t("mobile.readyToUpload")}`}
             chevron={false}
             onPress={() => setPreview(item)}
             accessory={
@@ -66,7 +66,9 @@ export function AttachmentFiles({
         onClose={() => setPreview(undefined)}
       >
         {preview &&
-          (mediaType.startsWith("video/") ? (
+          (preview.videoCache !== undefined ? (
+            <VideoPreview local={preview} />
+          ) : mediaType.startsWith("video/") ? (
             <VideoPreview data={preview.data_base64} mediaType={mediaType} />
           ) : mediaType.startsWith("image/") &&
             mediaType !== "image/svg+xml" ? (

@@ -288,3 +288,66 @@ test("a video-only draft sends the original binary and keeps a file reference ac
   assert.ok(sent.text.includes(encodeURI(path)));
   client.dispose();
 });
+
+test("disk videos share five slots but have a separate bounded budget and no inline payload", async () => {
+  const video = { name: "clip.mov", videoCache: "zotigo-video-3d7ef104-a740-477e-8a13-488f8c8ddee9.mov", size: 512 << 20 };
+  validateAttachments([], [video, file("note")]);
+  assert.throws(() => validateAttachments([], [video, { ...video, size: 1 }]), /512 MiB/);
+  assert.throws(() => validateAttachments([], [{ ...video, videoCache: "../other.mov" }]));
+  assert.throws(() => validateAttachments([], [video, ...Array(5).fill(file("a"))]), /5 attachments/);
+  const store = new ComposerStore(memory(), "home", "s");
+  const current: { current: ComposerState } = { current: { draft: { ...emptyDraft(), files: [video] } } };
+  const headers: string[] = [];
+  const client = new DaemonClient(host, async (url) => {
+    assert.ok(url.endsWith("/files/capabilities"));
+    return Response.json({ code: "ok", data: { video_stream: true } });
+  }, async (url, init, asset) => {
+    assert.equal(url, "https://home.test/files/upload?sessionId=s&name=clip.mov");
+    assert.equal(init.body, undefined);
+    assert.equal(asset.size, video.size);
+    headers.push(new Headers(init.headers).get("Authorization")!);
+    return Response.json({ code: "ok", data: { path: "/video/clip.mov" } });
+  });
+  await prepareAttachments(client, "s", current, store, () => {});
+  current.current = await store.read();
+  await prepareAttachments(client, "s", current, store, () => {});
+  assert.deepEqual(headers, ["Bearer home-secret"]);
+  assert.match(submissionAttempt(current.current, "send", false).text, /clip.mov/);
+  assert.ok(JSON.stringify(current.current).length < 512);
+  const old = new DaemonClient(host, async () => Response.json({ code: "ok", data: {} }),
+    async () => { throw new Error("unexpected upload"); });
+  await assert.rejects(old.uploadAttachment("s", video), /20 MiB/);
+});
+
+test("video metadata and playback stay on the chosen daemon with the same read scope", async () => {
+  const file = { path: "/workspace/a #?&.mov", mediaType: "video/quicktime", sizeBytes: 40 << 20, etag: '"a-1"' };
+  const client = new DaemonClient({ ...host, headers: [{ name: "X-Gateway", value: "gateway" }, { name: "If-Match", value: "*" }] }, async (url, init) => {
+    assert.ok(url.endsWith("/files/open"));
+    assert.equal(JSON.parse(String(init?.body)).streamVideo, true);
+    return Response.json({ code: "ok", data: { kind: "videoStream", file } });
+  }, async () => { throw new Error("unexpected upload"); });
+  assert.deepEqual(await client.openFile(file.path), { kind: "videoStream", file });
+  const { url, headers } = client.videoRequest(file, "session-1", false);
+  assert.equal(new URL(url).origin, host.baseUrl);
+  assert.equal(new URL(url).searchParams.get("path"), file.path);
+  assert.equal(new URL(url).searchParams.has("explicitOpen"), false);
+  assert.equal(url.includes(host.token), false);
+  assert.equal(headers.get("authorization"), "Bearer home-secret");
+  assert.equal(headers.get("X-Gateway"), "gateway");
+  assert.equal(headers.get("if-match"), file.etag);
+  assert.throws(() => client.videoRequest({ ...file, etag: "*" }, undefined, true));
+});
+
+test("switching hosts aborts the native video upload without replaying it", async () => {
+  const video = { name: "clip.mov", videoCache: "zotigo-video-3d7ef104-a740-477e-8a13-488f8c8ddee9.mov", size: 128 };
+  let calls = 0;
+  const client = new DaemonClient(host, async () => { throw new Error("unexpected request"); },
+    async (_url, init) => new Promise((_resolve, reject) => {
+      calls++;
+      init.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+    }));
+  const sent = client.uploadAttachment("s", video);
+  client.dispose();
+  await assert.rejects(sent, /aborted/);
+  assert.equal(calls, 1);
+});

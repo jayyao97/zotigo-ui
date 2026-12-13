@@ -1,3 +1,5 @@
+import { t } from "@zotigo/shared/i18n/index";
+import { validateAttachments, type DiskVideo, type DraftFile } from "./attachments";
 import { activityCutoff } from "@zotigo/shared/recentConversations";
 import { inActivity, type ChannelMode } from "./activity";
 import { sessionId } from "./catalog";
@@ -9,7 +11,7 @@ import { parseModelSettings, parseSettingsUpdate, type SettingsUpdate, parseMode
 import { mergeReadState } from "@zotigo/shared/sessionReadState";
 import {
   parseMessageFiles,
-  type MessageFileInput,
+  maxAttachmentBytes,
 } from "@zotigo/shared/messageFiles";
 import type * as D from "@zotigo/shared/zotigod";
 import type { Schedule, ScheduleCreateInput, ScheduleFilter, ScheduleRun, ScheduleUpdateInput } from "@zotigo/shared/schedules";
@@ -37,7 +39,10 @@ export interface Connection extends Host {
   token: string;
 }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+export type VideoStream = { path: string; sizeBytes: number; mediaType: string; etag: string };
+export type VideoUpload = (url: string, init: RequestInit, file: DiskVideo) => Promise<Response>;
 export type OpenFile =
+  | { kind: "videoStream"; file: VideoStream }
   | { kind: "text"; file: TextFileSnapshot }
   | { kind: "image"; file: ImageFileSnapshot }
   | { kind: "video"; file: VideoFileSnapshot }
@@ -113,6 +118,7 @@ export class DaemonClient {
   constructor(
     connection: Connection,
     private fetcher: Fetch,
+    private videoUpload?: VideoUpload,
   ) {
     this.connection = Object.freeze({
       ...connection,
@@ -151,6 +157,7 @@ export class DaemonClient {
     init: RequestInit,
     consume: (response: Response) => Promise<T>,
     timeout = 30000,
+    fetcher = this.fetcher,
   ): Promise<T> {
     if (!path.startsWith("/") || path.startsWith("//"))
       throw new Error("Invalid daemon endpoint.");
@@ -166,7 +173,7 @@ export class DaemonClient {
     const timer = timeout ? setTimeout(abort, timeout) : undefined;
     try {
       const headers = hostRequestHeaders(this.connection, init.headers);
-      const response = await this.fetcher(this.connection.baseUrl + path, {
+      const response = await fetcher(this.connection.baseUrl + path, {
         ...init,
         headers,
         redirect: "error",
@@ -220,18 +227,29 @@ export class DaemonClient {
     this.catalogChanged(method, path);
     return result;
   }
-  async uploadAttachment(id: string, file: MessageFileInput): Promise<string> {
-    parseMessageFiles([file]);
-    // Avoid allocating an intermediate array of millions of characters for a video.
-    const binary = atob(file.data_base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  async uploadAttachment(id: string, file: DraftFile): Promise<string> {
+    let body: ArrayBuffer | undefined;
+    let transfer: Fetch | undefined;
+    if (file.videoCache !== undefined) {
+      validateAttachments([], [file]);
+      const upload = this.videoUpload;
+      if (!upload) throw new Error(t("mobile.videoExpired"));
+      if (file.size > maxAttachmentBytes && !(await this.fileCapabilities()).video_stream)
+        throw new Error(t("mobile.updateForVideo"));
+      transfer = (url, init) => upload(url, init!, file);
+    } else {
+      parseMessageFiles([file]);
+      const binary = atob(file.data_base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      body = bytes.buffer;
+    }
     return this.response(
       `/files/upload?${new URLSearchParams({ sessionId: id, name: file.name })}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
-        body: bytes.buffer,
+        body,
       },
       async (response) => {
         const envelope = record(await response.json());
@@ -244,7 +262,8 @@ export class DaemonClient {
           throw new Error("Invalid uploaded attachment response.");
         return data.path;
       },
-      120000,
+      transfer ? 0 : 120000,
+      transfer,
     );
   }
   async queuedInputs(
@@ -687,6 +706,7 @@ export class DaemonClient {
       write: boolean;
       list: boolean;
       image?: boolean;
+      video_stream?: boolean;
     }>("/files/capabilities");
   listDirectory = (path: string, sessionId?: string, sources = false) =>
     this.request<DirectoryListing>(
@@ -705,8 +725,19 @@ export class DaemonClient {
       sessionId,
       explicitOpen,
       includeVideo: true,
+      streamVideo: this.videoUpload ? true : undefined,
       ...base,
     });
+  videoRequest(file: VideoStream, sessionId: string | undefined, explicitOpen: boolean) {
+    const params = new URLSearchParams({ path: file.path });
+    if (sessionId) params.set("sessionId", sessionId);
+    if (explicitOpen) params.set("explicitOpen", "true");
+    if (!Number.isSafeInteger(file.sizeBytes) || file.sizeBytes <= 0 || !/^"[a-f0-9-]+"$/.test(file.etag))
+      throw new Error(t("mobile.unsupportedVideoFormat"));
+    const headers = hostRequestHeaders(this.connection);
+    headers.set("If-Match", file.etag);
+    return { url: this.connection.baseUrl + "/files/video?" + params, headers };
+  }
   previewImage = (
     path: string,
     sessionId: string,

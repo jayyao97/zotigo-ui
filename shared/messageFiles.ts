@@ -17,13 +17,17 @@ export function attachmentSizeError(files: Array<{ size: number; image: boolean 
   return null;
 }
 
+export function validateAttachmentName(name: unknown): asserts name is string {
+  if (typeof name !== "string" || !name || new TextEncoder().encode(name).length > 180 || /[/\\\x00-\x1f]/.test(name) || name === "." || name === "..") throw new Error(t("app.invalidAttachmentFilenameMaximum180Utf8Bytes"));
+}
+
 export function parseMessageFiles(value: unknown): MessageFileInput[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > 5) throw new Error(t("messageFiles.invalidAttachments"));
   const files = value.map((item: unknown) => {
     if (!item || typeof item !== "object") throw new Error(t("messageFiles.invalidAttachment"));
     const { name, data_base64 } = item as Record<string, unknown>;
-    if (typeof name !== "string" || !name || new TextEncoder().encode(name).length > 180 || /[/\\\x00-\x1f]/.test(name) || name === "." || name === "..") throw new Error(t("app.invalidAttachmentFilenameMaximum180Utf8Bytes"));
+    validateAttachmentName(name);
     if (typeof data_base64 !== "string" || data_base64.length > Math.ceil(maxAttachmentBytes / 3) * 4 || data_base64.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(data_base64) || (data_base64.includes("=") && !/^[A-Za-z0-9+/]*={1,2}$/.test(data_base64.slice(-4))) || data_base64.slice(0, -2).includes("=")) throw new Error(t("messageFiles.invalidAttachmentData"));
     return { name, data_base64 };
   });

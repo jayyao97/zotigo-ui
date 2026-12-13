@@ -860,17 +860,12 @@ function ConversationContent() {
         <ChoiceRow
           title={t("mobile.photoLibrary")}
           disabled={attachmentsDisabled}
-          onPress={() => openAttachmentPicker(() => composer.attachImages("library"))}
+          onPress={() => openAttachmentPicker(() => composer.attachFiles("library"))}
         />
         <ChoiceRow
-          title={t("mobile.chooseVideo")}
+          title={t("mobile.camera")}
           disabled={attachmentsDisabled}
-          onPress={() => openAttachmentPicker(() => composer.attachFiles("videos"))}
-        />
-        <ChoiceRow
-          title={t("mobile.takePhoto")}
-          disabled={attachmentsDisabled}
-          onPress={() => openAttachmentPicker(() => composer.attachImages("camera"))}
+          onPress={() => openAttachmentPicker(() => composer.attachFiles("camera"))}
         />
         <ChoiceRow
           title={t("mobile.chooseFile")}

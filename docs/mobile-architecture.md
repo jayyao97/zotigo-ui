@@ -58,6 +58,12 @@ Native FlatList for catalog/transcript, stable item identities and memoized mess
 
 Home uses one virtualized list grouped into pinned items, projects, and ungrouped sessions. Ungrouped is derived from the catalog response already loaded for the tree, so it adds no request. Project details, workspaces, and source management load on navigation rather than through an all-project fan-out. Reads reload on focus or explicit refresh; generation guards reject stale responses. Mutations use single-flight locks and do not retry automatically. Delayed mutation callbacks check route validity before navigating.
 
+## Video attachments on iOS
+
+The camera and photo library accept both images and videos. Images use the exported JPEG bytes. Supported videos from any picker stay in the app cache. The draft stores a generated relative cache name, byte count and display name. A missing local file can be removed and reselected. All attachments share five slots. Disk videos have a 512 MiB aggregate budget separate from the 20 MiB inline budget. Before uploading a video over 20 MiB, the client checks the daemon’s `video_stream` capability.
+
+The native module uploads from a file using URLSession. A successful upload persists its remote path before sending the message. For playback the client opts into metadata on `/files/open`. An Expo Video transport serves AVFoundation requests using authenticated ranges and the same explicit-open scope on `/files/video`. It rejects redirects and closes on disposal. Only the opaque playback identifier reaches the player. Older daemons return the existing 32 MiB bounded snapshot.
+
 ## Draft persistence
 
 Composer state is scoped by logical host and session. A send attempt persists its payload and client message ID before submission. Retrying an uncertain result reuses both. State transitions update the cleanup reference before awaiting storage, and navigation removal is blocked while a mutation and its persistence are pending. This prevents an old screen from overwriting a newer draft for the same session.

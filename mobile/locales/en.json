@@ -1,5 +1,6 @@
 {
-  "NSCameraUsageDescription": "Take a photo to attach to a Zotigo conversation.",
+  "NSCameraUsageDescription": "Take photos or record videos for a Zotigo conversation.",
+  "NSMicrophoneUsageDescription": "Record audio with videos you attach to a Zotigo conversation.",
   "NSPhotoLibraryUsageDescription": "Attach photos or videos to a Zotigo conversation.",
   "NSLocalNetworkUsageDescription": "Connect to your Zotigo daemons on your private network."
 }
