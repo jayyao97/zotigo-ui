@@ -4,6 +4,8 @@
 
 UI 安装器构建 Desktop（默认）或 Web，并通过运行 daemon 仓库自身的安装器来安装匹配的本地 `zotigod`。两种客户端也都可以连接已保存的远程 daemon；参见 [主机](usage.md#主机)。
 
+更新 iOS App 后即可在文件预览中选字复制，按需进入源码编辑。此功能沿用已有文件接口。
+
 归档管理需要 daemon 支持 `GET /catalog/archives`。请更新需要找回归档的主机上的 daemon。
 
 如需跨设备共享模型收藏，请把各台远程主机的 daemon 升级到支持 `/config/models/favorites` 的版本。[活动视图](usage.md#活动视图)中的 Channel 筛选需要 daemon 支持会话分页查询。

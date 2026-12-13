@@ -4,7 +4,7 @@ export type Routes = {
   Workspace: { id: string; title: string };
   Conversation: { id: string; title: string };
   NewSession: { workspaceId?: string; directory?: string };
-  Files: { path?: string; sessionId?: string; open?: boolean };
+  Files: { path?: string; baseFile?: string; sessionId?: string; open?: boolean };
   Settings: undefined;
   Models: undefined;
   ConversationPreferences: undefined;

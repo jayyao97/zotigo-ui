@@ -1,9 +1,10 @@
 import type { VideoStream } from "../core/client";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
+import { TextFilePreview } from "../components/TextFilePreview";
 import { VideoPreview } from "../components/VideoPreview";
 import type { VideoFileSnapshot } from "@zotigo/shared/clientTypes";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -17,6 +18,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
 import Ban from "lucide-react-native/icons/ban";
 import FileText from "lucide-react-native/icons/file-text";
@@ -29,7 +31,7 @@ import type {
   TextFileSnapshot,
 } from "@zotigo/shared/clientTypes";
 import { ApiError } from "../core/client";
-import { daemonPath, fileSaveInput, imagePreviewUri } from "../core/fileEditor";
+import { canEditFile, daemonPath, fileSaveInput, imagePreviewUri, readOnlyPreviewLimit } from "../core/fileEditor";
 import { useDaemon } from "../platform/context";
 import type { Routes } from "../navigation";
 import { BottomSheet } from "../components/BottomSheet";
@@ -53,7 +55,7 @@ type Capabilities = {
   image?: boolean;
 };
 export function FilesScreen({ route, navigation }: Props) {
-  useLocale();
+  const locale = useLocale();
   const client = useDaemon();
   const headerHeight = useHeaderHeight();
   const sessionId = route.params?.sessionId;
@@ -63,7 +65,8 @@ export function FilesScreen({ route, navigation }: Props) {
   const [file, setFile] = useState<TextFileSnapshot>();
   const [image, setImage] = useState<string>();
   const [video, setVideo] = useState<VideoFileSnapshot | { stream: VideoStream; explicit: boolean }>();
-  const [draft, setDraft] = useState("");
+  // Only an explicit Edit creates a draft. An empty string is a valid draft.
+  const [draft, setDraft] = useState<string>();
   // Typing a path is the rare case, so it lives one tap away from the list.
   const [goTo, setGoTo] = useState<string>();
   const [error, setError] = useState("");
@@ -72,7 +75,22 @@ export function FilesScreen({ route, navigation }: Props) {
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   const alive = useRef(true);
-  const dirty = !!file && draft !== file.content;
+  const editable = !!file && canEditFile(file, !!capabilities?.write);
+  const editing = draft !== undefined;
+  const dirty = !!file && editing && draft !== file.content;
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: file && editable && !editing && !conflict ? () => (
+        <Action label={t("mobileUi.editFile")} secondary disabled={busy}
+          onPress={() => {
+            if (locked.current) return;
+            setError("");
+            setNotice("");
+            setDraft(file.content);
+          }} />
+      ) : undefined,
+    });
+  }, [navigation, file, editable, editing, busy, conflict, locale]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -111,7 +129,7 @@ export function FilesScreen({ route, navigation }: Props) {
       if (alive.current) setBusy(false);
     }
   }
-  function discardThen(work: () => void) {
+  function discardThen(work: () => void, message = t("mobile.loadingAnotherFileOrDirectoryWillDiscardYourEdits")) {
     if (locked.current) return;
     if (!dirty) {
       work();
@@ -119,7 +137,7 @@ export function FilesScreen({ route, navigation }: Props) {
     }
     Alert.alert(
       t("mobile.discardUnsavedChanges"),
-      t("mobile.loadingAnotherFileOrDirectoryWillDiscardYourEdits"),
+      message,
       [
         { text: t("mobile.keepEditing"), style: "cancel" },
         { text: t("mobile.discard"), style: "destructive", onPress: work },
@@ -134,18 +152,20 @@ export function FilesScreen({ route, navigation }: Props) {
     setFile(undefined);
     setImage(undefined);
     setVideo(undefined);
-    setDraft("");
+    setDraft(undefined);
     setConflict(false);
     setNotice("");
   }
-  async function open(target: string, explicit = true, caps = capabilities) {
+  async function open(target: string, explicit = true, caps = capabilities, baseFile?: string) {
     if (!caps?.read)
       throw new Error(t("mobile.fileReadingIsUnavailableOnThisDaemon"));
     const remotePath = daemonPath(target);
     const absolute =
       remotePath.startsWith("/") || /^[A-Za-z]:[\\/]/.test(remotePath);
-    let base: { basePath: string; baseKind: "directory" } | undefined;
-    if (!absolute) {
+    let base: { basePath: string; baseKind: "directory" | "file" } | undefined;
+    if (!absolute && baseFile) {
+      base = { basePath: baseFile, baseKind: "file" };
+    } else if (!absolute) {
       if (!sessionId)
         throw new Error(t("mobile.relativePathsRequireASessionWorkingDirectory"));
       const session = await client.session(sessionId);
@@ -171,7 +191,6 @@ export function FilesScreen({ route, navigation }: Props) {
       setVideo(result.kind === "video" ? result.file : { stream: result.file, explicit });
       setImage(undefined);
       setFile(undefined);
-      setDraft("");
       setPath(result.file.path);
     } else if (result.kind === "image") {
       if (!caps.image)
@@ -179,14 +198,13 @@ export function FilesScreen({ route, navigation }: Props) {
       const uri = imagePreviewUri(result.file);
       setImage(uri);
       setFile(undefined);
-      setDraft("");
       setPath(result.file.path);
     } else if (result.kind === "text") {
       setFile(result.file);
-      setDraft(result.file.content);
       setImage(undefined);
       setPath(result.file.path);
     }
+    setDraft(undefined);
     setConflict(false);
     setNotice("");
   }
@@ -196,29 +214,29 @@ export function FilesScreen({ route, navigation }: Props) {
       if (!alive.current) return;
       setCapabilities(caps);
       if (route.params?.open && route.params.path)
-        await open(route.params.path, true, caps);
+        await open(route.params.path, true, caps, route.params.baseFile);
       else if (caps.list) await list(route.params?.path ?? "");
     });
   }
   useEffect(initialize, [client]);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active" && file)
+      if (state === "active" && file && !conflict)
         setNotice(
           t("mobile.theFileMayHaveChangedWhileAwayReloadToCheckUnsavedEditsAreKeptUntilYouConfirm"),
         );
     });
     return () => subscription.remove();
-  }, [file]);
+  }, [file, conflict]);
   function save() {
-    if (!file || !dirty || !capabilities?.write || conflict) return;
+    if (!file || !editable || draft === undefined || !dirty || conflict) return;
     const input = fileSaveInput(file, draft, sessionId);
     void run(async () => {
       try {
         const saved = await client.saveFile(input);
         if (alive.current) {
           setFile(saved);
-          setDraft(saved.content);
+          setDraft(undefined);
           setNotice(t("mobile.savedToDaemon"));
         }
       } catch (e) {
@@ -232,11 +250,13 @@ export function FilesScreen({ route, navigation }: Props) {
       }
     });
   }
-  const editable =
-    !!file &&
-    capabilities?.write &&
-    !file.readOnly &&
-    file.sizeBytes <= 256 * 1024;
+  function cancelEdit() {
+    discardThen(() => {
+      setDraft(undefined);
+      setError("");
+      if (conflict) setNotice(t("mobile.fileConflictReload"));
+    }, t("mobile.yourEditsHaveNotBeenSavedToTheDaemon"));
+  }
   const viewing = !!file || !!image || !!video;
   // Up: file → its directory, directory → parent, top directory → registered roots.
   const up = viewing
@@ -269,6 +289,11 @@ export function FilesScreen({ route, navigation }: Props) {
               {path || t("directoryBrowser.registeredSourcesAndWorkspaces")}
             </Text>
           </Pressable>
+          {file && (
+            <IconButton icon={RefreshCw} label={t("mobile.reloadRemote")}
+              disabled={busy} color={colors.muted}
+              onPress={() => discardThen(() => void run(() => open(file.path)))} />
+          )}
         </View>
         {!!error && <Notice text={error} error />}
         {!!notice && <Notice text={notice} />}
@@ -292,37 +317,40 @@ export function FilesScreen({ route, navigation }: Props) {
               }
             />
           )}
-          {!editable && draft.length > 128 * 1024 && (
+          {!editable && file.content.length > readOnlyPreviewLimit && (
             <Notice text={t("mobile.previewShowsTheFirst131072Characters")} />
           )}
-          <TextInput
-            accessibilityLabel={t("mobile.fileContent")}
-            style={s.input}
-            multiline
-            value={editable ? draft : draft.slice(0, 128 * 1024)}
-            onChangeText={setDraft}
-            editable={!!editable && !busy}
-            autoCapitalize="none"
-            autoCorrect={false}
-            textAlignVertical="top"
-            scrollEnabled
-          />
-          <View style={s.actions}>
-            {editable && (
-              <Action
-                primary
-                label={t("app.save")}
-                disabled={!dirty || busy || conflict}
-                onPress={save}
-              />
-            )}
-            <Action
-              label={t("mobile.reloadRemote")}
-              secondary
-              disabled={busy}
-              onPress={() => discardThen(() => void run(() => open(file.path)))}
+          {draft === undefined ? (
+            <TextFilePreview
+              key={file.path}
+              file={file}
+              text={editable ? file.content : file.content.slice(0, readOnlyPreviewLimit)}
+              sessionId={sessionId}
+              openFile={(target) => {
+                if (!locked.current)
+                  navigation.push("Files", { path: target, sessionId, open: true, baseFile: file.path });
+              }}
             />
-          </View>
+          ) : (
+            <>
+              <TextInput
+                accessibilityLabel={t("mobile.fileContent")}
+                style={s.input}
+                multiline
+                value={draft}
+                onChangeText={setDraft}
+                editable={editable && !busy}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textAlignVertical="top"
+                scrollEnabled
+              />
+              <View style={s.actions}>
+                <Action label={t("app.cancel")} secondary disabled={busy} onPress={cancelEdit} />
+                <Action label={t("app.save")} primary disabled={!dirty || busy || conflict} onPress={save} />
+              </View>
+            </>
+          )}
         </View>
       ) : video ? (
         "stream" in video ? <VideoPreview remote={video} sessionId={sessionId} /> :
@@ -417,7 +445,7 @@ const s = StyleSheet.create({
   },
   path: { flex: 1, minHeight: 44, justifyContent: "center", paddingRight: space.md },
   pathText: { color: colors.text, ...type.callout },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  actions: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: space.sm },
   editor: { flex: 1, padding: space.lg, paddingTop: space.sm, gap: space.md },
   label: { color: colors.warning, ...type.footnote },
   input: {

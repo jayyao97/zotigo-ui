@@ -1,5 +1,6 @@
 export type SelectionRun = {
   text: string;
+  color?: string;
   bold?: boolean;
   italic?: boolean;
   code?: boolean;

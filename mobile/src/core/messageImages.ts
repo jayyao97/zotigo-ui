@@ -40,8 +40,9 @@ export function userImages(
 export async function messageImage(
   client: DaemonClient,
   source: string,
-  sessionId: string,
+  sessionId: string | undefined,
   explicit = false,
+  filePath?: string,
 ): Promise<string | null> {
   if (/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=\s]+$/i.test(source)) {
     if (source.length > 7 * 1024 * 1024) throw new Error("Image is too large.");
@@ -58,16 +59,16 @@ export async function messageImage(
   const link = parseMarkdownLink(source);
   if (link.kind !== "local") throw new Error("Unsupported image URL.");
   const absolute = link.path.startsWith("/") || /^file:/i.test(link.path);
-  const base = !absolute
+  const base = filePath ?? (!absolute && sessionId
     ? (await client.session(sessionId)).working_directory
-    : undefined;
+    : undefined);
   if (!absolute && !base)
     throw new Error("This session has no working directory.");
   const result = await client.previewImage(
     link.path,
     sessionId,
     explicit,
-    base ? { basePath: base, baseKind: "directory" } : undefined,
+    base ? { basePath: base, baseKind: filePath ? "file" : "directory" } : undefined,
   );
   if (result.kind === "requires_confirmation") return null;
   if (result.kind !== "image")

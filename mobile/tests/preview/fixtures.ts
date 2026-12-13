@@ -66,7 +66,7 @@ type HostState = {
       queue?: QueuedInput[];
     }
   >;
-  file: { content: string; revision: number };
+  files: Map<string, { content: string; revision: number }>;
   streams: Map<string, Set<ReadableStreamDefaultController<Uint8Array>>>;
   bindings: Map<string, string[]>;
   sends: Set<string>;
@@ -483,11 +483,18 @@ function makeHost(work: boolean): HostState {
     projects,
     workspaces,
     sessions,
-    file: {
-      content:
-        '// Zotigo mobile connection\nexport function connect(host: string) {\n  return fetch(host + "/health");\n}\n',
-      revision: 1,
-    },
+    files: new Map([
+      ["README.md", { content: [
+        "# Zotigo mobile", "", "Read files on **your device**. See the [connection code](src/client.ts#connect).", "",
+        "- Select and copy text", "- Edit the source when ready", "",
+        "| Format | Display |", "| --- | --- |", "| Markdown | Preview |", "| HTML | Source |", "",
+        "```ts", "const status = await connect(host);", "```", "", "![Example](preview.png?v=1)", "",
+        "```mermaid", "graph LR", "  Phone --> Home", "```",
+      ].join("\n"), revision: 1 }],
+      ["client.ts", { content: '// Zotigo mobile connection\nexport function connect(host: string) {\n  return fetch(host + "/health");\n}\n', revision: 1 }],
+      ["notes.txt", { content: "Release notes\n  Keep this indentation.\n\nEnd of notes.", revision: 1 }],
+      ["large.txt", { content: "Long file, plain text.\n".repeat(12000), revision: 1 }],
+    ]),
     streams: new Map(),
     bindings: new Map(workspaces.map((w) => [w.id, ["source-ui"]])),
     sends: new Set(),
@@ -1031,6 +1038,8 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
               ]
             : [
                 { name: "src", path: root + "/src", kind: "directory" },
+                { name: "notes.txt", path: root + "/notes.txt", kind: "file" },
+                { name: "large.txt", path: root + "/large.txt", kind: "file" },
                 {
                   name: "README.md",
                   path: root + "/README.md",
@@ -1061,7 +1070,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
   if (path === "/files/open") {
     const target = String(body.path).startsWith("/")
       ? String(body.path)
-      : String(body.basePath) + "/" + String(body.path);
+      : (body.baseKind === "file" ? String(body.basePath).replace(/\/[^/]+$/, "") : String(body.basePath)) + "/" + String(body.path);
     if (host.videoUpload?.path === target && body.includeVideo && !body.imageOnly)
       return envelope({
         kind: "video",
@@ -1079,39 +1088,44 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
           mtimeMs: 1,
         },
       });
+    const name = target.split("/").at(-1)!;
+    const file = host.files.get(name);
+    if (!file) return failure("File missing", 404);
     return envelope({
       kind: "text",
       file: {
         path: target,
-        name: target.split("/").at(-1),
-        content: host.file.content,
-        contentRevision: String(host.file.revision),
-        mtimeMs: host.file.revision,
-        readOnly: false,
-        sizeBytes: host.file.content.length,
+        name,
+        content: file.content,
+        contentRevision: String(file.revision),
+        mtimeMs: file.revision,
+        readOnly: name === "notes.txt",
+        sizeBytes: file.content.length,
       },
     });
   }
   if (path === "/files/save") {
+    const file = host.files.get(String(body.path).split("/").at(-1)!);
+    if (!file) return failure("File missing", 404);
     if (
       host.fault === "save-conflict" ||
-      body.expectedContentRevision !== String(host.file.revision)
+      body.expectedContentRevision !== String(file.revision)
     )
       return failure(
         "Fixture: file changed externally; your draft is preserved.",
         409,
         "conflict",
       );
-    host.file.content = String(body.content);
-    host.file.revision++;
+    file.content = String(body.content);
+    file.revision++;
     return envelope({
       path: body.path,
       name: String(body.path).split("/").at(-1),
-      content: host.file.content,
-      contentRevision: String(host.file.revision),
-      mtimeMs: host.file.revision,
+      content: file.content,
+      contentRevision: String(file.revision),
+      mtimeMs: file.revision,
       readOnly: false,
-      sizeBytes: host.file.content.length,
+      sizeBytes: file.content.length,
     });
   }
   if (path === "/channels/connections" || path === "/channels/connections/channel-1" ||

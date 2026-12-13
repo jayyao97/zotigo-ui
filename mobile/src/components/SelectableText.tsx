@@ -2,6 +2,7 @@ import { Text } from "react-native";
 import type { SelectableTextProps } from "./SelectableText.ios";
 // Android/Web retain the platform text-selection menu; iOS supplies custom actions.
 export function SelectableText({
+  monospace,
   runs,
   fontSize = 16,
   lineHeight = 26,
@@ -20,9 +21,9 @@ export function SelectableText({
           style={{
             fontWeight: run.bold ? "600" : "400",
             fontStyle: run.italic ? "italic" : "normal",
-            fontFamily: run.code ? "monospace" : undefined,
+            fontFamily: run.code || monospace ? "monospace" : undefined,
             backgroundColor: run.code ? "#282828" : undefined,
-            color: run.link ? linkColor : textColor,
+            color: run.link ? linkColor : run.color ?? textColor,
             textDecorationLine: run.link
               ? "underline"
               : run.strike

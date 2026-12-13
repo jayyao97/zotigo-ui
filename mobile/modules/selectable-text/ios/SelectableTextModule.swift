@@ -6,6 +6,7 @@ struct TextRun: Record {
   @Field var bold: Bool = false
   @Field var italic: Bool = false
   @Field var code: Bool = false
+  @Field var color: UIColor? = nil
   @Field var strike: Bool = false
   @Field var link: String = ""
 }
@@ -15,6 +16,7 @@ public class SelectableTextModule: Module {
     Name("ZotigoSelectableText")
     View(SelectableTextView.self) {
       Events("onMeasure", "onAction", "onLink", "onSelecting")
+      Prop("monospace") { (view, enabled: Bool) in view.monospace = enabled }
       Prop("allowReference") { (view, allowed: Bool) in view.allowReference = allowed }
       Prop("menuTitles") { (view, titles: [String: String]) in view.menuTitles = titles }
       Prop("highlight") { (view, text: String?) in view.highlight = text ?? "" }
@@ -34,6 +36,7 @@ final class SelectableTextView: ExpoView, UITextViewDelegate {
   let onLink = EventDispatcher()
   let onSelecting = EventDispatcher()
   var allowReference = true
+  var monospace = false
   var menuTitles: [String: String] = [:]
   var highlight = ""
   var runs: [TextRun] = []
@@ -71,13 +74,15 @@ final class SelectableTextView: ExpoView, UITextViewDelegate {
     paragraph.minimumLineHeight = UIFontMetrics.default.scaledValue(for: CGFloat(lineHeight))
     var maximumFontLineHeight: CGFloat = 0
     for run in runs {
-      let base = run.code ? UIFont.monospacedSystemFont(ofSize: scaledFontSize * 0.875, weight: .regular) : UIFont.systemFont(ofSize: scaledFontSize)
+      let base = run.code || monospace
+        ? UIFont.monospacedSystemFont(ofSize: run.code ? scaledFontSize * 0.875 : scaledFontSize, weight: .regular)
+        : UIFont.systemFont(ofSize: scaledFontSize)
       var traits: UIFontDescriptor.SymbolicTraits = []
       if run.bold { traits.insert(.traitBold) }
       if run.italic { traits.insert(.traitItalic) }
       let font = base.fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: base.pointSize) } ?? base
       maximumFontLineHeight = max(maximumFontLineHeight, font.lineHeight)
-      var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor, .paragraphStyle: paragraph]
+      var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: run.color ?? textColor, .paragraphStyle: paragraph]
       if run.code { attrs[.backgroundColor] = UIColor(white: 0.18, alpha: 1) }
       if run.strike { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
       if !run.link.isEmpty { attrs[.link] = run.link }
@@ -163,6 +168,8 @@ final class SelectableTextView: ExpoView, UITextViewDelegate {
   }
 
   func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+    // Outside a conversation use UIKit's selection actions, including Copy.
+    if menuTitles.isEmpty { return UIMenu(children: suggestedActions) }
     let source = textView.text as NSString
     guard range.length > 0, NSMaxRange(range) <= source.length else { return nil }
     let text = source.substring(with: range)

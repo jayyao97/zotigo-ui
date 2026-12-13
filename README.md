@@ -98,6 +98,7 @@ logs, LAN and HTTPS setups, and uninstalling.
 - Zotigo and Codex sessions, with streamed tool calls, approvals, subagents,
   Markdown, Mermaid and images. Messages can steer a running turn or be queued.
 - The Subagents view groups each reviewer’s assignments and reports by round on Desktop, Web and mobile.
+- On iOS, open a text file to read and copy it. Tap **Edit** to change its source.
 - On iOS, mix photos and videos, record a clip or attach a file. Preview videos up to 512 MiB with a compatible daemon.
 - A files panel for browsing and editing text files, Markdown preview, and
   image and video viewers.

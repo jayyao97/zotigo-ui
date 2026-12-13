@@ -7,6 +7,7 @@ import type { SelectionRun, SelectionAction } from "../core/selectionRuns";
 import { deferNativeText } from "../core/deferredWork";
 export type SelectableTextProps = {
   fitContent?: boolean;
+  monospace?: boolean;
   allowReference?: boolean;
   highlight?: string;
   runs: SelectionRun[];
@@ -22,7 +23,8 @@ export type SelectableTextProps = {
 const NativeText = requireNativeView<
   ViewProps & {
     allowReference: boolean;
-    menuTitles: Record<"reference" | "copy" | "translate", string>;
+    menuTitles: Record<string, string>;
+    monospace?: boolean;
     highlight?: string;
     runs: SelectionRun[];
     fontSize: number;
@@ -112,10 +114,10 @@ export function SelectableText({
               style={{
                 fontWeight: run.bold ? "600" : "400",
                 fontStyle: run.italic ? "italic" : "normal",
-                fontFamily: run.code ? "Menlo" : undefined,
+                fontFamily: run.code || props.monospace ? "Menlo" : undefined,
                 fontSize: run.code ? fontSize * 0.875 : undefined,
                 backgroundColor: run.code ? codeBackground : undefined,
-                color: run.link ? props.linkColor : props.textColor,
+                color: run.link ? props.linkColor : run.color ?? props.textColor,
                 textDecorationLine: run.link
                   ? "underline"
                   : run.strike
@@ -132,7 +134,7 @@ export function SelectableText({
         <NativeText
           {...props}
           allowReference={allowReference}
-          menuTitles={menuTitles}
+          menuTitles={onAction ? menuTitles : {}}
           fontSize={fontSize}
           lineHeight={lineHeight}
           // Until it has measured, it sits invisibly over the plain text at

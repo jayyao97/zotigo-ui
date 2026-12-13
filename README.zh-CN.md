@@ -91,6 +91,7 @@ curl -fsSL https://raw.githubusercontent.com/jayyao97/zotigo-ui/master/install.s
 - Zotigo 和 Codex 会话，流式展示工具调用、审批、子 Agent、Markdown、Mermaid
   和图片。消息可以用来引导正在运行的轮次，也可以排队发送。
 - 桌面端、Web 和手机端可在子 Agent 详情中按轮次查看同一位 Reviewer 的任务和报告。
+- iOS 打开文本文件时默认预览，可长按选字复制，点「编辑」再修改源码。
 - iOS 支持混选照片和视频、直接拍摄及从「文件」添加附件。配合新版 daemon 可预览最高 512 MiB 的视频。
 - 文件面板：浏览和编辑文本文件、Markdown 预览，以及图片和视频查看器。
 - 远程主机：保存多个 daemon，并在它们之间切换。

@@ -122,6 +122,18 @@ panel.
 
 Session details are available from the details button at the top right.
 
+### Files on iPhone and iPad
+
+Open **Settings → Files** or browse files from a workspace or conversation.
+Text opens for reading. Long-press to select and copy. Markdown shows formatted
+content, and code (including HTML) shows source. Large files use plain text.
+
+For writable files up to 256 KiB, tap **Edit** at the top right to change the
+source. **Save** returns to the updated preview. **Cancel** asks before discarding
+changes. A failed save keeps the draft. If the remote version changed, copy your
+edits before tapping the reload icon beside the path. For files you cannot edit,
+the preview shows up to 131,072 characters.
+
 ## Conversations
 
 - Type `/` in Desktop, Web or Mobile to refresh the list of skills on the

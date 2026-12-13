@@ -60,7 +60,7 @@ Current limits:
 
 - No permanent project/workspace deletion, custom navigation ordering, or project pinning. Workspace and session pins use the daemon navigation catalog.
 - No archived-history browser or desktop diff/editor parity.
-- Text editing is limited to 256 KiB. Revision conflicts preserve the draft; file content reload is manual, with a freshness reminder on foreground return.
+- Text files open in a selectable preview. Edit opens the source for writable files up to 256 KiB. Revision conflicts preserve the draft; file content reload is manual, with a freshness reminder on foreground return.
 - Channel credentials/routing editing, push notifications, and background streaming are not implemented.
 - Native text selection supports translation within a text block; reasoning cannot be added as a message reference. Cross-block selection is not yet supported.
 - Navigation does not restore the last open page after restarting the app.

@@ -750,7 +750,7 @@ export class DaemonClient {
   }
   previewImage = (
     path: string,
-    sessionId: string,
+    sessionId?: string,
     explicitOpen = false,
     base?: { basePath: string; baseKind: "directory" | "file" },
   ) => this.request<OpenFile>("/files/open", "POST", {

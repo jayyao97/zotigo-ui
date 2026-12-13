@@ -290,7 +290,45 @@ try {
   checks.push('A group can override the bot runtime and restore inheritance');
   await shot('02c-channel-progress'); await back(); await back();
   checks.push('Channels show the connection progress detail and a group following it');
-  await click('Files'); await click('README.md'); await wait(`document.querySelector('[aria-label="File content"]')?.value.includes('export function connect')`, 'file opens in the editor');
+  await click('Files'); await click('README.md'); await bodyIncludes('Zotigo mobile');
+  const editor = `document.querySelector('[aria-label="File content"]')`;
+  const editButton = `${visibleButtons}.find(e => e.textContent.trim() === 'Edit')`;
+  const saveDisabled = `${visibleButtons}.find(e => e.textContent.trim() === 'Save')?.getAttribute('aria-disabled') === 'true'`;
+  await wait(`!!${editButton} && !${editor} && !document.body.innerText.includes('# Zotigo mobile')`, 'formatted Markdown without an editor');
+  await bodyIncludes('Markdown'); await bodyIncludes('const status');
+  await wait(`!!document.querySelector('[aria-label="Preview image"]')`, 'relative Markdown image');
+  await shot('02a-file-markdown');
+  await click('Preview image'); await click('Close image preview');
+  await click('View diagram'); await click('Close diagram');
+  await evaluate(`[...document.querySelectorAll('span')].find(e => e.textContent === 'connection code').click()`);
+  await bodyIncludes('export function connect'); await shot('02a-file-code'); await back();
+  await click('Edit'); await wait(`${editor}?.value.startsWith('# Zotigo mobile') && ${saveDisabled}`, 'unchanged Markdown source');
+  await shot('02a-file-edit');
+  await click('Cancel'); await wait(`!${editor}`, 'clean cancel');
+  // RN Web's Alert is a no-op. Capture the same native choices and invoke their handlers.
+  await evaluate(`window.originalAlert = __ZOTIGO_PREVIEW__.Alert.alert; __ZOTIGO_PREVIEW__.Alert.alert = (title, _, actions) => { window.discardDialog = {title, actions} }`);
+  async function discardChoice(label) {
+    await click('Cancel');
+    await wait(`window.discardDialog?.title === 'Discard unsaved changes?'`, 'dirty cancel asks first');
+    await evaluate(`window.discardDialog.actions.find(b => b.text === ${JSON.stringify(label)}).onPress?.(); window.discardDialog = undefined`);
+  }
+  await click('Edit'); await input('File content', '# Unsaved draft');
+  await discardChoice('Keep editing'); assert.equal(await evaluate(`${editor}.value`), '# Unsaved draft');
+  await discardChoice('Discard'); await bodyIncludes('Zotigo mobile');
+  await click('Edit'); await input('File content', '# Saved preview');
+  await click('Save'); await bodyIncludes('Saved to daemon.');
+  await wait(`!${editor} && document.body.innerText.includes('Saved preview') && !document.body.innerText.includes('# Saved preview')`, 'saved content is rendered');
+  await click('Edit'); await input('File content', 'Do not lose this draft');
+  await evaluate(`__ZOTIGO_PREVIEW__.fault('home', 'save-conflict')`); await click('Save');
+  await bodyIncludes('The remote file changed'); await wait(`${editor}.value === 'Do not lose this draft' && ${saveDisabled}`, 'conflict preserves draft');
+  await shot('02a-file-conflict'); await discardChoice('Discard');
+  await evaluate(`__ZOTIGO_PREVIEW__.fault('home', 'none'); __ZOTIGO_PREVIEW__.Alert.alert = window.originalAlert`);
+  await click('Reload remote'); await wait(`!!${editButton}`, 'reload clears conflict');
+  await click('Parent directory'); await click('notes.txt'); await bodyIncludes('Read-only file');
+  await wait(`!${editButton} && !${editor} && document.body.innerText.includes('  Keep this indentation.')`, 'read-only plain text keeps spaces');
+  await click('Parent directory'); await click('large.txt'); await bodyIncludes('131,072');
+  await wait(`!${editButton} && !${editor}`, 'large text preview has no edit action');
+  checks.push('Markdown, relative links and images, source, cancel, save, conflict, reload and read-only limits');
   await click('Parent directory'); await bodyIncludes('preview.png'); await shot('02a-files'); await back();
   await back();
   checks.push('Device switcher offers add/manage; Settings rows match their destination titles; devices and files use list rows');
@@ -543,6 +581,9 @@ try {
   await click('Settings'); await bodyIncludes('Model profiles'); await back(); await delay(500);
   assert.equal(await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/catalog/navigation')`), 0, 'navigating on iPad does not reload the sidebar');
   await shot('13-ipad-sidebar');
+  await click('Settings'); await click('Files'); await click('README.md'); await bodyIncludes('Zotigo mobile');
+  await shot('13-ipad-file'); await click('Edit'); await wait(`${editor}?.value.startsWith('# Zotigo mobile')`, 'iPad source');
+  await shot('13-ipad-edit'); await click('Cancel'); await back(); await back();
   await click('Activity view'); await bodyIncludes('Search all sessions');
   await click('Implement persistent drafts'); await wait(`!!document.querySelector('[aria-label="Message"]')`, 'activity opens iPad detail');
   await bodyIncludes("Search all sessions"); await shot('13a-ipad-activity');

@@ -4,6 +4,8 @@
 
 The UI installer builds Desktop (default) or Web, and installs the matching local `zotigod` by running the daemon repository's own installer. Both clients can also connect to saved remote daemons; see [Hosts](usage.md#hosts).
 
+Install the updated iOS app for selectable file previews and source editing. These use the existing file endpoints.
+
 Archive management requires a daemon with `GET /catalog/archives`. Update each host where you need to recover archives.
 
 Upgrade each remote daemon to a version with `/config/models/favorites` to share favorites across devices. Channel filtering in [Activity view](usage.md#activity-view) requires a daemon that supports paged session queries.
