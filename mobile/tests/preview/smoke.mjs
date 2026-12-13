@@ -384,6 +384,10 @@ try {
   await click('Jump to latest'); await wait(`(${distance}) < 100`, 'jump reaches latest');
   await delay(700); assert.ok(await evaluate(`(${distance}) < 100`), 'Late layout retains latest position');
   await shot('05b-jump-latest'); checks.push('Pagination exits follow mode; Jump to latest reaches and retains bottom after delayed layout');
+  // Leave follow mode before expanding older content. A programmatic
+  // scrollIntoView alone lets layout corrections return to the footer.
+  await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 350, deltaX: 0, deltaY: -500 });
+  await wait(`(${distance}) > 200`, 'scroll away from latest to inspect earlier messages');
   await click('Ran pnpm test && git diff --stat'); await bodyIncludes('Tests: 28 passed');
   const toolTitle = `${visibleButtons}.find(e => e.textContent.trim().startsWith('$ pnpm test'))`;
   assert.ok(await evaluate(`!!${toolTitle}`), 'Expanded tool shows its command');
