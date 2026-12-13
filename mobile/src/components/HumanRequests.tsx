@@ -78,6 +78,11 @@ export function HumanRequest({
           <Text style={styles.text}>{t("conversationTimeline.approvalRequired")}</Text>
           {approval.pending?.map((p) => (
             <View key={p.tool_call_id}>
+              {p.source?.startsWith("subagent:") && (
+                <Text style={styles.muted}>
+                  {t("conversationTimeline.requestedBySubagent", { p0: p.source.slice("subagent:".length) })}
+                </Text>
+              )}
               <Text style={styles.text}>{p.description ?? p.tool_name}</Text>
               <Text selectable style={styles.muted}>
                 {p.arguments}

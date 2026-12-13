@@ -730,3 +730,15 @@ test("a provisional exit-status-unknown result is replaced by later running and 
   assert.equal(projection.consumedResults.has(contentLocation("running", 0)), true);
   assert.equal(projection.consumedResults.has(contentLocation("done", 0)), true);
 });
+
+test("tool activity stays scoped when parent and reviewers reuse a call ID", () => {
+  const call = assistant("parent", 1, [{ type: "tool_call", tool_call: { id: "call_0", name: "shell" } }]);
+  const child = { ...assistant("child", 2, [{ type: "tool_result", tool_result: { tool_call_id: "call_0", text: "ok" } }]),
+    subagent: { tool_call_id: "review-1" } };
+  const blocks = appendDisplayDeltas([], ["parent", "review-1", "review-2"].map(id => ({
+    item_id: id, role: "assistant" as const, part_type: "tool_progress" as const, delta: "test",
+    tool_call_id: "call_0", subagent: id === "parent" ? undefined : { tool_call_id: id },
+  })), []);
+  assert.deepEqual(reconcileDisplayPreviews(blocks, child).map(block => block.id), ["parent", "review-2"]);
+  assert.equal(latestPendingToolCall([call, child])?.name, "shell");
+});

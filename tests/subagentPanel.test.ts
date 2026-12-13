@@ -188,3 +188,36 @@ test("requested spawns wait for actual child start and leave the queue when the 
   items.push({ id: "stop", sequence: 5, created_at: "", type: "turn_interrupted" });
   assert.deepEqual(states(), ["completed", "interrupted", "interrupted"]);
 });
+
+test("managed reviewers keep their identity across rounds, acknowledgements and interruptions", () => {
+  const items: DisplayItem[] = [];
+  function add(id: string, data: Partial<DisplayItem>) {
+    items.push({ id, sequence: items.length + 1, type: "assistant_message", created_at: "", ...data });
+  }
+  const launch = (id: string, name: string) => add(id, { content: [
+    { type: "tool_call", tool_call: { name, id, arguments: JSON.stringify({message: "Full task " + id}) } },
+  ] });
+  const child = (id: string, call: string, round: number, status: "completed" | "waiting_approval" | "running", text?: string) =>
+    add("event-" + items.length, { subagent: { name: "review", subagent_id: id, tool_call_id: call, round, status, description: "short" },
+      content: text ? [{ type: "text", text }] : undefined });
+  launch("start", "zotigo_spawn_subagent");
+  child("one", "start", 1, "running");
+  child("two", "parallel", 1, "completed", "Other reviewer");
+  child("one", "start", 1, "completed", "Fix this");
+  launch("follow", "send_subagent_message");
+  child("one", "follow", 2, "waiting_approval");
+  add("ack", { content: [{type:"tool_result",tool_result:{tool_call_id:"follow",tool_name:"send_subagent_message",text:"accepted"}}] });
+  const runs = buildSubagentRuns(items);
+  assert.equal(runs.length, 2);
+  assert.equal(runs[0].status, "waiting_approval");
+  assert.equal(runs[0].rounds?.[0].items[0].content?.[0].text, "Fix this");
+  assert.equal(runs[0].rounds?.[1].task, "Full task follow");
+  const links = buildToolRenderProjection(items).subagents!.links;
+  assert.equal(links.get("start:0")?.id, "one");
+  assert.equal(links.get("follow:0")?.id, "one");
+  assert.equal(links.get("follow:0")?.number, 2);
+  add("stop", { type: "turn_interrupted" });
+  assert.equal(buildSubagentRuns(items)[0].status, "interrupted");
+  assert.equal(buildSubagentRuns(items)[0].rounds?.[0].status, "completed");
+  assert.equal(buildSubagentRuns(items.slice(-3))[0].rounds?.[0].number, 2);
+});

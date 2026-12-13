@@ -99,10 +99,12 @@ function parseRequestRetry(value: unknown, context: string): NonNullable<Display
 export function parseDisplaySubagent(value: unknown, context: string): DisplaySubagent {
   const record = expectRecord(value, context);
   const status = expectOptionalString(record.status, `${context} status`);
-  if (status !== undefined && status !== "running" && status !== "waiting_approval" && status !== "completed" && status !== "failed") {
+  if (status !== undefined && status !== "running" && status !== "waiting_approval" && status !== "interrupted" && status !== "completed" && status !== "failed") {
     throw new Error(`${context} status is not supported: ${status}`);
   }
   return {
+    subagent_id: expectOptionalString(record.subagent_id, `${context} subagent_id`),
+    round: expectOptionalNumber(record.round, `${context} round`),
     tool_call_id: expectString(record.tool_call_id, `${context} tool_call_id`),
     name: expectOptionalString(record.name, `${context} name`),
     agent_type: expectOptionalString(record.agent_type, `${context} agent_type`),

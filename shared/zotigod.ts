@@ -130,12 +130,14 @@ export interface DisplayContentPart {
 }
 
 export interface DisplaySubagent {
+  subagent_id?: string;
+  round?: number;
   tool_call_id: string;
   name?: string;
   agent_type?: string;
   workdir?: string;
   description?: string;
-  status?: "running" | "waiting_approval" | "completed" | "failed";
+  status?: "running" | "waiting_approval" | "completed" | "failed" | "interrupted";
 }
 
 export interface DisplayTurn {

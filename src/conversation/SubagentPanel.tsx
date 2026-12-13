@@ -7,7 +7,8 @@ import { isNearScrollBottom } from "../app/appHelpers";
 import type React from "react";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
 
-import { buildToolRenderProjection, groupReasoningItems, hasVisibleAssistantContent, latestPendingToolCall } from "../../shared/sessionDisplay";
+import { managedSubagents, type SubagentRound } from "../../shared/subagentRounds";
+import { contentLocation, buildToolRenderProjection, groupReasoningItems, hasVisibleAssistantContent, latestPendingToolCall } from "../../shared/sessionDisplay";
 import { latestReasoningItemId, type ThinkingDisplayMode } from "../thinkingDisplay";
 import type { DisplayContentPart, DisplayItem } from "../../shared/zotigod";
 import {
@@ -34,10 +35,12 @@ export type SubagentRun = {
   workdir?: string;
   status: "queued" | "interrupted" | "running" | "waiting_approval" | "completed" | "failed";
   history: SubagentHistoryEntry[];
+  rounds?: SubagentRound[];
 };
 
 export function buildSubagentRuns(items: DisplayItem[]): SubagentRun[] {
   const runs = new Map<string, SubagentRun>();
+  const { threads } = managedSubagents(items, contentLocation);
   const turnRuns = new Set<string>();
   for (const item of items) {
     if (item.type === "turn_completed" || item.type === "turn_failed" || item.type === "turn_interrupted") {
@@ -48,6 +51,15 @@ export function buildSubagentRuns(items: DisplayItem[]): SubagentRun[] {
       turnRuns.clear();
     }
     const subagent = item.subagent;
+    if (subagent?.subagent_id && subagent.round) {
+      const rounds = threads.get(subagent.subagent_id)!;
+      if (!runs.has(subagent.subagent_id)) {
+        const latest = rounds[rounds.length - 1];
+        runs.set(latest.id, { id: latest.id, name: latest.name, description: latest.task,
+          workdir: latest.workdir, status: latest.status, rounds, history: [] });
+      }
+      continue;
+    }
     if (subagent?.tool_call_id) {
       const run = runs.get(subagent.tool_call_id) ?? {
         id: subagent.tool_call_id,
@@ -156,7 +168,7 @@ function SubagentSection({
             <button key={run.id} type="button" onClick={() => onSelect(run.id)}>
               <SubagentAvatar run={run} />
               <span className="subagent-list-copy">
-                <strong>{run.name}</strong>
+                <strong>{run.name}{run.rounds && run.rounds.length > 1 && <> · {t("subagentPanel.rounds", { n: run.rounds.length })}</>}</strong>
                 <small>{subagentPreview(run)}</small>
               </span>
               <span className={`subagent-list-status ${run.status}`}>
@@ -173,12 +185,14 @@ function SubagentSection({
 
 export function SubagentTranscript({
   run,
+  target,
   workspaceRoot,
   onBack,
   thinkingDisplay,
   translation,
 }: {
   run?: SubagentRun;
+  target?: { round?: number };
   workspaceRoot?: string;
   onBack: () => void;
   thinkingDisplay?: ThinkingDisplayMode;
@@ -192,7 +206,12 @@ export function SubagentTranscript({
   useLayoutEffect(() => {
     const viewport = scroll.current;
     if (!viewport || !content.current) return;
-    following.current = true;
+    const anchor = target?.round && content.current.querySelector<HTMLElement>(`[data-round="${target.round}"]`);
+    following.current = !anchor;
+    if (anchor) {
+      viewport.scrollTop += anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+      lastTop.current = viewport.scrollTop;
+    }
     const follow = () => {
       if (!following.current) return;
       viewport.scrollTop = viewport.scrollHeight;
@@ -203,22 +222,9 @@ export function SubagentTranscript({
     observer.observe(content.current);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [run?.id]);
+  }, [run?.id, target]);
   const compact = (value?: string) => compactDisplayPaths(value, workspaceRoot) ?? "";
   const items = useMemo(() => subagentHistoryItems(run, workspaceRoot), [run, workspaceRoot]);
-  const toolProjection = useMemo(() => buildToolRenderProjection(items), [items]);
-  const groups = groupReasoningItems(items.filter(item => item.role === "user" || hasVisibleAssistantContent(item, toolProjection)));
-  const latestThinking = latestReasoningItemId(items);
-  const activeToolCallId = run?.status === "running" ? latestPendingToolCall(items)?.id : undefined;
-  const renderItem = (item: DisplayItem) => item.role === "user" ? (
-    <UserMessage key={item.id} messageId={item.id} text={displayContentText(item.content)} />
-  ) : (
-    <div key={item.id} data-message-id={item.id} className="message-row assistant">
-      <div className="message-bubble assistant">
-        <AssistantContentView itemId={item.id} content={item.content ?? []} projection={toolProjection} activeToolCallId={activeToolCallId} />
-      </div>
-    </div>
-  );
   if (!run) {
     return <div className="subagent-panel-empty">{t("subagentPanel.subagentIsUnavailable")}</div>;
   }
@@ -227,7 +233,7 @@ export function SubagentTranscript({
       <header>
         <button type="button" aria-label={t("subagentPanel.backToSubagents")} onClick={onBack}><ArrowLeft size={14} strokeWidth={1.9} /></button>
         <SubagentAvatar run={run} />
-        <strong>{run.name}</strong>
+        <strong>{run.name}{run.rounds && run.rounds.length > 1 && <> · {t("subagentPanel.rounds", { n: run.rounds.length })}</>}</strong>
         <span className={`subagent-list-status ${run.status}`}>
           {(run.status === "running" || run.status === "waiting_approval") && <LoaderCircle size={12} strokeWidth={1.9} />}
           {subagentStatusLabel(run.status)}
@@ -243,21 +249,48 @@ export function SubagentTranscript({
           lastTop.current = viewport.scrollTop;
         }}>
         <div className="subagent-transcript-content" ref={content}>
-          {run.description && <p className="subagent-transcript-objective">{run.description}</p>}
+          {!run.rounds && run.description && <p className="subagent-transcript-objective">{run.description}</p>}
           {run.workdir && <code className="subagent-transcript-workdir">{compact(run.workdir)}</code>}
-          {items.length === 0 ? (
-            <div className="subagent-panel-empty">{run.status === "queued" || run.status === "running" || run.status === "waiting_approval" ? subagentStatusLabel(run.status) : t("subagentPanel.noRecordedHistory")}</div>
-          ) : (
-            <div className="display-log subagent-transcript-history">
-              {groups.map(group => group.kind === "reasoning" ? (
-                <ThinkingDisclosure key={group.items[0].id} mode={thinkingDisplay} latest={group.items.some(item => item.id === latestThinking)}>
-                  {group.items.map(renderItem)}
-                </ThinkingDisclosure>
-              ) : renderItem(group.item))}
-            </div>
-          )}
+          {run.rounds ? run.rounds.map(round => (
+            <section key={round.number} data-round={round.number} className="subagent-round">
+              <h3>{t("subagentPanel.round", { n: round.number })} · {subagentStatusLabel(round.status)}</h3>
+              {round.task && <p className="subagent-transcript-objective">{compact(round.task)}</p>}
+              <TranscriptBody items={round.items} status={round.status} thinkingDisplay={thinkingDisplay} />
+            </section>
+          )) : <TranscriptBody items={items} status={run.status} thinkingDisplay={thinkingDisplay} />}
         </div>
       </div>
+    </div>
+  );
+}
+
+function TranscriptBody({ items, status, thinkingDisplay }: {
+  items: DisplayItem[];
+  status: SubagentRun["status"];
+  thinkingDisplay?: ThinkingDisplayMode;
+}) {
+  const toolProjection = useMemo(() => buildToolRenderProjection(items), [items]);
+  const groups = groupReasoningItems(items.filter(item => item.role === "user" || hasVisibleAssistantContent(item, toolProjection)));
+  const latestThinking = latestReasoningItemId(items);
+  const activeToolCallId = status === "running" ? latestPendingToolCall(items)?.id : undefined;
+  const renderItem = (item: DisplayItem) => item.role === "user" ? (
+    <UserMessage key={item.id} messageId={item.id} text={displayContentText(item.content)} />
+  ) : (
+    <div key={item.id} data-message-id={item.id} className="message-row assistant">
+      <div className="message-bubble assistant">
+        <AssistantContentView itemId={item.id} content={item.content ?? []} projection={toolProjection} activeToolCallId={activeToolCallId} />
+      </div>
+    </div>
+  );
+  return items.length === 0 ? (
+    <div className="subagent-panel-empty">{status === "queued" || status === "running" || status === "waiting_approval" ? subagentStatusLabel(status) : t("subagentPanel.noRecordedHistory")}</div>
+  ) : (
+    <div className="display-log subagent-transcript-history">
+      {groups.map(group => group.kind === "reasoning" ? (
+        <ThinkingDisclosure key={group.items[0].id} mode={thinkingDisplay} latest={group.items.some(item => item.id === latestThinking)}>
+          {group.items.map(renderItem)}
+        </ThinkingDisclosure>
+      ) : renderItem(group.item))}
     </div>
   );
 }

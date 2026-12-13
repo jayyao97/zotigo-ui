@@ -4604,6 +4604,9 @@ label.managed-repository-row:hover { background: rgb(255 255 255 / 0.025); }
 .subagent-transcript > header > strong { min-width: 0; flex: 1 1 auto; overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .subagent-transcript-scroll { min-height: 0; flex: 1 1 auto; overflow-y: auto; padding: 20px; }
 .subagent-transcript-content { width: min(736px, 100%); margin: 0 auto; }
+.subagent-round + .subagent-round { margin-top: 20px; border-top: 1px solid var(--border); }
+.subagent-round h3 { font-size: 12px; font-weight: 500; color: var(--text-muted); margin: 14px 0 8px; }
+.subagent-round .subagent-transcript-objective { white-space: pre-wrap; overflow-wrap: anywhere; }
 .subagent-transcript-objective { color: var(--text); font-size: 14px; line-height: 1.55; margin-bottom: 6px; }
 .subagent-transcript-workdir { display: block; overflow: hidden; color: var(--text-dim); font-size: 11px; margin-bottom: 22px; text-overflow: ellipsis; white-space: nowrap; }
 .subagent-transcript-history { margin-top: 0; }

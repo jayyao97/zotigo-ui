@@ -1,3 +1,5 @@
+import { stateLabel } from "../../shared/i18n/display";
+import type { SubagentRound } from "../../shared/subagentRounds";
 import { CompletionTriggerNavigation, createdCompletionTrigger, isSessionWatchCall } from "./CompletionTriggerNavigation";
 import { SubagentNavigation } from "./SubagentNavigation";
 import { interactionState } from "../../shared/interactionState";
@@ -1029,6 +1031,7 @@ export function AssistantContentView({
             <ToolProcess
               key={`${itemId}-${index}`}
               call={part.tool_call}
+              round={projection.subagents?.links.get(location)}
               result={result}
               progress={part.tool_call?.id ? projection.progressByCall.get(part.tool_call.id) : undefined}
               active={part.tool_call?.name === "spawn" ? projection.runningSpawns.has(part.tool_call.id ?? "") : part.tool_call?.id === activeToolCallId}
@@ -1090,12 +1093,12 @@ function DisplayContentPartView({ part, daemonUrl, smoothStreaming }: { part: Di
   return part.text ? <MarkdownContent text={part.text} /> : null;
 }
 
-function ToolProcess({ call, result, progress, active = false }: { call: DisplayToolCall | undefined; result?: DisplayToolResult; progress?: string; active?: boolean }) {
+function ToolProcess({ call, result, progress, round, active = false }: { round?: SubagentRound; call: DisplayToolCall | undefined; result?: DisplayToolResult; progress?: string; active?: boolean }) {
   useLocale();
   const openNotification = useContext(CompletionTriggerNavigation);
   const subagentNavigation = useContext(SubagentNavigation);
   const triggerId = createdCompletionTrigger(call, result);
-  const running = !result && (active || Boolean(progress));
+  const running = round ? round.status === "running" : !result && (active || Boolean(progress));
   const summary = running ? formatRunningToolCall(call) : formatToolCallProcess(call);
   const isFailure = isToolResultFailure(result);
   const detail = result ? formatFullToolResult(result) : progress ?? "";
@@ -1106,14 +1109,14 @@ function ToolProcess({ call, result, progress, active = false }: { call: Display
     return <div className="completion-tool-result"><button type="button" className="completion-open-link" onClick={() => openNotification(triggerId)}><span className="process-icon" aria-hidden="true"><Bell size={13} strokeWidth={1.75} /></span><span>{t(isSessionWatchCall(call) ? "completionTriggers.viewWatch" : "completionTriggers.view")}</span><ChevronRight size={12} /></button></div>;
   }
 
-  const subagentId = call?.name === "spawn" ? call.id : undefined;
+  const subagentId = round?.id ?? (call?.name === "spawn" ? call.id : undefined);
   if (subagentId && subagentNavigation?.has(subagentId) && !isFailure) {
     // Same trigger anatomy as ToolDisclosure, so icon, text and chevron share its alignment.
     return (
       <div className={`tool-disclosure subagent-open-link ${running ? "running" : ""}`}>
-        <button type="button" className="disclosure-trigger" title={t("conversationTimeline.openSubagent")} onClick={() => subagentNavigation.open(subagentId)}>
+        <button type="button" className="disclosure-trigger" title={t("conversationTimeline.openSubagent")} onClick={() => subagentNavigation.open(subagentId, round?.number)}>
           <span className="process-icon" aria-hidden="true"><SquareTerminal size={13} strokeWidth={1.75} /></span>
-          <p>{summary}</p>
+          <p>{round ? t("subagentPanel.roundLink", { name: round.name, n: round.number, status: stateLabel(round.status) }) : summary}</p>
           <span className="disclosure-chevron" aria-hidden="true"><ChevronRight size={12} strokeWidth={2} /></span>
         </button>
       </div>

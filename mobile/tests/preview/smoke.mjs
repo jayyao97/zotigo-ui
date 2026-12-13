@@ -42,8 +42,8 @@ async function wait(expression, description = expression, timeout = 12000) {
   throw new Error('Timed out: ' + description);
 }
 const visibleButtons = `[...document.querySelectorAll('[role="button"],[role="link"],[role="radio"],button,a')].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')`;
-async function click(label) {
-  const predicate = `e.getAttribute('aria-label') === ${JSON.stringify(label)} || e.textContent.trim().startsWith(${JSON.stringify(label)})`;
+async function click(label, within = 'body') {
+  const predicate = `e.closest(${JSON.stringify(within)}) && (e.getAttribute('aria-label') === ${JSON.stringify(label)} || e.textContent.trim().startsWith(${JSON.stringify(label)}))`;
   await wait(`${visibleButtons}.some(e => ${predicate})`, 'button ' + label);
   await evaluate(`(() => { const e = ${visibleButtons}.find(e => ${predicate}); e.scrollIntoView({block:'center'}); e.click(); })()`);
   await delay(150);
@@ -361,6 +361,18 @@ try {
   await click('Home: Multi-host mobile architecture');
   await wait(`__ZOTIGO_PREVIEW__.snapshot('home').activeStreams === 1`);
   await bodyIncludes('Approval required'); await shot('05-conversation');
+  await bodyIncludes('Requested by subagent Architecture review');
+  await click('Subagents · 1');
+  await click('Architecture review', '[role="dialog"]');
+  await wait(`[...document.querySelectorAll('[role="dialog"]')].some(e => e.innerText.includes('Round 1') && e.innerText.includes('Round 2'))`, 'both rounds in the reviewer sheet');
+  await bodyIncludes('The pending reader is released on disconnect.');
+  await shot('05a-subagent-rounds');
+  await click('Back to subagents'); await click('Close sheet'); await delay(400);
+  await wait(`!document.querySelector('[role="dialog"]')`, 'reviewer overview closed');
+  await click('Architecture review · Round 2');
+  await bodyIncludes('The pending reader is released on disconnect.');
+  await click('Close sheet'); await delay(400);
+  checks.push('One reviewer opens both rounds in the subagent transcript');
   const idleHistoryRequests = await evaluate(`__ZOTIGO_PREVIEW__.snapshot('home').historyRequests`);
   await delay(700);
   assert.equal(await evaluate(`__ZOTIGO_PREVIEW__.snapshot('home').historyRequests`), idleHistoryRequests, 'Idle layout does not repeatedly paginate');

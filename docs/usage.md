@@ -124,6 +124,10 @@ Session details are available from the details button at the top right.
 - Tool calls, approvals, subagents, Markdown, Mermaid diagrams and images are
   rendered inline. Approval requests can be approved, or denied with an optional
   reason. Each session has its own approval mode (Manual, Auto or Full access).
+- Open **Subagents** or select a delegation in the timeline to read a reviewer’s
+  tasks, tool activity and reports in order. Each follow-up adds a round to the
+  same reviewer. Two reviewers with the same name stay separate. Older daemon
+  events without a subagent ID keep their original presentation.
 - Selected conversation text can be translated into the language chosen in
   **Settings → General → Translation language**.
 - Images can be attached to messages; they are uploaded to the selected daemon.

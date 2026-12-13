@@ -89,6 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/jayyao97/zotigo-ui/master/install.s
 - 来自 daemon 目录的项目、来源和工作区，支持置顶、排序和未读状态。
 - Zotigo 和 Codex 会话，流式展示工具调用、审批、子 Agent、Markdown、Mermaid
   和图片。消息可以用来引导正在运行的轮次，也可以排队发送。
+- 桌面端、Web 和手机端可在子 Agent 详情中按轮次查看同一位 Reviewer 的任务和报告。
 - 文件面板：浏览和编辑文本文件、Markdown 预览，以及图片和视频查看器。
 - 远程主机：保存多个 daemon，并在它们之间切换。
 - 频道：把飞书/Lark 机器人连接到工作区或会话。

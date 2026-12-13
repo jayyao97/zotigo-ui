@@ -1005,7 +1005,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
   const subagentRunIdKey = subagentRuns.map((run) => run.id).join("\n");
   const subagentNavigation = useMemo<SubagentNavigationValue>(() => {
     const ids = new Set(subagentRunIdKey.split("\n"));
-    return { has: (id) => ids.has(id), open: (id) => showPanelTab(subagentSidePanelTab(id)) };
+    return { has: (id) => ids.has(id), open: (id, round) => showPanelTab(subagentSidePanelTab(id, round)) };
   }, [subagentRunIdKey]);
   const previewAttachment = useMemo(
     () => composerAttachments.find((attachment) => attachment.id === previewAttachmentId) ?? null,
@@ -4083,6 +4083,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
                 translate: (text, language) => client.translateSelection(selectedBinding.daemon_session_id, text, language, translationProfile || undefined),
               } : undefined}
               thinkingDisplay={selectedSession?.agent === "codex" ? undefined : thinkingDisplay}
+              target={activeSidePanelTab}
               run={subagentRuns.find((candidate) => candidate.id === activeSidePanelTab.runId)}
               workspaceRoot={selectedSession?.working_directory}
               onBack={() => showPanelTab({ id: "subagents", kind: "subagents" })}

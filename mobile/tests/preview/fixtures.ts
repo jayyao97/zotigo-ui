@@ -196,7 +196,7 @@ function history(work: boolean): DisplayItem[] {
     }),
     display(37, "assistant_message", {
       subagent: {
-        tool_call_id: "review-1",
+        subagent_id: "subagent_preview", round: 1, tool_call_id: "review-1",
         name: "Architecture review",
         status: "completed",
         description: "Inspect daemon boundaries",
@@ -208,7 +208,19 @@ function history(work: boolean): DisplayItem[] {
         },
       ],
     }),
-    display(38, "approval_request", {
+    display(38, "assistant_message", {
+      content: [{ type: "tool_call", tool_call: { id: "review-2", name: "send_subagent_message",
+        arguments: JSON.stringify({ subagent_id: "subagent_preview", message: "Check the reader cleanup again." }) } }],
+    }),
+    display(39, "assistant_message", {
+      subagent: { subagent_id: "subagent_preview", round: 2, tool_call_id: "review-2",
+        name: "Architecture review", status: "completed", description: "Check the reader cleanup again." },
+      content: [{ type: "text", text: "The pending reader is released on disconnect. No remaining findings." }],
+    }),
+    display(40, "assistant_message", {
+      content: [{ type: "tool_result", tool_result: { tool_call_id: "review-2", tool_name: "send_subagent_message", text: "Accepted" } }],
+    }),
+    display(41, "approval_request", {
       turn: { id: "active-turn" },
       approval: {
         id: "approval-preview",
@@ -216,6 +228,7 @@ function history(work: boolean): DisplayItem[] {
         pending: [
           {
             tool_call_id: "write-1",
+            source: "subagent:Architecture review",
             tool_name: "apply_patch",
             description: "Update event-stream cancellation",
             arguments:
@@ -226,7 +239,7 @@ function history(work: boolean): DisplayItem[] {
         ],
       },
     }),
-    display(39, "interaction_request", {
+    display(42, "interaction_request", {
       turn: { id: "active-turn" },
       interaction: {
         id: "question-preview",
@@ -257,9 +270,9 @@ function history(work: boolean): DisplayItem[] {
         ],
       },
     }),
-    display(40, "request_retry", { retry: { request_id: "preview-retry", status: "waiting", attempt: 1, delay_ms: 3000 } }),
-    display(41, "request_retry", { retry: { request_id: "preview-retry", status: "recovered", attempt: 1, delay_ms: 0 } }),
-    display(42, "model_usage_updated", { context_usage: { tokens: 12000, window: 100000 } }),
+    display(43, "request_retry", { retry: { request_id: "preview-retry", status: "waiting", attempt: 1, delay_ms: 3000 } }),
+    display(44, "request_retry", { retry: { request_id: "preview-retry", status: "recovered", attempt: 1, delay_ms: 0 } }),
+    display(45, "model_usage_updated", { context_usage: { tokens: 12000, window: 100000 } }),
   ];
 }
 function makeHost(work: boolean): HostState {
