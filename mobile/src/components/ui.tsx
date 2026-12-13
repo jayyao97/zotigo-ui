@@ -236,6 +236,7 @@ export function ListGroup({
 export function ListRow({
   title,
   subtitle,
+  subtitleLines = 2,
   value,
   icon: Icon,
   onPress,
@@ -249,6 +250,7 @@ export function ListRow({
 }: {
   title: string;
   subtitle?: string;
+  subtitleLines?: number;
   value?: string;
   icon?: LucideIcon;
   onPress?: () => void;
@@ -297,7 +299,7 @@ export function ListRow({
           {title}
         </Text>
         {!!subtitle && (
-          <Text numberOfLines={2} style={styles.muted}>
+          <Text numberOfLines={subtitleLines} style={styles.muted}>
             {subtitle}
           </Text>
         )}

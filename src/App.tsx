@@ -293,11 +293,14 @@ function stickyHeaderHeight(element: Element, scroller: Element): number {
   return covered;
 }
 
-export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, defaultSendMode = "steering", surfaceActive = true, activityChannelMode = "pinned", onSessionQuerySupport, clientScope, hostName, thinkingDisplay, translationLanguage, translationProfile, refreshedCodex, catalogSyncRevision = 0, openNewSessionOnMount = false, openSessionRequest }: { openSessionRequest?: { id: string; nonce: number }; onConfigureModels?: () => void; onOpenSettings?: () => void; onOpenUsage?: () => void; defaultSendMode?: SendMode; surfaceActive?: boolean; activityChannelMode?: ChannelActivityMode; onSessionQuerySupport?: (supported: boolean) => void; catalogSyncRevision?: number; refreshedCodex?: AgentCatalogEntry; clientScope: string; hostName: string; thinkingDisplay: ThinkingDisplayMode; translationLanguage: "zh-CN" | "en"; translationProfile: string; openNewSessionOnMount?: boolean }) {
+export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, onOpenArchives, defaultSendMode = "steering", surfaceActive = true, activityChannelMode = "pinned", onSessionQuerySupport, clientScope, hostName, thinkingDisplay, translationLanguage, translationProfile, refreshedCodex, catalogSyncRevision = 0, openNewSessionOnMount = false, openSessionRequest }: { openSessionRequest?: { id: string; nonce: number; kind?: import("../shared/archives").ArchiveKind }; onOpenArchives?: () => void; onConfigureModels?: () => void; onOpenSettings?: () => void; onOpenUsage?: () => void; defaultSendMode?: SendMode; surfaceActive?: boolean; activityChannelMode?: ChannelActivityMode; onSessionQuerySupport?: (supported: boolean) => void; catalogSyncRevision?: number; refreshedCodex?: AgentCatalogEntry; clientScope: string; hostName: string; thinkingDisplay: ThinkingDisplayMode; translationLanguage: "zh-CN" | "en"; translationProfile: string; openNewSessionOnMount?: boolean }) {
   useLocale();
   const [queueRefresh, setQueueRefresh] = useState(0);
   const submitModeRef = useRef<SendMode | null>(null);
   const toast = useToast();
+  function showArchived(name: string) {
+    toast(t("archives.archived", { name }), "info", onOpenArchives && { label: t("archives.view"), run: onOpenArchives });
+  }
   const [linkMenu, setLinkMenu] = useState<LinkMenuState | null>(null);
   const closeLinkMenu = useCallback(() => setLinkMenu(null), []);
   const copyLink = (text: string) => {
@@ -403,6 +406,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
     openDeleteWorkspaceDialog, closeDeleteWorkspaceDialog, confirmDeleteWorkspace,
     copyWorkspacePath,
   } = useWorkspaceLifecycleDialogs({
+    showArchived,
     client, isBusy, setIsBusy, applyDesktopState, setSidebarActionError, setProjectMenuId, setWorkspaceMenuId,
     clearProjectOverview, clearProjectOverviewIfShowing,
   });
@@ -1789,12 +1793,12 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
     });
   }
 
-  async function selectWorkspace(id: string) {
+  async function selectWorkspace(id: string, workspaces = desktopState.workspaces) {
     closePages();
     setWebNavigationOpen(false);
     setProjectOverviewId(null);
     setMessage(null);
-    const workspace = desktopState.workspaces.find(item => item.id === id);
+    const workspace = workspaces.find(item => item.id === id);
     if (!workspace) return;
     const revision = ++navigationRevision.current;
     const previous = { selectedProjectId: desktopState.selectedProjectId, selectedWorkspaceId: desktopState.selectedWorkspaceId, selectedConversationId: desktopState.selectedConversationId };
@@ -1901,10 +1905,10 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
     await selectProject(null);
   }
 
-  function revealWorkspace(workspace: DesktopWorkspace) {
+  function revealWorkspace(workspace: DesktopWorkspace, workspaces = desktopState.workspaces) {
     showRecentSessions(false);
     setSearchTarget({ kind: "workspace", id: workspace.id });
-    void selectWorkspace(workspace.id);
+    void selectWorkspace(workspace.id, workspaces);
   }
 
   /**
@@ -1941,6 +1945,20 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
     // sessions, Channels) wins over this request.
     const revision = navigationRevision.current;
     const current = () => handledOpenSessionRequest.current === nonce && navigationRevision.current === revision;
+    if (openSessionRequest.kind === "project" || openSessionRequest.kind === "workspace") {
+      void client.getDesktopState().then(state => {
+        if (!current()) return;
+        applyDesktopState(state);
+        if (openSessionRequest.kind === "workspace") {
+          const workspace = state.workspaces.find(w => w.id === id);
+          if (workspace) revealWorkspace(workspace, state.workspaces);
+          return;
+        }
+        const project = state.projects.find(p => p.id === id);
+        if (project) return openProjectOverview(project);
+      }).catch(error => { if (current()) setMessage(errorMessage(error)); });
+      return;
+    }
     void loadSessionIntoState(desktopState, id, client.querySessions).then(({ state, page }) => {
       if (!current()) return;
       if (page) { applyDesktopState(state); mergeLoadedSessions(page.sessions); }
@@ -2833,6 +2851,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
     setSidebarActionError(null);
     try {
       applyDesktopState(await client.archiveConversation(conversation.id));
+      showArchived(conversation.title);
       setDesktopState(current => ({...current, conversations: current.conversations.filter(item => item.id !== conversation.id), bindings: current.bindings.filter(item => item.conversation_id !== conversation.id)}));
       pagedNavigation.refresh();
       setArchiveTarget(null);
@@ -4138,7 +4157,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, de
         />
       )}
 
-      {archiveTarget && <ConfirmActionDialog title={t("app.archive2", { p0: archiveTarget.title })} description={t("app.historyIsKeptAnyChannelBindingWillBe")} action={t("app.archiveSessionAction")} busy={archivingSession} error={sidebarActionError} onCancel={() => setArchiveTarget(null)} onConfirm={() => void confirmArchiveSession()} />}
+      {archiveTarget && <ConfirmActionDialog title={t("app.archive2", { p0: archiveTarget.title })} description={t("app.historyIsKeptAnyChannelBindingWillBe") + " " + t("archives.hint")} action={t("app.archiveSessionAction")} busy={archivingSession} error={sidebarActionError} onCancel={() => setArchiveTarget(null)} onConfirm={() => void confirmArchiveSession()} />}
 
       {removeSourceTarget && (
         <RemoveSourceDialog

@@ -4,7 +4,7 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useSessionPages } from "../src/useSessionPages";
-import { loadSessionIntoState, mergeSessionPage } from "../shared/sessionPages";
+import { loadSessionIntoState, mergeCatalogStructure, mergeSessionPage } from "../shared/sessionPages";
 import type { ClientApi, DesktopState, SessionQuery } from "../shared/clientTypes";
 
 test("loaded pages survive polling beyond 200 rows and viewport changes", async () => {
@@ -109,4 +109,9 @@ test("a session outside the paged state is fetched by id before it is opened", a
   const unpaged = await loadSessionIntoState({...state, sessionQueryVersion: undefined}, "bound", querySessions);
   assert.equal(unpaged.page, null);
   assert.equal(calls.length, 1, "known sessions and unpaged daemons need no extra query");
+
+  const archived = mergeCatalogStructure(loaded.state, state);
+  assert.deepEqual(archived.conversations, []);
+  const restored = await loadSessionIntoState(archived, "bound", querySessions);
+  assert.deepEqual(restored.state.conversations, [row], "a retained binding alone cannot open a restored session");
 });

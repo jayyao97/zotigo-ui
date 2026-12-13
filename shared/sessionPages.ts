@@ -15,7 +15,9 @@ export async function loadSessionIntoState(
   sessionId: string,
   querySessions?: (query: SessionQuery) => Promise<SessionPage>,
 ): Promise<{ state: DesktopState; page: SessionPage | null }> {
-  if (state.sessionQueryVersion !== 1 || !querySessions || state.bindings.some(item => item.daemon_session_id === sessionId)) return { state, page: null };
+  if (state.sessionQueryVersion !== 1 || !querySessions) return { state, page: null };
+  const binding = state.bindings.find(item => item.daemon_session_id === sessionId);
+  if (binding && state.conversations.some(item => item.id === binding.conversation_id)) return { state, page: null };
   const page = await querySessions({ ids: [sessionId], limit: 1 });
   return { state: mergeSessionPage(state, page), page };
 }

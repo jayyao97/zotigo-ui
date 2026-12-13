@@ -21,6 +21,7 @@ import {
   stableMarkdownKeys,
   containsMarkdownImage,
 } from "../core/markdownKeys";
+import { fileMarkdownHref } from "../core/fileEditor";
 import { highlightCode } from "../core/codeHighlight";
 import { memoizeByKey } from "../core/memoizeByKey";
 const imageSafeRules: RenderRules = Object.fromEntries(
@@ -132,7 +133,7 @@ const Code = memo(function Code({
         <Text style={styles.muted}>{language || t("markdownCodeBlock.code")}</Text>
         <View style={{ flexDirection: "row" }}>
           <Action
-            label={wrap ? "Unwrap" : "Wrap"}
+            label={wrap ? t("mobileUi.unwrap") : t("mobileUi.wrap")}
             secondary
             onPress={() => setWrap(!wrap)}
           />
@@ -175,6 +176,7 @@ const Code = memo(function Code({
 export const MessageMarkdown = memo(function MessageMarkdown({
   text,
   sessionId,
+  filePath,
   live = false,
   user = false,
   highlight,
@@ -183,7 +185,8 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   onSelecting,
 }: {
   text: string;
-  sessionId: string;
+  sessionId?: string;
+  filePath?: string;
   /** A streaming preview whose text still grows; not cached across renders. */
   live?: boolean;
   user?: boolean;
@@ -193,7 +196,9 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   onSelecting?: () => void;
 }) {
   useLocale();
-  const ast = useMemo(() => (live ? parseMarkdownNow(text) : parseMarkdown(text)), [text, live]);
+  // File snapshots, like live drafts, do not belong in the conversation cache.
+  const uncached = live || !!filePath;
+  const ast = useMemo(() => (uncached ? parseMarkdownNow(text) : parseMarkdown(text)), [text, uncached]);
   return (
     <Markdown
       // Without this the library builds a new MarkdownIt as a default prop on
@@ -294,14 +299,15 @@ export const MessageMarkdown = memo(function MessageMarkdown({
         image: (node) => (
           <MessageImage
             key={node.key}
-            url={String(node.attributes.src)}
+            url={filePath ? fileMarkdownHref(String(node.attributes.src)) : String(node.attributes.src)}
             sessionId={sessionId}
+            filePath={filePath}
           />
         ),
         fence: (node) => (
           <Code
             highlight={highlight}
-            live={live}
+            live={uncached}
             key={node.key}
             text={node.content}
             language={
@@ -312,7 +318,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
           />
         ),
         code_block: (node) => (
-          <Code key={node.key} text={node.content} highlight={highlight} live={live} />
+          <Code key={node.key} text={node.content} highlight={highlight} live={uncached} />
         ),
         table: (node, children) => (
           <MarkdownTable

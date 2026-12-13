@@ -19,7 +19,7 @@ import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Square from "lucide-react-native/icons/square";
 import Terminal from "lucide-react-native/icons/terminal";
 import X from "lucide-react-native/icons/x";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, AppState, FlatList, Keyboard, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderHeight } from "@react-navigation/elements";
@@ -69,6 +69,7 @@ import { useComposerDraft } from "../features/conversation/useComposerDraft";
 import { useTimelineScroll } from "../features/conversation/useTimelineScroll";
 import type { Routes } from "../navigation";
 import { useDaemon } from "../platform/context";
+import { ArchiveNoticeContext } from "./ArchiveScreen";
 import { useLocale } from "../platform/i18n";
 import { useSendMode, useThinkingDisplay } from "../platform/preferences";
 import { useConversationTitle } from "../platform/useConversationTitle";
@@ -126,6 +127,7 @@ function ConversationContent() {
     if (Platform.OS === "ios") pendingAttachmentPicker.current = open;
     else open();
   }
+  const showArchived = useContext(ArchiveNoticeContext);
   const [title, setTitle] = useState(route.params.title);
   // What the daemon has, so Save is offered only for an unsaved edit.
   const [savedTitle, setSavedTitle] = useState(route.params.title);
@@ -842,6 +844,7 @@ function ConversationContent() {
           nav.push("Conversation", { id: session.id, title: "Fork · " + title });
         }}
         onArchived={() => {
+          showArchived({ client, name: title });
           setOptionPane(undefined);
           nav.goBack();
         }}

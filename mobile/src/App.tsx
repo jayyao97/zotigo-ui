@@ -49,6 +49,7 @@ import {
 } from "./screens/SettingsScreen";
 import { ChannelsScreen } from "./screens/ChannelsScreen";
 import { SchedulesScreen } from "./features/schedules/SchedulesScreen";
+import { ArchiveScreen, ArchiveNotice, ArchiveNoticeContext } from "./screens/ArchiveScreen";
 import { UsageScreen } from "./features/usage/UsageScreen";
 import { DaemonUpdatesScreen } from "./screens/DaemonUpdatesScreen";
 import { NewSessionScreen } from "./screens/NewSessionScreen";
@@ -217,6 +218,12 @@ export default function App() {
     () => Animated.subtract(liveSidebarWidth, sidebarWidth),
     [liveSidebarWidth, sidebarWidth],
   );
+  const [archived, setArchived] = useState<{ client: DaemonClient; name: string }>();
+  useEffect(() => {
+    if (!archived) return;
+    const timer = setTimeout(() => setArchived(undefined), 7000);
+    return () => clearTimeout(timer);
+  }, [archived]);
   useEffect(() => () => client?.dispose(), [client]);
   const connect = (next: DaemonClient) => {
     client?.dispose();
@@ -273,7 +280,13 @@ export default function App() {
                     transform: [{ translateX: wide ? detailShift : 0 }],
                   }}
                 >
-                  {children}
+                  <ArchiveNoticeContext.Provider value={setArchived}>
+                    {children}
+                  </ArchiveNoticeContext.Provider>
+                  {archived && archived.client === client && <ArchiveNotice name={archived.name} onView={() => {
+                    setArchived(undefined);
+                    descriptors[state.routes[state.index].key].navigation.navigate("Archives");
+                  }} />}
                 </Animated.View>
               </View>
             )}
@@ -487,6 +500,7 @@ export default function App() {
               component={UsageScreen}
               options={{ title: t("usage.title") }}
             />
+            <Stack.Screen name="Archives" component={ArchiveScreen} options={{ title: t("archives.title") }} />
             <Stack.Screen
               name="DaemonUpdates"
               component={DaemonUpdatesScreen}

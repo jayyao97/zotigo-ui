@@ -5,16 +5,17 @@ import { createPortal } from "react-dom";
 import { CircleAlert, Check, X } from "lucide-react";
 
 type ToastKind = "info" | "error";
-type ToastItem = { id: number; text: string; kind: ToastKind };
-const ToastContext = createContext<(text: string, kind?: ToastKind) => void>(() => {});
+type ToastAction = { label: string; run: () => void };
+type ToastItem = { action?: ToastAction; id: number; text: string; kind: ToastKind };
+const ToastContext = createContext<(text: string, kind?: ToastKind, action?: ToastAction) => void>(() => {});
 export const useToast = () => useContext(ToastContext);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   useLocale();
   const [items, setItems] = useState<ToastItem[]>([]);
   const sequence = useRef(0);
-  const show = useCallback((text: string, kind: ToastKind = "info") => {
-    const item = { id: ++sequence.current, text, kind };
+  const show = useCallback((text: string, kind: ToastKind = "info", action?: ToastAction) => {
+    const item = { id: ++sequence.current, text, kind, action };
     setItems((current) => [...current.filter((entry) => entry.text !== text), item].slice(-3));
   }, []);
   const dismiss = useCallback((id: number) => setItems((current) => current.filter((item) => item.id !== id)), []);
@@ -28,7 +29,7 @@ function Toast({ item, dismiss }: { item: ToastItem; dismiss: (id: number) => vo
   useLocale();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const remaining = useRef(item.kind === "error" ? 7000 : 4000);
+  const remaining = useRef(item.kind === "error" || item.action ? 7000 : 4000);
   useEffect(() => {
     if (hovered || focused) return;
     const started = Date.now();
@@ -39,7 +40,7 @@ function Toast({ item, dismiss }: { item: ToastItem; dismiss: (id: number) => vo
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
     onFocus={() => setFocused(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
     {item.kind === "error" ? <CircleAlert size={17} /> : <Check size={17} />}
-    <span>{item.text}</span>
+    <span>{item.text}{item.action && <> <button className="archive-toast-link" onClick={() => { dismiss(item.id); item.action?.run(); }}>{item.action.label}</button></>}</span>
     <button type="button" aria-label={t("toast.dismissNotification")} onClick={() => dismiss(item.id)}><X size={16} /></button>
   </div>;
 }

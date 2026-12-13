@@ -96,6 +96,10 @@ test("local image previews match desktop path decoding and confirmation protocol
   assert.equal(requests[1].explicitOpen, true);
   await messageImage(imageClient, "file:///tmp/a%20b.png", "s");
   assert.equal(requests[2].path, "file:///tmp/a%20b.png");
+  assert.equal(await messageImage(imageClient, "photo.png", undefined, false, "/docs/a.md"), null);
+  assert.deepEqual(requests[3], {
+    path: "photo.png", basePath: "/docs/a.md", baseKind: "file", explicitOpen: false, imageOnly: true,
+  });
 });
 
 

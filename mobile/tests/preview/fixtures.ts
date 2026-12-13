@@ -26,6 +26,7 @@ type Fault =
   // A daemon with no channel rows encodes its Go nil slices as null.
   | "channels-empty";
 type HostState = {
+  archives?: import("@zotigo/shared/archives").ArchiveItem[];
   favorites?: ModelFavorite[];
   favoriteRead?: Promise<void>;
   /** The daemon's update job; each status read advances an applying job one step. */
@@ -65,7 +66,7 @@ type HostState = {
       queue?: QueuedInput[];
     }
   >;
-  file: { content: string; revision: number };
+  files: Map<string, { content: string; revision: number }>;
   streams: Map<string, Set<ReadableStreamDefaultController<Uint8Array>>>;
   bindings: Map<string, string[]>;
   sends: Set<string>;
@@ -482,11 +483,18 @@ function makeHost(work: boolean): HostState {
     projects,
     workspaces,
     sessions,
-    file: {
-      content:
-        '// Zotigo mobile connection\nexport function connect(host: string) {\n  return fetch(host + "/health");\n}\n',
-      revision: 1,
-    },
+    files: new Map([
+      ["README.md", { content: [
+        "# Zotigo mobile", "", "Read files on **your device**. See the [connection code](src/client.ts#connect).", "",
+        "- Select and copy text", "- Edit the source when ready", "",
+        "| Format | Display |", "| --- | --- |", "| Markdown | Preview |", "| HTML | Source |", "",
+        "```ts", "const status = await connect(host);", "```", "", "![Example](preview.png?v=1)", "",
+        "```mermaid", "graph LR", "  Phone --> Home", "```",
+      ].join("\n"), revision: 1 }],
+      ["client.ts", { content: '// Zotigo mobile connection\nexport function connect(host: string) {\n  return fetch(host + "/health");\n}\n', revision: 1 }],
+      ["notes.txt", { content: "Release notes\n  Keep this indentation.\n\nEnd of notes.", revision: 1 }],
+      ["large.txt", { content: "Long file, plain text.\n".repeat(12000), revision: 1 }],
+    ]),
     streams: new Map(),
     bindings: new Map(workspaces.map((w) => [w.id, ["source-ui"]])),
     sends: new Set(),
@@ -728,6 +736,53 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     return failure("Fixture: daemon token is invalid.", 401, "unauthorized");
   if (path === "/health")
     return envelope({ status: "ok", protocol_version: "1" });
+  if (path === "/catalog/archives") {
+    if (key === "work") return failure("Not found", 404, "not_found");
+    const at = Date.now(), yesterday = at - 86400000;
+    host.archives ??= [
+      { kind: "session", id: "demo-chat", name: "Video uploads and playback", project_name: "Zotigo Mobile", workspace_name: "Stream recovery review", workspace_id: "workspace-review", at },
+      { kind: "project", id: "demo-project", name: "Picocli", at: yesterday },
+      { kind: "workspace", id: "demo-cli", name: "Command line", project_name: "Picocli", project_id: "demo-project", project_at: yesterday, at: yesterday },
+      { kind: "session", id: "demo-help", name: "Improve CLI help", inherited: true, project_id: "demo-project", project_name: "Picocli", project_at: yesterday, workspace_name: "Command line", workspace_id: "demo-cli", workspace_at: yesterday, at: yesterday },
+      { kind: "session", id: "demo-older", name: "Investigate skill discovery", at: yesterday - 5 * 86400000 },
+    ];
+    const items = [...host.archives];
+    for (const [id, s] of host.sessions) {
+      if (s.archived) items.push({ kind: "session", id, name: s.title, at: Date.parse(now) });
+    }
+    for (const w of host.workspaces) {
+      if (w.status === "archived") items.push({ kind: "workspace", id: w.id, name: w.title, project_name: host.projects.find(p => p.id === w.project_id)?.name, at: Date.parse(now) });
+    }
+    return envelope({ items });
+  }
+  const restore = path.match(/^\/(projects|workspaces|sessions)\/([^/]+)\/unarchive$/);
+  if (restore && method === "POST") {
+    const id = restore[2];
+    const entry = host.archives?.find(x => x.id === id);
+    if (entry?.kind === "project") {
+      host.projects.push({ id, name: entry.name, sources: [], created_at: now, updated_at: now });
+    }
+    if (entry?.kind === "workspace") {
+      if (entry.project_at) return failure("Project archived", 409);
+      host.workspaces.push({ id, project_id: entry.project_id!, title: entry.name, root_path: "/workspace/" + id,
+        status: "ready", created_at: now, updated_at: now });
+      host.bindings.set(id, []);
+    }
+    for (const row of host.archives ?? []) {
+      if (row.kind !== "session" || !(row.id === id || (row.inherited && row.workspace_id === id))) continue;
+      host.sessions.set(row.id, {
+        runtime: { id: row.id, state: "created", live: false, working: false, created_at: now },
+        workspaceId: row.workspace_id, title: row.name, activityAt: now, items: [], pinned: false, archived: false,
+      });
+    }
+    const session = host.sessions.get(id);
+    if (session) session.archived = false;
+    const workspace = host.workspaces.find(w => w.id === id);
+    if (workspace) workspace.status = "ready";
+    host.archives = host.archives?.filter(x => x.id !== id && !(x.inherited && x.workspace_id === id));
+    for (const row of host.archives ?? []) if (row.project_id === id) delete row.project_at;
+    return envelope({});
+  }
   // Work Linux runs a daemon that cannot update itself (not a managed install).
   if (path === "/updates" && key === "work") return failure("updates unavailable", 501, "not_implemented");
   if (path === "/updates") return updateResponse(host, method, body);
@@ -983,6 +1038,8 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
               ]
             : [
                 { name: "src", path: root + "/src", kind: "directory" },
+                { name: "notes.txt", path: root + "/notes.txt", kind: "file" },
+                { name: "large.txt", path: root + "/large.txt", kind: "file" },
                 {
                   name: "README.md",
                   path: root + "/README.md",
@@ -1013,7 +1070,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
   if (path === "/files/open") {
     const target = String(body.path).startsWith("/")
       ? String(body.path)
-      : String(body.basePath) + "/" + String(body.path);
+      : (body.baseKind === "file" ? String(body.basePath).replace(/\/[^/]+$/, "") : String(body.basePath)) + "/" + String(body.path);
     if (host.videoUpload?.path === target && body.includeVideo && !body.imageOnly)
       return envelope({
         kind: "video",
@@ -1031,39 +1088,44 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
           mtimeMs: 1,
         },
       });
+    const name = target.split("/").at(-1)!;
+    const file = host.files.get(name);
+    if (!file) return failure("File missing", 404);
     return envelope({
       kind: "text",
       file: {
         path: target,
-        name: target.split("/").at(-1),
-        content: host.file.content,
-        contentRevision: String(host.file.revision),
-        mtimeMs: host.file.revision,
-        readOnly: false,
-        sizeBytes: host.file.content.length,
+        name,
+        content: file.content,
+        contentRevision: String(file.revision),
+        mtimeMs: file.revision,
+        readOnly: name === "notes.txt",
+        sizeBytes: file.content.length,
       },
     });
   }
   if (path === "/files/save") {
+    const file = host.files.get(String(body.path).split("/").at(-1)!);
+    if (!file) return failure("File missing", 404);
     if (
       host.fault === "save-conflict" ||
-      body.expectedContentRevision !== String(host.file.revision)
+      body.expectedContentRevision !== String(file.revision)
     )
       return failure(
         "Fixture: file changed externally; your draft is preserved.",
         409,
         "conflict",
       );
-    host.file.content = String(body.content);
-    host.file.revision++;
+    file.content = String(body.content);
+    file.revision++;
     return envelope({
       path: body.path,
       name: String(body.path).split("/").at(-1),
-      content: host.file.content,
-      contentRevision: String(host.file.revision),
-      mtimeMs: host.file.revision,
+      content: file.content,
+      contentRevision: String(file.revision),
+      mtimeMs: file.revision,
       readOnly: false,
-      sizeBytes: host.file.content.length,
+      sizeBytes: file.content.length,
     });
   }
   if (path === "/channels/connections" || path === "/channels/connections/channel-1" ||

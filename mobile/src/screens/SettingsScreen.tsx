@@ -15,6 +15,7 @@ import { useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { Routes } from "../navigation";
 import { useEffect, useRef, useState } from "react";
+import Archive from "lucide-react-native/icons/archive";
 import Plus from "lucide-react-native/icons/plus";
 import Star from "lucide-react-native/icons/star";
 import MessageCircle from "lucide-react-native/icons/message-circle";
@@ -62,6 +63,7 @@ export function SettingsScreen({ connected = true }: { connected?: boolean }) {
         {connected && <ListRow icon={Radio} title={t("app.channels")} onPress={() => nav.navigate("Channels")} />}
         {connected && <ListRow icon={CalendarClock} title={t("app.scheduled")} onPress={() => nav.navigate("Schedules")} />}
         {connected && <ListRow icon={ChartColumn} title={t("usage.title")} onPress={() => nav.navigate("Usage")} />}
+        {connected && <ListRow icon={Archive} title={t("archives.title")} onPress={() => nav.navigate("Archives")} />}
         {connected && <ListRow icon={CircleArrowUp} title={t("updates.title")} onPress={() => nav.navigate("DaemonUpdates")} />}
         {connected && <SessionSync />}
       </ListGroup>

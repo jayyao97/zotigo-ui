@@ -11,10 +11,12 @@ import { Action, IconButton, colors, errorText, styles } from "./ui";
 export function MessageImage({
   url,
   sessionId,
+  filePath,
   thumbnail = false,
 }: {
   url: string;
-  sessionId: string;
+  sessionId?: string;
+  filePath?: string;
   thumbnail?: boolean;
 }) {
   useLocale();
@@ -33,7 +35,7 @@ export function MessageImage({
     setRatio(1.5);
     setError("");
     setConfirm(false);
-    void messageImage(client, url, sessionId, approved === url)
+    void messageImage(client, url, sessionId, approved === url, filePath)
       .then((value) => {
         if (!active) return;
         if (value === null) setConfirm(true);
@@ -56,7 +58,7 @@ export function MessageImage({
     return () => {
       active = false;
     };
-  }, [client, url, sessionId, attempt, approved]);
+  }, [client, url, sessionId, filePath, attempt, approved]);
   return (
     <View
       // Rounded, and an equal value bails out of the render: the sidebar

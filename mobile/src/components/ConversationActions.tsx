@@ -143,7 +143,7 @@ export function ConversationActions({
           onPress={() =>
             Alert.alert(
               t("mobileUi.archiveTitle"),
-              t("mobile.thisHidesTheSessionFromActiveListsHistoryIsRetained"),
+              t("app.historyIsKeptAnyChannelBindingWillBe") + "\n" + t("archives.hint"),
               [
                 { text: t("app.cancel"), style: "cancel" },
                 { text: t("app.archive"), style: "destructive", onPress: onArchive },
