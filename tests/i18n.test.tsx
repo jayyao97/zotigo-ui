@@ -36,6 +36,9 @@ test("catalogs cover identical keys and preserve all interpolation parameters", 
     setLocale("zh-CN");
     assert.equal(t("timeline.activity.command", { count: 2 }), "运行了 2 个命令");
     assert.equal(compactDisplayPaths("cd /workspace && cat $WORKSPACE/file.ts", "/workspace"), "cd . && cat file.ts", "path punctuation is never translated");
+    const root = "/home/user/.zotigo/projects/demo/workspaces/main";
+    const physical = "/data00" + root + "/code/zotigo";
+    assert.equal(compactDisplayPaths(`cd ${physical} && cat "${root}/file.ts"`, root), `cd ${physical} && cat "file.ts"`);
     assert.equal(t("host.connected", { host: "<local>{host}" }), "<local>{host}：已连接");
     const value = "2026-10-20T12:00:00Z";
     assert.deepEqual(messageTimestamp(value), messageTimestamp(value, new Date(), "zh-CN"));

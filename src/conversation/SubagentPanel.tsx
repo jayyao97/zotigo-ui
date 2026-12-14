@@ -7,7 +7,7 @@ import { isNearScrollBottom } from "../app/appHelpers";
 import type React from "react";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
 
-import { managedSubagents, type SubagentRound } from "../../shared/subagentRounds";
+import { isDelegation, managedSubagents, type SubagentRound } from "../../shared/subagentRounds";
 import { contentLocation, buildToolRenderProjection, groupReasoningItems, hasVisibleAssistantContent, latestPendingToolCall } from "../../shared/sessionDisplay";
 import { latestReasoningItemId, type ThinkingDisplayMode } from "../thinkingDisplay";
 import type { DisplayContentPart, DisplayItem } from "../../shared/zotigod";
@@ -33,6 +33,9 @@ export type SubagentRun = {
   name: string;
   description?: string;
   workdir?: string;
+  runtime?: string;
+  model?: string;
+  effort?: string;
   status: "queued" | "interrupted" | "running" | "waiting_approval" | "completed" | "failed";
   history: SubagentHistoryEntry[];
   rounds?: SubagentRound[];
@@ -41,6 +44,8 @@ export type SubagentRun = {
 export function buildSubagentRuns(items: DisplayItem[]): SubagentRun[] {
   const runs = new Map<string, SubagentRun>();
   const { threads } = managedSubagents(items, contentLocation);
+  // Receipts can precede the first child event and omit fields on follow-up.
+  const receipts = new Map<string, Pick<SubagentRun, "runtime" | "model" | "effort" | "workdir">>();
   const turnRuns = new Set<string>();
   for (const item of items) {
     if (item.type === "turn_completed" || item.type === "turn_failed" || item.type === "turn_interrupted") {
@@ -56,7 +61,7 @@ export function buildSubagentRuns(items: DisplayItem[]): SubagentRun[] {
       if (!runs.has(subagent.subagent_id)) {
         const latest = rounds[rounds.length - 1];
         runs.set(latest.id, { id: latest.id, name: latest.name, description: latest.task,
-          workdir: latest.workdir, status: latest.status, rounds, history: [] });
+          workdir: latest.workdir, runtime: subagent.agent_type, status: latest.status, rounds, history: [] });
       }
       continue;
     }
@@ -73,6 +78,7 @@ export function buildSubagentRuns(items: DisplayItem[]): SubagentRun[] {
       run.name = subagent.name || run.name;
       run.description = subagent.description || run.description;
       run.workdir = subagent.workdir || run.workdir;
+      run.runtime = subagent.agent_type || run.runtime;
       run.status = subagent.status ?? (run.status === "queued" ? "running" : run.status);
       const content = item.content ?? [];
       if (content.length > 0 || item.error) {
@@ -107,6 +113,19 @@ export function buildSubagentRuns(items: DisplayItem[]): SubagentRun[] {
         }
       }
       const result = part.tool_result;
+      if (result && !result.is_error && isDelegation(result.tool_name)) {
+        const receipt = recordValue(result.json) ?? parseJSONObject(result.text)
+          ?? parseJSONObject(result.content?.find(entry => entry.type === "text")?.text);
+        if (receipt && typeof receipt.subagent_id === "string") {
+          const previous = receipts.get(receipt.subagent_id);
+          receipts.set(receipt.subagent_id, {
+            runtime: stringValue(receipt.agent) || previous?.runtime,
+            model: stringValue(receipt.model) || previous?.model,
+            effort: stringValue(receipt.reasoning_effort) || previous?.effort,
+            workdir: stringValue(receipt.workdir) || previous?.workdir,
+          });
+        }
+      }
       if (!result?.tool_call_id || result.tool_name !== "spawn") continue;
       const metadata = recordValue(result.metadata?.subagent);
       const run = runs.get(result.tool_call_id) ?? {
@@ -128,7 +147,21 @@ export function buildSubagentRuns(items: DisplayItem[]): SubagentRun[] {
       }
     }
   }
+  for (const [id, receipt] of receipts) {
+    const run = runs.get(id);
+    if (!run?.rounds) continue;
+    run.runtime = receipt.runtime || run.runtime;
+    run.model = receipt.model;
+    run.effort = receipt.effort;
+    run.workdir ||= receipt.workdir;
+  }
   return [...runs.values()];
+}
+
+function SubagentRuntime({ run }: { run: SubagentRun }) {
+  const runtime = run.runtime === "codex" ? "Codex" : run.runtime === "zotigo" ? "Zotigo" : run.runtime;
+  const label = [runtime, run.model, run.effort].filter(Boolean).join(" · ");
+  return label ? <span className="subagent-runtime" title={label}>{label}</span> : null;
 }
 
 export function SubagentOverview({ runs, onSelect }: { runs: SubagentRun[]; onSelect: (id: string) => void }) {
@@ -169,6 +202,7 @@ function SubagentSection({
               <SubagentAvatar run={run} />
               <span className="subagent-list-copy">
                 <strong>{run.name}{run.rounds && run.rounds.length > 1 && <> · {t("subagentPanel.rounds", { n: run.rounds.length })}</>}</strong>
+                <SubagentRuntime run={run} />
                 <small>{subagentPreview(run)}</small>
               </span>
               <span className={`subagent-list-status ${run.status}`}>
@@ -233,7 +267,10 @@ export function SubagentTranscript({
       <header>
         <button type="button" aria-label={t("subagentPanel.backToSubagents")} onClick={onBack}><ArrowLeft size={14} strokeWidth={1.9} /></button>
         <SubagentAvatar run={run} />
-        <strong>{run.name}{run.rounds && run.rounds.length > 1 && <> · {t("subagentPanel.rounds", { n: run.rounds.length })}</>}</strong>
+        <div className="subagent-heading">
+          <strong>{run.name}{run.rounds && run.rounds.length > 1 && <> · {t("subagentPanel.rounds", { n: run.rounds.length })}</>}</strong>
+          <SubagentRuntime run={run} />
+        </div>
         <span className={`subagent-list-status ${run.status}`}>
           {(run.status === "running" || run.status === "waiting_approval") && <LoaderCircle size={12} strokeWidth={1.9} />}
           {subagentStatusLabel(run.status)}
@@ -250,7 +287,7 @@ export function SubagentTranscript({
         }}>
         <div className="subagent-transcript-content" ref={content}>
           {!run.rounds && run.description && <p className="subagent-transcript-objective">{run.description}</p>}
-          {run.workdir && <code className="subagent-transcript-workdir">{compact(run.workdir)}</code>}
+          {run.workdir && <code className="subagent-transcript-workdir">{run.workdir}</code>}
           {run.rounds ? run.rounds.map(round => (
             <section key={round.number} data-round={round.number} className="subagent-round">
               <h3>{t("subagentPanel.round", { n: round.number })} · {subagentStatusLabel(round.status)}</h3>

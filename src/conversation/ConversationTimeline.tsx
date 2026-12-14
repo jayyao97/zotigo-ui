@@ -325,19 +325,30 @@ function compactWorkspaceItemPaths(
   });
 }
 
+// A resolved path can contain the logical workspace root after a mount prefix.
+// Replacing that interior substring would join unrelated path components.
+function replacePathRoot(text: string, root: string, replacement: string): string {
+  return text.replaceAll(root, (match, offset: number) => {
+    if (offset > 0 && !/[\s"'\x60=:(\[{,]/.test(text[offset - 1])) return match;
+    const next = text[offset + match.length];
+    if (!root.endsWith("/") && next && /[\p{L}\p{N}_.-]/u.test(next)) return match;
+    return replacement;
+  });
+}
+
 export function compactDisplayPaths(value?: string, workspaceRoot?: string): string | undefined {
   if (!value) return value;
   let compacted = value;
   if (workspaceRoot) {
-    compacted = compacted.split(`${workspaceRoot}/`).join("");
-    compacted = compacted.split(workspaceRoot).join(".");
+    compacted = replacePathRoot(compacted, `${workspaceRoot}/`, "");
+    compacted = replacePathRoot(compacted, workspaceRoot, ".");
   }
   compacted = compacted.split("$WORKSPACE/").join("");
   compacted = compacted.split("$WORKSPACE").join(".");
   const zotigoMarker = "/.zotigo";
   const markerIndex = workspaceRoot?.indexOf(zotigoMarker) ?? -1;
   if (markerIndex >= 0 && workspaceRoot) {
-    compacted = compacted.split(workspaceRoot.slice(0, markerIndex + zotigoMarker.length)).join("$ZOTIGO_HOME");
+    compacted = replacePathRoot(compacted, workspaceRoot.slice(0, markerIndex + zotigoMarker.length), "$ZOTIGO_HOME");
   }
   return compacted;
 }
