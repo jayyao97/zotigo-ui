@@ -1,9 +1,10 @@
-import { CalendarClock, ChevronDown, ChevronRight, Pause, Pencil, Play, Plus, RotateCw, Trash2, X } from "lucide-react";
+import { CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Pause, Pencil, Play, Plus, RotateCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { ChannelRuntime } from "../../shared/channels";
 import type { ClientApi, DaemonSessionBinding, DesktopConversation, DesktopProject, DesktopWorkspace } from "../../shared/clientTypes";
 import { t, type MessageKey } from "../../shared/i18n/index";
 import { browserTimeZone, describeScheduleFrequency, formatScheduleDate, frequencyTiming, scheduleFrequency, toLocalDateTimeInput, weekdayName, type ScheduleFrequency, type ScheduleFrequencyKind } from "../../shared/scheduleFrequency";
+import { canEnableCompleted, completedPageFor, completedSchedulePage, groupSchedules, newestRuns } from "../../shared/scheduleList";
 import type { Schedule, ScheduleCreateInput, ScheduleRun, ScheduleRuntimeInput, ScheduleUpdateInput } from "../../shared/schedules";
 import { approvalPolicyLabel } from "../../shared/approvalPolicy";
 import type { AgentCatalogEntry, ApprovalPolicy, ProfilesResponse } from "../../shared/zotigod";
@@ -65,6 +66,7 @@ const runStatusKey = (run: ScheduleRun): MessageKey => `schedules.run.${run.stat
 
 
 interface SchedulesPageProps {
+  initialScheduleId?: string;
   client: ScheduleClient;
   projects: DesktopProject[];
   workspaces: DesktopWorkspace[];
@@ -76,8 +78,7 @@ interface SchedulesPageProps {
   onOpenSession: (sessionId: string) => Promise<void>;
 }
 
-/** Global Scheduled page: every schedule on the host, grouped by project and workspace. */
-export function SchedulesPage({ client, projects, workspaces, conversations, bindings, favorites, agents, sessionTitle, onOpenSession }: SchedulesPageProps) {
+export function SchedulesPage({ initialScheduleId, client, projects, workspaces, conversations, bindings, favorites, agents, sessionTitle, onOpenSession }: SchedulesPageProps) {
   useLocale();
   const { items, loaded, error, refresh } = useSchedules(client, true);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
@@ -93,23 +94,28 @@ export function SchedulesPage({ client, projects, workspaces, conversations, bin
   const [deleteTarget, setDeleteTarget] = useState<Schedule | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const workspaceById = useMemo(() => new Map(workspaces.map(workspace => [workspace.id, workspace])), [workspaces]);
-  const groups = useMemo(() => {
-    const projectOrder = new Map(projects.map((project, index) => [project.id, index]));
-    const workspaceOrder = new Map(workspaces.map((workspace, index) => [workspace.id, index]));
-    const byProject = new Map<string, { id: string; name: string; workspaces: Map<string, { id: string; name: string; schedules: Schedule[] }> }>();
-    for (const schedule of items ?? []) {
-      const workspace = workspaceById.get(schedule.workspace_id);
-      const projectId = workspace?.project_id ?? "";
-      const project = byProject.get(projectId) ?? { id: projectId, name: projects.find(value => value.id === projectId)?.name || projectId || t("schedules.unknownProject"), workspaces: new Map() };
-      byProject.set(projectId, project);
-      const group = project.workspaces.get(schedule.workspace_id) ?? { id: schedule.workspace_id, name: workspace?.title || schedule.workspace_id, schedules: [] };
-      project.workspaces.set(schedule.workspace_id, group);
-      group.schedules.push(schedule);
+  const projectNames = useMemo(() => new Map(projects.map(project => [project.id, project.name])), [projects]);
+  const { recurring, once, completed } = useMemo(() => groupSchedules(items ?? []), [items]);
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [page, setPage] = useState(1);
+  const { pageCount, currentPage, items: pageItems } = completedSchedulePage(completed, page);
+  const toolbar = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
+
+  const [pendingId, setPendingId] = useState(initialScheduleId);
+  const linkedCard = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!pendingId || !loaded || error || !items) return;
+    const destination = completedPageFor(completed, pendingId);
+    if (!!destination !== showCompleted || (destination && destination !== currentPage)) {
+      setShowCompleted(!!destination);
+      setPage(destination ?? 1);
+      return;
     }
-    const rank = (order: Map<string, number>, id: string) => order.get(id) ?? Number.MAX_SAFE_INTEGER;
-    return [...byProject.values()].sort((a, b) => rank(projectOrder, a.id) - rank(projectOrder, b.id))
-      .map(project => ({ ...project, workspaces: [...project.workspaces.values()].sort((a, b) => rank(workspaceOrder, a.id) - rank(workspaceOrder, b.id)) }));
-  }, [items, projects, workspaces, workspaceById]);
+    linkedCard.current?.focus({ preventScroll: true });
+    linkedCard.current?.scrollIntoView?.({ block: "center" });
+    setPendingId(undefined);
+  }, [pendingId, loaded, error, items, completed, showCompleted, currentPage]);
 
   async function runAction<T>(schedule: Schedule, action: () => Promise<T>, success?: (result: T) => string) {
     setBusyId(schedule.id); setStatus(null);
@@ -132,74 +138,123 @@ export function SchedulesPage({ client, projects, workspaces, conversations, bin
   const openSession = (id: string) => { void onOpenSession(id).catch((err: unknown) => setStatus({ text: errorText(err), error: true })); };
   const sessionLink = (id: string) => <button type="button" className="schedule-link" title={id} onClick={() => openSession(id)}>{sessionTitle(id) || id}</button>;
 
+  function renderCard(schedule: Schedule) {
+    const busy = busyId === schedule.id;
+    const runs = newestRuns(schedule);
+    const last = runs[0];
+    const open = expanded.has(schedule.id);
+    const runtime = schedule.target === "new_session" ? scheduleRuntime(schedule) : undefined;
+    const workspace = workspaceById.get(schedule.workspace_id);
+    const project = workspace ? projectNames.get(workspace.project_id) || workspace.project_id : t("schedules.unknownProject");
+    return <article key={schedule.id} className="schedule-card" aria-label={schedule.title} tabIndex={-1} ref={pendingId === schedule.id ? linkedCard : undefined}>
+      <header>
+        <strong>{schedule.title}</strong>
+        <StateBadge schedule={schedule} />
+      </header>
+      <p className="schedule-location">{project} / {workspace?.title || schedule.workspace_id}</p>
+      {schedule.state === "paused" && schedule.paused_reason && <p className="schedule-paused-reason">{t("schedules.pausedReason", { reason: schedule.paused_reason })}</p>}
+      <p className="schedule-prompt">{schedule.prompt}</p>
+      <dl className="schedule-meta">
+        {schedule.cron && <div><dt>{t("schedules.frequency")}</dt><dd>{describeScheduleFrequency(schedule)}</dd></div>}
+        {schedule.at && schedule.at !== last?.at && <div><dt>{t("schedules.scheduledFor")}</dt><dd>{formatScheduleDate(schedule.at)}</dd></div>}
+        <div><dt>{t("schedules.target")}</dt><dd>{schedule.target === "this_session" && schedule.session_id
+          ? <>{t("schedules.intoSessionLabel")} {sessionLink(schedule.session_id)}</>
+          : <>{t("schedules.newSessionEachRun")}{runtime && <span className="schedule-runtime"> · {runtimeLabel(runtime)}</span>}{schedule.approval_policy && <span className="schedule-runtime"> · {approvalPolicyLabel(schedule.approval_policy as ApprovalPolicy)}</span>}</>}</dd></div>
+        {schedule.created_by_session_id && schedule.created_by_session_id !== schedule.session_id && <div><dt>{t("schedules.createdBy")}</dt><dd>{sessionLink(schedule.created_by_session_id)}</dd></div>}
+        {schedule.cron && schedule.next_run_at && schedule.state === "active" && <div><dt>{t("schedules.nextRun")}</dt><dd>{formatScheduleDate(schedule.next_run_at)}</dd></div>}
+        {last && <div><dt>{t("schedules.lastRun")}</dt><dd><span className={`schedule-run-status ${last.status}`}>{t(runStatusKey(last))}</span> · {formatScheduleDate(last.at)}</dd></div>}
+      </dl>
+      <footer>
+        {canEnableCompleted(schedule) && (
+          <button type="button" disabled={busy} onClick={() => void runAction(schedule, async () => {
+            const saved = await client.updateSchedule(schedule.id, { state: "active" });
+            if (saved.state === "active") setShowCompleted(false);
+          })}><Play size={14} />{t("schedules.enable")}</button>
+        )}
+        {schedule.state !== "completed" && (schedule.state === "active"
+          ? <button type="button" disabled={busy} onClick={() => void runAction(schedule, () => client.updateSchedule(schedule.id, { state: "paused" }))}><Pause size={14} />{t("schedules.pause")}</button>
+          : <button type="button" disabled={busy} onClick={() => void runAction(schedule, () => client.updateSchedule(schedule.id, { state: "active" }))}><Play size={14} />{t("schedules.resume")}</button>)}
+        <button type="button" disabled={busy || (schedule.state === "paused" && schedule.target === "this_session")}
+          title={schedule.state === "paused" && schedule.target === "this_session" ? t("schedules.resumeToRun") : undefined}
+          onClick={() => void runAction(schedule, () => client.runSchedule(schedule.id), run => run.status === "failed" || run.status === "skipped"
+            ? t("schedules.runNotStarted", { title: schedule.title, reason: run.error || t(runStatusKey(run)) })
+            : t(run.status === "queued" ? "schedules.runQueued" : "schedules.runStarted", { title: schedule.title }))}><RotateCw size={14} />{t("schedules.runNow")}</button>
+        <button type="button" disabled={busy} onClick={() => setEditing(schedule)}><Pencil size={14} />{t("schedules.edit")}</button>
+        <button type="button" className="schedule-delete" disabled={busy} onClick={() => { setDeleteError(null); setDeleteTarget(schedule); }}><Trash2 size={14} />{t("schedules.delete")}</button>
+        {runs.length > 0 && <button type="button" className="schedule-history-toggle" aria-expanded={open} onClick={() => setExpanded(current => {
+          const next = new Set(current);
+          if (next.has(schedule.id)) next.delete(schedule.id); else next.add(schedule.id);
+          return next;
+        })}>{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{t("schedules.runHistoryCount", { count: runs.length })}</button>}
+      </footer>
+      {open && <ol className="schedule-runs" aria-label={t("schedules.runHistory")}>
+        {runs.map((run, index) => <li key={`${run.at}:${index}`}>
+          <span className={`schedule-run-status ${run.status}`}>{t(runStatusKey(run))}</span>
+          <time dateTime={run.at}>{formatScheduleDate(run.at)}</time>
+          {run.manual && <span className="schedule-run-manual">{t("schedules.run.manual")}</span>}
+          {run.session_id && sessionLink(run.session_id)}
+          {run.error && (run.status === "failed" || run.status === "skipped") && <p className="schedule-run-error">{run.error}</p>}
+        </li>)}
+      </ol>}
+    </article>;
+  }
+
+  function renderGroup(label: string, schedules: Schedule[]) {
+    if (!schedules.length) return null;
+    return <section className="schedule-group" aria-label={label}>
+      <h2>{label} <span>{schedules.length}</span></h2>
+      {schedules.map(renderCard)}
+    </section>;
+  }
+
+  function changePage(next: number) {
+    setPage(next);
+    toolbar.current?.scrollIntoView?.({ block: "start" });
+  }
+
+  const pagination = pageCount > 1 && <div className="schedules-pagination">
+    <button type="button" aria-label={t("schedules.previousPage")} disabled={currentPage === 1} onClick={() => changePage(currentPage - 1)}><ChevronLeft size={14} /></button>
+    <span aria-live="polite">{currentPage} / {pageCount}</span>
+    <button type="button" aria-label={t("schedules.nextPage")} disabled={currentPage === pageCount} onClick={() => changePage(currentPage + 1)}><ChevronRight size={14} /></button>
+  </div>;
+  const currentCount = recurring.length + once.length;
+
+  function renderList() {
+    if (!loaded) return <p className="schedules-empty" role="status">{t("schedules.loading")}</p>;
+    if (items === null) return <p className="schedules-empty">{t("schedules.unsupported")}</p>;
+    if (showCompleted) {
+      if (!completed.length) return <p className="schedules-empty">{t("schedules.noCompleted")}</p>;
+      return <>
+        {pagination}
+        {pageItems.map(renderCard)}
+        {pagination}
+      </>;
+    }
+    if (!currentCount) return <div className="schedules-empty">
+      <CalendarClock size={20} /><p>{t(items.length ? "schedules.noCurrent" : "schedules.empty")}</p>
+    </div>;
+    return <>
+      {renderGroup(t("schedules.recurring"), recurring)}
+      {renderGroup(t("schedules.once"), once)}
+    </>;
+  }
+
   return <div className="schedules">
-    <div className="schedules-toolbar">
+    <div className="schedules-toolbar" ref={toolbar}>
+      {loaded && items !== null && <div className="schedules-switch" role="group" aria-label={t("app.scheduled")}>
+        <button type="button" aria-pressed={!showCompleted} onClick={() => setShowCompleted(false)}>{t("schedules.current")} <span>{currentCount}</span></button>
+        <button type="button" aria-pressed={showCompleted} onClick={() => setShowCompleted(true)}>{t("schedules.state.completed")} <span>{completed.length}</span></button>
+      </div>}
       <button type="button" className="dialog-submit" disabled={items === null} onClick={() => setEditing("new")}><Plus size={14} />{t("schedules.new")}</button>
     </div>
     {error ? <p className="schedules-status error" role="alert">{error}</p>
       : status && <p className={status.error ? "schedules-status error" : "schedules-status"} role={status.error ? "alert" : "status"}>{status.text}</p>}
-    {!loaded ? <p className="schedules-empty" role="status">{t("schedules.loading")}</p>
-      : items === null ? <p className="schedules-empty">{t("schedules.unsupported")}</p>
-        : items.length === 0 ? <div className="schedules-empty"><CalendarClock size={20} /><p>{t("schedules.empty")}</p></div>
-          : groups.map(project => <section key={project.id || "unknown"} className="schedule-project" aria-label={project.name}>
-            <h2>{project.name}</h2>
-            {project.workspaces.map(workspace => <div key={workspace.id} className="schedule-workspace">
-              <h3>{workspace.name}</h3>
-              {workspace.schedules.map(schedule => {
-                const busy = busyId === schedule.id;
-                const runs = [...schedule.runs].reverse();
-                const last = runs[0];
-                const open = expanded.has(schedule.id);
-                const runtime = schedule.target === "new_session" ? scheduleRuntime(schedule) : undefined;
-                return <article key={schedule.id} className="schedule-card" aria-label={schedule.title}>
-                  <header>
-                    <strong>{schedule.title}</strong>
-                    <StateBadge schedule={schedule} />
-                  </header>
-                  {schedule.state === "paused" && schedule.paused_reason && <p className="schedule-paused-reason">{t("schedules.pausedReason", { reason: schedule.paused_reason })}</p>}
-                  <p className="schedule-prompt">{schedule.prompt}</p>
-                  <dl className="schedule-meta">
-                    <div><dt>{t("schedules.frequency")}</dt><dd>{describeScheduleFrequency(schedule)}</dd></div>
-                    <div><dt>{t("schedules.target")}</dt><dd>{schedule.target === "this_session" && schedule.session_id
-                      ? <>{t("schedules.intoSessionLabel")} {sessionLink(schedule.session_id)}</>
-                      : <>{t("schedules.newSessionEachRun")}{runtime && <span className="schedule-runtime"> · {runtimeLabel(runtime)}</span>}{schedule.approval_policy && <span className="schedule-runtime"> · {approvalPolicyLabel(schedule.approval_policy as ApprovalPolicy)}</span>}</>}</dd></div>
-                    {schedule.created_by_session_id && <div><dt>{t("schedules.createdBy")}</dt><dd>{sessionLink(schedule.created_by_session_id)}</dd></div>}
-                    {schedule.next_run_at && schedule.state === "active" && <div><dt>{t("schedules.nextRun")}</dt><dd>{formatScheduleDate(schedule.next_run_at)}</dd></div>}
-                    {last && <div><dt>{t("schedules.lastRun")}</dt><dd><span className={`schedule-run-status ${last.status}`}>{t(runStatusKey(last))}</span> · {formatScheduleDate(last.at)}</dd></div>}
-                  </dl>
-                  <footer>
-                    {schedule.state !== "completed" && (schedule.state === "active"
-                      ? <button type="button" disabled={busy} onClick={() => void runAction(schedule, () => client.updateSchedule(schedule.id, { state: "paused" }))}><Pause size={14} />{t("schedules.pause")}</button>
-                      : <button type="button" disabled={busy} onClick={() => void runAction(schedule, () => client.updateSchedule(schedule.id, { state: "active" }))}><Play size={14} />{t("schedules.resume")}</button>)}
-                    <button type="button" disabled={busy || (schedule.state === "paused" && schedule.target === "this_session")}
-                      title={schedule.state === "paused" && schedule.target === "this_session" ? t("schedules.resumeToRun") : undefined}
-                      onClick={() => void runAction(schedule, () => client.runSchedule(schedule.id), run => run.status === "failed" || run.status === "skipped"
-                        ? t("schedules.runNotStarted", { title: schedule.title, reason: run.error || t(runStatusKey(run)) })
-                        : t(run.status === "queued" ? "schedules.runQueued" : "schedules.runStarted", { title: schedule.title }))}><RotateCw size={14} />{t("schedules.runNow")}</button>
-                    <button type="button" disabled={busy} onClick={() => setEditing(schedule)}><Pencil size={14} />{t("schedules.edit")}</button>
-                    <button type="button" className="schedule-delete" disabled={busy} onClick={() => { setDeleteError(null); setDeleteTarget(schedule); }}><Trash2 size={14} />{t("schedules.delete")}</button>
-                    {runs.length > 0 && <button type="button" className="schedule-history-toggle" aria-expanded={open} onClick={() => setExpanded(current => {
-                      const next = new Set(current);
-                      if (next.has(schedule.id)) next.delete(schedule.id); else next.add(schedule.id);
-                      return next;
-                    })}>{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{t("schedules.runHistoryCount", { count: runs.length })}</button>}
-                  </footer>
-                  {open && <ol className="schedule-runs" aria-label={t("schedules.runHistory")}>
-                    {runs.map((run, index) => <li key={`${run.at}:${index}`}>
-                      <span className={`schedule-run-status ${run.status}`}>{t(runStatusKey(run))}</span>
-                      <time dateTime={run.at}>{formatScheduleDate(run.at)}</time>
-                      {run.manual && <span className="schedule-run-manual">{t("schedules.run.manual")}</span>}
-                      {run.session_id && sessionLink(run.session_id)}
-                      {run.error && (run.status === "failed" || run.status === "skipped") && <p className="schedule-run-error">{run.error}</p>}
-                    </li>)}
-                  </ol>}
-                </article>;
-              })}
-            </div>)}
-          </section>)}
-    {editing && <ScheduleDialog client={client} schedule={editing === "new" ? undefined : editing} projects={projects} workspaces={workspaces}
+    {renderList()}
+    {editing && <ScheduleDialog client={client} schedule={editing === "new" ? undefined : editing}
+      currentState={editing === "new" ? undefined : items?.find(item => item.id === editing.id)?.state}
+      onCompleted={saved => { setEditing(saved); void refresh(); }} projects={projects} workspaces={workspaces}
       conversations={conversations} bindings={bindings} favorites={favorites} agents={agents}
-      onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
+      onClose={() => setEditing(null)} onSaved={showCurrent => { if (showCurrent) setShowCompleted(false); setEditing(null); void refresh(); }} />}
     {deleteTarget && <ConfirmActionDialog title={t("schedules.deleteTitle")} description={t("schedules.deleteDescription", { title: deleteTarget.title })}
       action={t("schedules.delete")} busy={busyId === deleteTarget.id} error={deleteError}
       onCancel={() => setDeleteTarget(null)} onConfirm={() => void confirmDelete()} />}
@@ -229,11 +284,11 @@ function changeKind(current: ScheduleFrequency, kind: ScheduleFrequencyKind): Sc
   }
 }
 
-function ScheduleDialog({ client, schedule, projects, workspaces, conversations, bindings, favorites, agents, onClose, onSaved }: {
-  client: ScheduleClient; schedule?: Schedule;
+function ScheduleDialog({ client, schedule, currentState, onCompleted, projects, workspaces, conversations, bindings, favorites, agents, onClose, onSaved }: {
+  client: ScheduleClient; schedule?: Schedule; currentState?: Schedule["state"]; onCompleted: (saved: Schedule) => void;
   projects: DesktopProject[]; workspaces: DesktopWorkspace[]; conversations: DesktopConversation[]; bindings: DaemonSessionBinding[];
   favorites: Omit<ModelFavoritesControl, "select">; agents: AgentCatalogEntry[];
-  onClose: () => void; onSaved: () => void;
+  onClose: () => void; onSaved: (showCurrent: boolean) => void;
 }) {
   useLocale();
   const initialFrequency = useMemo<ScheduleFrequency>(() => schedule ? scheduleFrequency(schedule) : { kind: "daily", hour: 9, minute: 0 }, [schedule]);
@@ -264,19 +319,33 @@ function ScheduleDialog({ client, schedule, projects, workspaces, conversations,
   const valid = title.trim() && prompt.trim() && (schedule || workspaceId) && (schedule || target === "new_session" || sessionId)
     && (frequency.kind !== "once" || frequency.at) && (frequency.kind !== "cron" || frequency.expression.trim());
 
+  const timingChanged = !schedule || JSON.stringify(frequency) !== JSON.stringify(initialFrequency)
+    || (frequency.kind !== "once" && timezone !== initialTimezone);
+  // Polling updates the state without replacing the draft's original values.
+  const [enablePending, setEnablePending] = useState(false);
+  const state = currentState ?? schedule?.state;
+  const reactivate = (state === "completed" && timingChanged) || (enablePending && state !== "paused");
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!valid || busy) return;
     setBusy(true); setError("");
     try {
-      const timingChanged = !schedule || JSON.stringify(frequency) !== JSON.stringify(initialFrequency) || (frequency.kind !== "once" && timezone !== initialTimezone);
       const timing = timingChanged ? frequencyTiming(frequency, timezone.trim() || browserTimeZone()) : {};
       if (schedule) {
         const input: ScheduleUpdateInput = { ...timing };
+        if (reactivate) input.state = "active";
         if (title.trim() !== schedule.title) input.title = title.trim();
         if (prompt.trim() !== schedule.prompt) input.prompt = prompt.trim();
         if (schedule.target === "new_session" && runtime && JSON.stringify(runtime) !== JSON.stringify(initialRuntime)) Object.assign(input, scheduleRuntimeInput(runtime));
-        await client.updateSchedule(schedule.id, input);
+        const saved = await client.updateSchedule(schedule.id, input);
+        if (timingChanged && saved.state === "completed") {
+          // Completion raced the last poll. Do not resume without an explicit click.
+          onCompleted(saved);
+          setEnablePending(true);
+          setError(t("schedules.completedDuringEdit"));
+          return;
+        }
       } else {
         const base = { title: title.trim(), prompt: prompt.trim(), ...timing };
         const input: ScheduleCreateInput = target === "this_session" ? { ...base, session_id: sessionId } : {
@@ -285,7 +354,7 @@ function ScheduleDialog({ client, schedule, projects, workspaces, conversations,
         };
         await client.createSchedule(input);
       }
-      onSaved();
+      onSaved(!schedule || reactivate);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -385,22 +454,22 @@ function ScheduleDialog({ client, schedule, projects, workspaces, conversations,
       </div>
       <footer>
         <button type="button" className="dialog-cancel" onClick={onClose} disabled={busy}>{t("app.cancel")}</button>
-        <button type="submit" className="dialog-submit" disabled={!valid || busy}>{busy ? t("confirmActionDialog.working") : schedule ? t("schedules.save") : t("schedules.create")}</button>
+        <button type="submit" className="dialog-submit" disabled={!valid || busy}>{busy ? t("confirmActionDialog.working") : schedule ? t(reactivate ? "schedules.saveAndEnable" : "schedules.save") : t("schedules.create")}</button>
       </footer>
     </form>
   </div>;
 }
 
 /** Compact list in the session's notification panel; hidden when the session has no schedules. */
-export function SessionSchedules({ client, sessionId, active, onOpenSchedules }: { client: Pick<ClientApi, "listSchedules">; sessionId: string; active: boolean; onOpenSchedules: () => void }) {
+export function SessionSchedules({ client, sessionId, active, onOpenSchedules }: { client: Pick<ClientApi, "listSchedules">; sessionId: string; active: boolean; onOpenSchedules: (id?: string) => void }) {
   useLocale();
   const { items } = useSchedules(client, active);
   const related = (items ?? []).filter(schedule => schedule.session_id === sessionId || schedule.created_by_session_id === sessionId);
   if (!related.length) return null;
   return <div className="session-schedules" aria-label={t("schedules.sessionTitle")}>
     <h2>{t("schedules.sessionTitle")}<span>{related.length}</span>
-      <button type="button" className="completion-open-link" onClick={onOpenSchedules}>{t("schedules.openPage")}</button></h2>
-    {related.map(schedule => <button key={schedule.id} type="button" className="session-schedule" onClick={onOpenSchedules}>
+      <button type="button" className="completion-open-link" onClick={() => onOpenSchedules()}>{t("schedules.openPage")}</button></h2>
+    {related.map(schedule => <button key={schedule.id} type="button" className="session-schedule" onClick={() => onOpenSchedules(schedule.id)}>
       <span className="session-schedule-title"><strong>{schedule.title}</strong><StateBadge schedule={schedule} /></span>
       <small>{t(schedule.session_id === sessionId ? "schedules.deliversHere" : "schedules.createdHere")} · {describeScheduleFrequency(schedule)}{schedule.next_run_at && schedule.state === "active" ? ` · ${t("schedules.nextRunAt", { time: formatScheduleDate(schedule.next_run_at) })}` : ""}</small>
     </button>)}

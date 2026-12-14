@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Text, View } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import CalendarClock from "lucide-react-native/icons/calendar-clock";
 import Pause from "lucide-react-native/icons/pause";
@@ -13,12 +13,13 @@ import { stateLabel } from "@zotigo/shared/i18n/display";
 import { t, type MessageKey } from "@zotigo/shared/i18n/index";
 import { approvalPolicyLabel } from "@zotigo/shared/approvalPolicy";
 import { describeScheduleFrequency, formatScheduleDate } from "@zotigo/shared/scheduleFrequency";
+import { canEnableCompleted, completedPageFor, completedSchedulePage, groupSchedules, latestRun, newestRuns } from "@zotigo/shared/scheduleList";
 import type { Schedule, ScheduleRun } from "@zotigo/shared/schedules";
 import type { ApprovalPolicy, CatalogSessionProjection } from "@zotigo/shared/zotigod";
 import { BottomSheet } from "../../components/BottomSheet";
-import { Action, EmptyState, ListGroup, ListRow, Loading, Notice, Section, errorText, space, styles } from "../../components/ui";
+import { Action, EmptyState, ListGroup, ListRow, Loading, Notice, Section, Segmented, errorText, space, styles } from "../../components/ui";
 import { catalogRecoveryKey } from "../../core/scheduleForm";
-import { useCatalogLoad, useMutation } from "../catalog/hooks";
+import { Footer, useCatalogLoad, useMutation } from "../catalog/hooks";
 import { sessionTitle } from "../../core/catalog";
 import { useDaemon } from "../../platform/context";
 import { useLocale } from "../../platform/i18n";
@@ -48,11 +49,15 @@ export function sessionTitles(sessions: CatalogSessionProjection[] | undefined) 
   return titles;
 }
 
-/**
- * Every schedule on the device, grouped by project and workspace like the
- * Desktop Scheduled page. One schedule opens a detail sheet with its actions,
- * so the list itself stays one row per schedule.
- */
+function scheduleTiming(schedule: Schedule, last?: ScheduleRun) {
+  if (schedule.state === "completed" && last) return formatScheduleDate(last.at);
+  if (schedule.at) return formatScheduleDate(schedule.at);
+  const frequency = describeScheduleFrequency(schedule);
+  return schedule.next_run_at && schedule.state === "active"
+    ? [frequency, t("schedules.nextRunAt", { time: formatScheduleDate(schedule.next_run_at) })].join("\n")
+    : frequency;
+}
+
 export function SchedulesScreen() {
   useLocale();
   const daemon = useDaemon();
@@ -65,7 +70,7 @@ export function SchedulesScreen() {
     let settle!: (supported: boolean) => void;
     return { promise: new Promise<boolean>(resolve => { settle = resolve; }), settle };
   }, [daemon]);
-  // Only the schedules are polled. Names for grouping and the editor's
+  // Only the schedules are polled. Names for rows and the editor's
   // choices load on focus and when the catalog changes.
   const load = useCatalogLoad(useCallback(async () => {
     try {
@@ -99,7 +104,8 @@ export function SchedulesScreen() {
   );
   const action = useMutation();
   const [status, setStatus] = useState<{ text: string; error: boolean }>();
-  const [selectedId, setSelectedId] = useState<string>();
+  const { params } = useRoute<RouteProp<Routes, "Schedules">>();
+  const [selectedId, setSelectedId] = useState<string | undefined>(params?.scheduleId);
   const [editing, setEditing] = useState<Schedule | "new">();
   const schedules = load.data;
   supported.current = Array.isArray(schedules);
@@ -115,20 +121,32 @@ export function SchedulesScreen() {
   }, [recovery]);
   const data = catalog.data ?? undefined;
   const titles = useMemo(() => sessionTitles(data?.sessions), [data?.sessions]);
-  const groups = useMemo(() => {
-    const workspaceById = new Map((data?.workspaces ?? []).map(workspace => [workspace.id, workspace]));
-    const projectName = new Map((data?.projects ?? []).map(project => [project.id, project.name]));
-    const byWorkspace = new Map<string, { id: string; title: string; schedules: Schedule[] }>();
-    for (const schedule of schedules ?? []) {
-      const workspace = workspaceById.get(schedule.workspace_id);
-      const title = [workspace ? projectName.get(workspace.project_id) : t("schedules.unknownProject"), workspace?.title || schedule.workspace_id]
-        .filter(Boolean).join(" · ");
-      const group = byWorkspace.get(schedule.workspace_id) ?? { id: schedule.workspace_id, title, schedules: [] };
-      group.schedules.push(schedule);
-      byWorkspace.set(schedule.workspace_id, group);
+  const locations = useMemo(() => {
+    const names = new Map(data?.projects.map(project => [project.id, project.name]));
+    return new Map(data?.workspaces.map(workspace => [
+      workspace.id, [names.get(workspace.project_id), workspace.title || workspace.id].filter(Boolean).join(" / "),
+    ]));
+  }, [data]);
+  const [view, setView] = useState<"current" | "completed">("current");
+  const [page, setPage] = useState(1);
+  const { recurring, once, completed } = useMemo(() => groupSchedules(schedules ?? []), [schedules]);
+  const { pageCount, currentPage, items: pageItems } = completedSchedulePage(completed, page);
+  useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
+  const linkedId = useRef(params?.scheduleId);
+  useEffect(() => {
+    if (!linkedId.current || !schedules) return;
+    const destination = completedPageFor(completed, linkedId.current);
+    if (destination) {
+      setView("completed");
+      setPage(destination);
     }
-    return [...byWorkspace.values()];
-  }, [data, schedules]);
+    linkedId.current = undefined;
+  }, [schedules, completed]);
+  const locationFor = (item: Schedule) => locations.get(item.workspace_id) ?? `${t("schedules.unknownProject")} / ${item.workspace_id}`;
+  const current = view === "current";
+  const emptyTitle = schedules === null ? t("schedules.unsupported")
+    : !current ? t("schedules.noCompleted")
+    : schedules?.length ? t("schedules.noCurrent") : t("schedules.empty");
   const selected = schedules?.find(schedule => schedule.id === selectedId);
   // A session missing from the catalog (deleted, or not loaded yet) shows its ID.
   const openSession = (id: string) => nav.navigate("Conversation", { id, title: titles.get(id) || id });
@@ -144,18 +162,25 @@ export function SchedulesScreen() {
         await load.refresh();
       }
     });
-  const unsupported = schedules === null;
   return (
     <View style={styles.screen}>
       <FlatList
         contentContainerStyle={[styles.content, { width: "100%", maxWidth: 680, alignSelf: "center" }]}
-        data={groups}
-        keyExtractor={(group) => group.id}
+        key={current ? view : view + currentPage}
+        data={current ? [...recurring, ...once] : pageItems}
+        keyExtractor={schedule => schedule.id}
         ListHeaderComponent={
           <View style={{ gap: space.md }}>
-            {!unsupported && schedules && data && (
+            {schedules && data && (
               <Action primary block icon={Plus} label={t("schedules.new")} disabled={action.busy} onPress={() => setEditing("new")} />
             )}
+            {schedules && <Segmented<"current" | "completed">
+              label={t("app.scheduled")} value={view} onChange={setView}
+              choices={[
+                { value: "current", label: `${t("schedules.current")} ${recurring.length + once.length}` },
+                { value: "completed", label: `${t("schedules.state.completed")} ${completed.length}` },
+              ]}
+            />}
             {status && <Notice text={status.text} error={status.error} />}
             <Notice text={load.error || catalog.error} error />
             {/* The catalog is read on focus and on a recovery, not polled: a
@@ -167,38 +192,49 @@ export function SchedulesScreen() {
             {schedules === undefined && load.loading && <Loading />}
           </View>
         }
-        ListEmptyComponent={
-          schedules !== undefined ? <EmptyState icon={CalendarClock} title={unsupported ? t("schedules.unsupported") : t("schedules.empty")} /> : null
-        }
-        renderItem={({ item: group }) => (
-          <Section title={group.title}>
-            <ListGroup>
-              {group.schedules.map(schedule => (
+        ListEmptyComponent={schedules !== undefined ? <EmptyState icon={CalendarClock} title={emptyTitle} /> : null}
+        renderItem={({ item }) => {
+          const heading = item === recurring[0] ? `${t("schedules.recurring")} ${recurring.length}`
+            : item === once[0] ? `${t("schedules.once")} ${once.length}` : undefined;
+          const last = latestRun(item);
+          return (
+            <Section title={heading}>
+              <ListGroup>
                 <ListRow
-                  key={schedule.id}
-                  title={schedule.title}
-                  subtitle={[
-                    describeScheduleFrequency(schedule),
-                    schedule.next_run_at && schedule.state === "active" ? t("schedules.nextRunAt", { time: formatScheduleDate(schedule.next_run_at) }) : "",
-                  ].filter(Boolean).join(" · ")}
-                  value={scheduleStateLabel(schedule)}
-                  onPress={() => { setStatus(undefined); setSelectedId(schedule.id); }}
+                  title={item.title}
+                  subtitle={scheduleTiming(item, last)}
+                  caption={locationFor(item)}
+                  value={!current && last ? t(runStatusKey(last)) : scheduleStateLabel(item)}
+                  onPress={() => { setStatus(undefined); setSelectedId(item.id); }}
                 />
-              ))}
-            </ListGroup>
-          </Section>
-        )}
+              </ListGroup>
+            </Section>
+          );
+        }}
       />
+      {!current && pageCount > 1 && (
+        <Footer>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Action secondary label={t("schedules.previousPage")} disabled={currentPage === 1} onPress={() => setPage(currentPage - 1)} />
+            <Text style={styles.muted}>{currentPage} / {pageCount}</Text>
+            <Action secondary label={t("schedules.nextPage")} disabled={currentPage === pageCount} onPress={() => setPage(currentPage + 1)} />
+          </View>
+        </Footer>
+      )}
       {selected && (
         <ScheduleDetail
           schedule={selected}
+          location={locationFor(selected)}
           status={status}
           busy={action.busy}
           titles={titles}
           onClose={() => setSelectedId(undefined)}
           onOpenSession={id => { setSelectedId(undefined); openSession(id); }}
           onEdit={() => { setSelectedId(undefined); setEditing(selected); }}
-          onPause={() => perform(() => daemon.updateSchedule(selected.id, { state: selected.state === "active" ? "paused" : "active" }))}
+          onPause={() => perform(async () => {
+            const saved = await daemon.updateSchedule(selected.id, { state: selected.state === "active" ? "paused" : "active" });
+            if (selected.state === "completed" && saved.state === "active") setView("current");
+          })}
           onRun={() => perform(() => daemon.runSchedule(selected.id), run => run.status === "failed" || run.status === "skipped"
             ? { text: t("schedules.runNotStarted", { title: selected.title, reason: run.error || t(runStatusKey(run)) }), error: true }
             : { text: t(run.status === "queued" ? "schedules.runQueued" : "schedules.runStarted", { title: selected.title }), error: false })}
@@ -213,19 +249,22 @@ export function SchedulesScreen() {
       {editing && (editing !== "new" || data) && (
         <ScheduleEditor
           schedule={editing === "new" ? undefined : editing}
+          currentState={editing === "new" ? undefined : schedules?.find(item => item.id === editing.id)?.state}
+          onCompleted={saved => { setEditing(saved); void load.refresh(); }}
           projects={data?.projects ?? []}
           workspaces={data?.workspaces ?? []}
           sessions={data?.sessions ?? []}
           onClose={() => setEditing(undefined)}
-          onSaved={() => { setEditing(undefined); void load.refresh(); }}
+          onSaved={showCurrent => { if (showCurrent) setView("current"); setEditing(undefined); void load.refresh(); }}
         />
       )}
     </View>
   );
 }
 
-function ScheduleDetail({ schedule, status, busy, titles, onClose, onOpenSession, onEdit, onPause, onRun, onDelete }: {
+function ScheduleDetail({ schedule, location, status, busy, titles, onClose, onOpenSession, onEdit, onPause, onRun, onDelete }: {
   schedule: Schedule;
+  location: string;
   /** The outcome of the last action, shown where it was taken. */
   status?: { text: string; error: boolean };
   busy: boolean;
@@ -239,7 +278,7 @@ function ScheduleDetail({ schedule, status, busy, titles, onClose, onOpenSession
 }) {
   useLocale();
   const runtime = scheduleRuntimeLabel(schedule);
-  const runs = [...schedule.runs].reverse();
+  const runs = newestRuns(schedule);
   const last = runs[0];
   const sessionRow = (id: string, title: string) => (
     <ListRow key={title + id} title={title} value={titles.get(id) || id} onPress={() => onOpenSession(id)} />
@@ -254,6 +293,7 @@ function ScheduleDetail({ schedule, status, busy, titles, onClose, onOpenSession
       )}
       <Text selectable style={[styles.text, { paddingHorizontal: space.xs }]}>{schedule.prompt}</Text>
       <ListGroup>
+        <ListRow title={t("schedules.workspace")} subtitle={location} subtitleLines={0} />
         <ListRow title={t("app.state")} value={scheduleStateLabel(schedule)} />
         <ListRow title={t("schedules.frequency")} subtitle={describeScheduleFrequency(schedule)} />
         {schedule.target === "this_session" && schedule.session_id
@@ -267,9 +307,9 @@ function ScheduleDetail({ schedule, status, busy, titles, onClose, onOpenSession
         {last && <ListRow title={t("schedules.lastRun")} subtitle={`${t(runStatusKey(last))} · ${formatScheduleDate(last.at)}`} />}
       </ListGroup>
       <ListGroup>
-        {schedule.state !== "completed" && (
+        {(schedule.state !== "completed" || canEnableCompleted(schedule)) && (
           <ListRow icon={schedule.state === "active" ? Pause : Play} chevron={false} disabled={busy}
-            title={schedule.state === "active" ? t("schedules.pause") : t("schedules.resume")} onPress={onPause} />
+            title={t(schedule.state === "active" ? "schedules.pause" : schedule.state === "completed" ? "schedules.enable" : "schedules.resume")} onPress={onPause} />
         )}
         <ListRow icon={RotateCw} chevron={false} disabled={busy || runBlocked} title={t("schedules.runNow")}
           subtitle={runBlocked ? t("schedules.resumeToRun") : undefined} onPress={onRun} />

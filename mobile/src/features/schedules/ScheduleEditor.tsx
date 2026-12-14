@@ -36,13 +36,15 @@ const pad = (value: number) => String(value).padStart(2, "0");
  * Dates and times are typed as `YYYY-MM-DD HH:MM` / `HH:MM` in this
  * device's time zone; cron runs in the time zone field.
  */
-export function ScheduleEditor({ schedule, projects, workspaces, sessions, onClose, onSaved }: {
+export function ScheduleEditor({ schedule, currentState, onCompleted, projects, workspaces, sessions, onClose, onSaved }: {
   schedule?: Schedule;
+  currentState?: Schedule["state"];
+  onCompleted(saved: Schedule): void;
   projects: CatalogProject[];
   workspaces: CatalogWorkspace[];
   sessions: CatalogSessionProjection[];
   onClose(): void;
-  onSaved(): void;
+  onSaved(showCurrent: boolean): void;
 }) {
   useLocale();
   const daemon = useDaemon();
@@ -83,20 +85,33 @@ export function ScheduleEditor({ schedule, projects, workspaces, sessions, onClo
     && (frequency.kind !== "once" || !!parseRunAt(runAt))
     && (frequency.kind !== "cron" || !!frequency.expression.trim()) && clockValid;
 
+  const timingChanged = !schedule || JSON.stringify(frequency) !== JSON.stringify(initialFrequency)
+    || (frequency.kind !== "once" && timezone !== initialTimezone);
+  // Polling updates the state without replacing the draft's original values.
+  const [enablePending, setEnablePending] = useState(false);
+  const state = currentState ?? schedule?.state;
+  const reactivate = (state === "completed" && timingChanged) || (enablePending && state !== "paused");
+
   async function submit() {
     if (!valid || busy) return;
     setBusy(true);
     setError("");
     try {
-      const timingChanged = !schedule || JSON.stringify(frequency) !== JSON.stringify(initialFrequency)
-        || (frequency.kind !== "once" && timezone !== initialTimezone);
       const timing = timingChanged ? frequencyTiming(frequency, timezone.trim() || browserTimeZone()) : {};
       if (schedule) {
         const input: ScheduleUpdateInput = { ...timing };
+        if (reactivate) input.state = "active";
         if (title.trim() !== schedule.title) input.title = title.trim();
         if (prompt.trim() !== schedule.prompt) input.prompt = prompt.trim();
         if (runtimeEditable && runtime && !sameRuntime(runtime, initialRuntime)) Object.assign(input, runtimeInput(runtime));
-        await daemon.updateSchedule(schedule.id, input);
+        const saved = await daemon.updateSchedule(schedule.id, input);
+        if (timingChanged && saved.state === "completed") {
+          // Completion raced the last poll. Do not resume without an explicit click.
+          onCompleted(saved);
+          setEnablePending(true);
+          setError(t("schedules.completedDuringEdit"));
+          return;
+        }
       } else {
         const base = { title: title.trim(), prompt: prompt.trim(), ...timing };
         const input: ScheduleCreateInput = target === "this_session" ? { ...base, session_id: sessionId } : {
@@ -106,7 +121,7 @@ export function ScheduleEditor({ schedule, projects, workspaces, sessions, onClo
         };
         await daemon.createSchedule(input);
       }
-      onSaved();
+      onSaved(!schedule || reactivate);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -221,7 +236,7 @@ export function ScheduleEditor({ schedule, projects, workspaces, sessions, onClo
           )}
           <Notice text={error} error />
           <Action primary block disabled={!valid || busy}
-            label={busy ? t("confirmActionDialog.working") : schedule ? t("schedules.save") : t("schedules.create")}
+            label={busy ? t("confirmActionDialog.working") : schedule ? t(reactivate ? "schedules.saveAndEnable" : "schedules.save") : t("schedules.create")}
             onPress={() => void submit()} />
         </View>
       )}

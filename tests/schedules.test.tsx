@@ -11,7 +11,8 @@ import { formatChannelOrigin } from "../shared/channelOrigin";
 import type { ClientApi, DesktopProject, DesktopWorkspace } from "../shared/clientTypes";
 import { setLocale } from "../shared/i18n/index";
 import { describeScheduleFrequency, frequencyCron, frequencyTiming, parseCronFrequency, scheduleFrequency, toLocalDateTimeInput, type RecurringFrequency } from "../shared/scheduleFrequency";
-import type { Schedule } from "../shared/schedules";
+import type { Schedule, ScheduleUpdateInput } from "../shared/schedules";
+import { canEnableCompleted, completedPageFor, groupSchedules, latestRun, newestRuns } from "../shared/scheduleList";
 import { ClientContext } from "../src/ClientContext";
 import { SchedulesPage, SessionSchedules } from "../src/schedules/SchedulesPage";
 
@@ -133,6 +134,28 @@ function schedule(values: Partial<Schedule>): Schedule {
   return { id: "sch", workspace_id: "w1", target: "new_session", title: "Task", prompt: "Do it", cron: "0 9 * * *", timezone: "UTC", state: "active", created_at: "", updated_at: "", runs: [], ...values };
 }
 
+test("schedule ordering uses run timestamps even when the automatic run was recorded last", () => {
+  const manual = { at: "2026-01-01T09:00:03+08:00", manual: true, status: "started" as const };
+  const automatic = { at: "2026-01-01T01:00:00Z", status: "failed" as const };
+  const delayed = schedule({ id: "late", state: "completed", runs: [manual, automatic] });
+  const other = schedule({ state: "completed", runs: [{ ...automatic, at: "2026-01-01T01:00:01Z" }] });
+  const { completed } = groupSchedules([other, delayed]);
+  assert.deepEqual(completed, [delayed, other]);
+  assert.deepEqual(newestRuns(delayed), [manual, automatic]);
+  assert.equal(latestRun(delayed), manual);
+  assert.deepEqual(delayed.runs, [manual, automatic]);
+  assert.equal(completedPageFor(completed, "missing"), undefined);
+});
+
+test("only completed tasks with remaining timing can be enabled directly", () => {
+  const now = Date.parse("2026-02-02T10:00:00Z");
+  const future = schedule({ state: "completed", cron: undefined, at: "2026-02-02T10:00:01Z" });
+  assert.ok(canEnableCompleted(future, now));
+  assert.ok(canEnableCompleted(schedule({ state: "completed" }), now));
+  assert.equal(canEnableCompleted(future, now + 1000), false);
+  assert.equal(canEnableCompleted({ ...future, state: "paused" }, now), false);
+});
+
 test("Scheduled page groups schedules and drives pause, run, and delete", async () => {
   setLocale("en");
   const restore = installDom();
@@ -159,10 +182,9 @@ test("Scheduled page groups schedules and drives pause, run, and delete", async 
         sessionTitle={id => id === "s1" ? "Release thread" : undefined} onOpenSession={async id => { opened.push(id); }} />
     </ClientContext.Provider>));
     await flush();
-    const sections = [...document.querySelectorAll<HTMLElement>(".schedule-project")];
-    assert.deepEqual(sections.map(section => section.querySelector("h2")?.textContent), ["Project One", "Other workspaces"]);
-    assert.deepEqual([...sections[0].querySelectorAll("h3")].map(node => node.textContent), ["Main"]);
-    assert.equal(sections[1].querySelector("h3")?.textContent, "w-gone");
+    assert.equal(document.querySelector(".schedule-group h2")?.textContent, "Recurring 3");
+    assert.deepEqual([...document.querySelectorAll(".schedule-location")].map(node => node.textContent),
+      ["Project One / Main", "Project One / Main", "Other workspaces / w-gone"]);
     const digest = document.querySelector<HTMLElement>('[aria-label="Morning digest"]')!;
     assert.match(digest.textContent ?? "", /Daily at 09:00/);
     assert.match(digest.textContent ?? "", /New session each run/);
@@ -201,6 +223,48 @@ test("Scheduled page groups schedules and drives pause, run, and delete", async 
   }
 });
 
+test("Scheduled separates upcoming and paused tasks from paginated completed tasks", async () => {
+  setLocale("en");
+  const restore = installDom();
+  const root = createRoot(document.querySelector("#root")!);
+  const once = (title: string, day: number) => schedule({ id: title, title, cron: undefined, at: new Date(Date.UTC(2026, 0, day)).toISOString() });
+  let items = [
+    once("Later", 3), schedule({ title: "Daily" }), { ...once("Paused", 1), state: "paused" as const }, once("Soon", 2),
+    ...Array.from({ length: 21 }, (_, index) => ({
+      ...once("Done " + index, 21 - index), state: "completed" as const,
+      runs: [{ at: new Date(Date.UTC(2026, 1, index + 1)).toISOString(), status: "started" as const }],
+    })),
+  ];
+  const titles = () => [...document.querySelectorAll(".schedule-card strong")].map(node => node.textContent);
+  const client = {
+    listSchedules: async () => items, createSchedule: async () => schedule({}), updateSchedule: async () => schedule({}),
+    deleteSchedule: async (id: string) => { items = items.filter(item => item.id !== id); },
+    runSchedule: async () => ({ at: "", status: "started" as const }),
+  };
+  try {
+    await act(async () => root.render(<SchedulesPage client={client} projects={[]} workspaces={[]} conversations={[]} bindings={[]}
+      favorites={{} as never} agents={[]} sessionTitle={() => undefined} onOpenSession={async () => {}} />));
+    await flush();
+    assert.deepEqual(titles(), ["Daily", "Soon", "Later", "Paused"]);
+    assert.equal(document.querySelector(".schedule-group:last-child h2")?.textContent, "One-time 3");
+    await act(async () => click(button(document, "Completed 21")));
+    assert.equal(titles().length, 20);
+    assert.equal(titles()[0], "Done 20");
+    await act(async () => click(document.querySelector('[aria-label="Next page"]')!));
+    assert.deepEqual(titles(), ["Done 0"]);
+    await act(async () => click(button(document, "Delete")));
+    await act(async () => click(button(document.querySelector('[role="dialog"]')!, "Delete")));
+    await flush();
+    assert.equal(titles().length, 20);
+    assert.equal(document.querySelector(".schedules-pagination"), null);
+    await act(async () => click(button(document, "Current 4")));
+    assert.deepEqual(titles(), ["Daily", "Soon", "Later", "Paused"]);
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
 test("Scheduled page shows the empty state and session panel lists only related schedules", async () => {
   setLocale("en");
   const restore = installDom();
@@ -212,13 +276,13 @@ test("Scheduled page shows the empty state and session panel lists only related 
     await flush();
     assert.equal(document.querySelector(".session-schedules"), null);
     items = [schedule({ id: "a", title: "Into me", target: "this_session", session_id: "s1" }), schedule({ id: "b", title: "Created here", created_by_session_id: "s1" }), schedule({ id: "c", title: "Elsewhere" })];
-    let openedPage = 0;
-    await act(async () => root.render(<SessionSchedules key="again" client={client} sessionId="s1" active onOpenSchedules={() => { openedPage++; }} />));
+    let openedId: string | undefined;
+    await act(async () => root.render(<SessionSchedules key="again" client={client} sessionId="s1" active onOpenSchedules={id => { openedId = id; }} />));
     await flush();
     const titles = [...document.querySelectorAll(".session-schedule strong")].map(node => node.textContent);
     assert.deepEqual(titles, ["Into me", "Created here"]);
     await act(async () => click(document.querySelector(".session-schedule")!));
-    assert.equal(openedPage, 1);
+    assert.equal(openedId, "a");
 
     items = [];
     await act(async () => root.render(<SchedulesPage key="empty" client={{ ...client, createSchedule: async () => schedule({}), updateSchedule: async () => schedule({}), deleteSchedule: async () => {}, runSchedule: async () => ({ at: "", status: "started" }) }}
@@ -236,6 +300,108 @@ function type(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElemen
   Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value);
   element.dispatchEvent(new window.Event(element instanceof window.HTMLSelectElement ? "change" : "input", { bubbles: true }));
 }
+
+test("a session link focuses the right history page and rescheduling explicitly re-enables the task", async () => {
+  setLocale("en");
+  const restore = installDom();
+  const root = createRoot(document.querySelector("#root")!);
+  let items = Array.from({ length: 21 }, (_, index) => schedule({
+    id: String(index), title: "Task " + index, cron: undefined, timezone: undefined,
+    at: new Date(Date.UTC(2025, 0, index + 1)).toISOString(), state: "completed", target: "this_session", session_id: "s1",
+  }));
+  const updates: ScheduleUpdateInput[] = [];
+  const client = {
+    listSchedules: async () => items, createSchedule: async () => schedule({}),
+    updateSchedule: async (id: string, input: ScheduleUpdateInput) => {
+      updates.push(input);
+      items = items.map(item => item.id === id ? { ...item, ...input } : item);
+      return items[0];
+    },
+    deleteSchedule: async () => {}, runSchedule: async () => ({ at: "", status: "started" as const }),
+  };
+  try {
+    await act(async () => root.render(<ClientContext.Provider value={{ api: client as unknown as ClientApi, kind: "web" }}>
+      <SchedulesPage initialScheduleId="0" client={client} projects={[]} workspaces={[]} conversations={[]} bindings={[]}
+        favorites={{} as never} agents={[]} sessionTitle={() => undefined} onOpenSession={async () => {}} />
+    </ClientContext.Provider>));
+    await flush();
+    assert.equal(document.activeElement?.getAttribute("aria-label"), "Task 0");
+    assert.equal(document.querySelector(".schedules-pagination span")?.textContent, "2 / 2");
+    await act(async () => click(button(document, "Edit")));
+    await act(async () => type(document.querySelector("textarea")!, "New prompt"));
+    await act(async () => click(button(document, "Save")));
+    await flush();
+    assert.deepEqual(updates, [{ prompt: "New prompt" }]);
+    await act(async () => click(button(document, "Edit")));
+    await act(async () => type(document.querySelector('input[type="datetime-local"]')!, "2099-01-02T10:15"));
+    await act(async () => click(button(document, "Save and enable")));
+    await flush();
+    assert.deepEqual(updates[1], { at: new Date(2099, 0, 2, 10, 15).toISOString(), state: "active" });
+    assert.equal(button(document, "Current 1").getAttribute("aria-pressed"), "true");
+    assert.equal(document.querySelector(".schedule-card strong")?.textContent, "Task 0");
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
+test("an open schedule editor preserves drafts across completion and never silently retries a raced update", async () => {
+  setLocale("en");
+  const restore = installDom();
+  const root = createRoot(document.querySelector("#root")!);
+  let item = schedule({ at: "2026-01-02T00:00:00Z", cron: undefined, target: "this_session", session_id: "s1" });
+  const updates: ScheduleUpdateInput[] = [];
+  const client = {
+    listSchedules: async () => [item], createSchedule: async () => item,
+    updateSchedule: async (_id: string, input: ScheduleUpdateInput) => {
+      updates.push(input);
+      item = { ...item, state: "completed", ...input };
+      return item;
+    },
+    deleteSchedule: async () => {}, runSchedule: async () => ({ at: "", status: "started" as const }),
+  };
+  try {
+    await act(async () => root.render(<ClientContext.Provider value={{ api: client as unknown as ClientApi, kind: "web" }}>
+      <SchedulesPage client={client} projects={[]} workspaces={[]} conversations={[]} bindings={[]}
+        favorites={{} as never} agents={[]} sessionTitle={() => undefined} onOpenSession={async () => {}} />
+    </ClientContext.Provider>));
+    await flush();
+    const openAndEdit = async (time: string) => {
+      await act(async () => click(button(document, "Edit")));
+      await act(async () => type(document.querySelector('input[type="datetime-local"]')!, time));
+    };
+    await openAndEdit("2099-01-02T10:15");
+    await act(async () => click(button(document, "Save")));
+    await flush();
+    assert.deepEqual(updates, [{ at: new Date(2099, 0, 2, 10, 15).toISOString() }]);
+    assert.match(document.body.textContent!, /finished while you were editing/);
+    await act(async () => click(button(document, "Save and enable")));
+    await flush();
+    assert.deepEqual(updates[1], { state: "active" });
+
+    // A user who leaves that prompt can still enable the saved time from history.
+    await openAndEdit("2099-01-02T12:00");
+    await act(async () => click(button(document, "Save")));
+    await flush();
+    await act(async () => click(button(document, "Cancel")));
+    await act(async () => click(button(document, "Completed 1")));
+    await act(async () => click(button(document, "Enable")));
+    await flush();
+    assert.deepEqual(updates[3], { state: "active" });
+    assert.equal(button(document, "Current 1").getAttribute("aria-pressed"), "true");
+
+    await openAndEdit("2099-01-03T11:30");
+    item = { ...item, state: "completed" };
+    await act(async () => { document.dispatchEvent(new window.Event("visibilitychange")); });
+    await flush();
+    await act(async () => click(button(document, "Save and enable")));
+    await flush();
+    assert.deepEqual(updates[4], { at: new Date(2099, 0, 3, 11, 30).toISOString(), state: "active" });
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
 
 test("schedule form creates a preset cron and edits only changed fields", async () => {
   setLocale("en");

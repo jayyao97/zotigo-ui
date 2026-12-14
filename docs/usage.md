@@ -181,8 +181,16 @@ The daemon's Codex discovery rules are described in the
 
 ## Scheduled tasks
 
-The **Scheduled** page in the sidebar lists every schedule on the host, grouped
-by project and workspace. Each schedule runs a prompt either in a new session
+On Desktop and Web, open **Scheduled** in the sidebar. **Current** groups recurring
+and one-time schedules separately, with the next runs first and paused tasks
+last in each group. Each card shows its project and workspace. **Completed**
+lists finished schedules by latest run, newest first, 20 per page.
+Select a task in a conversation’s notifications to open it directly.
+Changing the timing of a completed schedule offers **Save and enable**.
+Editing only its title or prompt leaves it completed. If the task finished
+while you were saving a new time, you can also choose **Enable** in **Completed**.
+
+Each schedule runs a prompt either in a new session
 each run or by delivering it into an existing session. Create one with **New
 schedule** and pick a preset (once at a time, hourly, daily, weekdays, weekly)
 or a custom five-field cron expression; times use the browser time zone unless
@@ -196,7 +204,9 @@ You can also ask the agent in a session to create a schedule. The session's
 created by that session, and messages a schedule delivers are labelled
 **Scheduled task**.
 
-On mobile, **Settings → Scheduled** shows the same list. Tap a schedule to see
+On mobile, **Settings → Scheduled** uses the same **Current** and **Completed**
+views. Use the controls at the bottom to page through completed schedules.
+Tap a schedule to see
 its details and run history, pause or resume it, run it now, edit it, or
 delete it. A one-time schedule takes `YYYY-MM-DD HH:MM` in the phone's local
 time. Daily, weekday and weekly schedules take `HH:MM`, hourly ones a minute,

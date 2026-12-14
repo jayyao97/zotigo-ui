@@ -5,8 +5,8 @@ import type {
   ProfilesResponse,
   ZotigoSession,
 } from "@zotigo/shared/zotigod";
-import { useEffect, useState, type RefObject } from "react";
-import { Text, View } from "react-native";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Platform, Text, View } from "react-native";
 import { BottomSheet } from "../../components/BottomSheet";
 import { CompletionNotifications } from "../../components/CompletionNotifications";
 import { PolicyChoices } from "../../components/ComposerFrame";
@@ -70,7 +70,7 @@ export function ConversationOptions({
   onReadState: (version: number | null) => Promise<unknown>;
   onOpenFiles: () => void;
   /** Closes this sheet before leaving: a native Modal would stay over the next screen. */
-  onOpenSchedules: () => void;
+  onOpenSchedules: (id: string) => void;
   onOpenProfiles: () => void;
   /** Forks the whole conversation; a retry after an uncertain failure reuses its request. */
   onFork: () => Promise<{ id: string }>;
@@ -78,6 +78,13 @@ export function ConversationOptions({
   onArchived: () => void;
 }) {
   const visible = pane !== undefined;
+  // The destination presents its own sheet. Wait for UIKit to dismiss this one.
+  const pendingSchedule = useRef<string | undefined>(undefined);
+  function openSchedule(scheduleId: string) {
+    if (Platform.OS === "ios") pendingSchedule.current = scheduleId;
+    onClose();
+    if (Platform.OS !== "ios") onOpenSchedules(scheduleId);
+  }
   // Keep the last pane rendered while the sheet animates out.
   const [shown, setShown] = useState<OptionPane>("session");
   useEffect(() => {
@@ -143,9 +150,14 @@ export function ConversationOptions({
                 : t("mobileUi.conversationActions")
       }
       onClose={onClose}
+      onDismiss={() => {
+        const scheduleId = pendingSchedule.current;
+        pendingSchedule.current = undefined;
+        if (scheduleId) onOpenSchedules(scheduleId);
+      }}
     >
       <Notice text={error} error />
-      {visible && current === "notifications" && <CompletionNotifications sessionId={id} onOpenSchedules={onOpenSchedules} />}
+      {visible && current === "notifications" && <CompletionNotifications sessionId={id} onOpenSchedules={openSchedule} />}
       {current === "model" && <Notice text={t("mobile.currentValue", { p0: modelValue })} />}
       {current === "context" && usage && (
         <View style={{ gap: space.sm }}>

@@ -14,7 +14,7 @@ export type Routes = {
   Profiles: undefined;
   Devices: { add?: boolean } | undefined;
   Channels: undefined;
-  Schedules: undefined;
+  Schedules: { scheduleId: string } | undefined;
   Usage: undefined;
   Archives: undefined;
   DaemonUpdates: undefined;
