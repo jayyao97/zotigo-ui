@@ -327,6 +327,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     channelsNavigationRequest, channelsEntryButton, openChannels, closeChannels, leaveChannelsImmediately,
   } = useChannelsNavigation();
   // The repository library and Scheduled pages replace the conversation and narrow the sidebar.
+  const [linkedScheduleId, setLinkedScheduleId] = useState<string>();
   const pageOpen = repositoriesOpen || scheduledOpen;
   // The side panel belongs to the visible conversation, including one opened from Channels.
   const sidePanelSurface = !pageOpen && (!channelsOpen || channelsSessionVisible);
@@ -1968,7 +1969,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     }).catch((error: unknown) => { if (current()) setMessage(errorMessage(error)); });
   }, [openSessionRequest]);
 
-  function openScheduled() {
+  function openScheduled(id?: string) {
+    setLinkedScheduleId(id);
     leaveChannelsImmediately();
     setScheduledOpen(true);
     setProjectOverviewId(null);
@@ -3446,7 +3448,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           onHome={() => { showRecentSessions(false); setWebNavigationOpen(false); }}
           onChannels={() => { openChannels(); setProjectOverviewId(null); setWebNavigationOpen(false); setConversationContextMenu(null); setDetailsOpen(false); setSidePanelOpen(false); }}
           onRepositories={() => { leaveChannelsImmediately(); setRepositoriesOpen(true); setWebNavigationOpen(false); setConversationContextMenu(null); setDetailsOpen(false); setSidePanelOpen(false); }}
-          onScheduled={openScheduled}
+          onScheduled={() => openScheduled()}
         />
 
         <button className="sidebar-new-session" type="button" onClick={() => void openNewConversation()} disabled={isBusy}>
@@ -3623,7 +3625,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           <div className="repository-page-host"><HostMenu /></div>
         </header>
         <div className="repository-page-scroll"><div className="repository-page-content">
-          <SchedulesPage key={clientScope} client={client} projects={desktopState.projects} workspaces={desktopState.workspaces} conversations={desktopState.conversations} bindings={desktopState.bindings}
+          <SchedulesPage key={clientScope} initialScheduleId={linkedScheduleId} client={client} projects={desktopState.projects} workspaces={desktopState.workspaces} conversations={desktopState.conversations} bindings={desktopState.bindings}
             favorites={savedModelFavorites} agents={runtimeAgents} sessionTitle={watchedSessionTitle} onOpenSession={openScheduledSession} />
         </div></div>
       </section>}

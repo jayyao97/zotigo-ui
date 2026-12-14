@@ -833,9 +833,8 @@ function ConversationContent() {
           setOptionPane(undefined);
           nav.navigate("Profiles");
         }}
-        onOpenSchedules={() => {
-          setOptionPane(undefined);
-          nav.navigate("Schedules");
+        onOpenSchedules={scheduleId => {
+          if (focused.current && alive.current) nav.navigate("Schedules", { scheduleId });
         }}
         onFork={() => forks.fork(undefined, (request) => client.fork(id, request))}
         onForked={(session) => {

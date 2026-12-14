@@ -16,33 +16,6 @@ import { colors, ListGroup, ListRow, radius, space, styles, type } from "../../c
 export type HeatmapView = "daily" | "weekly" | "cumulative";
 export type Range = { from: string; to: string };
 
-/** Equal-width choices in one pill; the active one is filled. */
-export function Segmented<T extends string>({ value, choices, onChange, label }: {
-  value: T | null;
-  choices: Array<{ value: T; label: string }>;
-  onChange: (value: T) => void;
-  label: string;
-}) {
-  return (
-    <View accessibilityRole="tablist" accessibilityLabel={label} style={{ flexDirection: "row", backgroundColor: colors.surface, borderRadius: radius.md, padding: 3 }}>
-      {choices.map((choice) => {
-        const active = choice.value === value;
-        return (
-          <Pressable
-            key={choice.value}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            onPress={() => onChange(choice.value)}
-            style={{ flex: 1, minHeight: 34, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, backgroundColor: active ? colors.selected : "transparent" }}
-          >
-            <Text numberOfLines={1} style={{ color: active ? colors.text : colors.muted, ...type.footnote, fontWeight: "600" }}>{choice.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 export interface Stat { label: string; value: string; detail?: string }
 /** Two columns of figures. */
 export function StatGrid({ stats }: { stats: Stat[] }) {

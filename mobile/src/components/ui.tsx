@@ -237,6 +237,7 @@ export function ListRow({
   title,
   subtitle,
   subtitleLines = 2,
+  caption,
   value,
   icon: Icon,
   onPress,
@@ -251,6 +252,7 @@ export function ListRow({
   title: string;
   subtitle?: string;
   subtitleLines?: number;
+  caption?: string;
   value?: string;
   icon?: LucideIcon;
   onPress?: () => void;
@@ -303,6 +305,7 @@ export function ListRow({
             {subtitle}
           </Text>
         )}
+        {!!caption && <Text numberOfLines={1} ellipsizeMode="middle" style={styles.muted}>{caption}</Text>}
       </View>
       {!!value && (
         <Text numberOfLines={1} style={[styles.muted, { ...type.callout, maxWidth: "45%" }]}>
@@ -320,6 +323,33 @@ export function ListRow({
     <View style={{ flexDirection: "row", alignItems: "center", paddingRight: space.sm }}>
       {row}
       {accessory}
+    </View>
+  );
+}
+
+/** Equal-width choices in one pill; the active one is filled. */
+export function Segmented<T extends string>({ value, choices, onChange, label }: {
+  value: T | null;
+  choices: Array<{ value: T; label: string }>;
+  onChange: (value: T) => void;
+  label: string;
+}) {
+  return (
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={{ flexDirection: "row", backgroundColor: colors.surface, borderRadius: radius.md, padding: 3 }}>
+      {choices.map((choice) => {
+        const active = choice.value === value;
+        return (
+          <Pressable
+            key={choice.value}
+            accessibilityRole="tab"
+            aria-selected={active}
+            onPress={() => onChange(choice.value)}
+            style={{ flex: 1, minHeight: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, backgroundColor: active ? colors.selected : "transparent" }}
+          >
+            <Text numberOfLines={1} style={{ color: active ? colors.text : colors.muted, ...type.footnote, fontWeight: "600" }}>{choice.label}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

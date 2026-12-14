@@ -1700,6 +1700,21 @@ function fixtureSchedules(): import("@zotigo/shared/schedules").Schedule[] {
       cron: "30 * * * *", timezone: "UTC", state: "paused", paused_reason: "Session policy changed",
       created_at: at(-3 * day), updated_at: at(-3 * day), runs: [{ at: at(-3 * day), status: "delivered", manual: true }],
     },
+    {
+      id: "schedule-once", workspace_id: "workspace-review", target: "new_session", title: "Review release notes",
+      prompt: "Check the release notes before launch.", state: "active", at: at(day),
+      created_at: at(-day), updated_at: at(-day), runs: [],
+    },
+    ...Array.from({ length: 21 }, (_, index) => {
+      const time = at(-(index + 1) * day);
+      return {
+        id: `schedule-done-${index}`, workspace_id: "workspace-main", target: "new_session" as const,
+        created_by_session_id: index === 20 ? "session-shared" : undefined,
+        title: `Release check #${21 - index}`, prompt: "Review the release candidate and summarize outstanding issues.",
+        state: "completed" as const, at: time, created_at: time, updated_at: time,
+        runs: [{ at: time, status: "started" as const, session_id: "session-1" }],
+      };
+    }),
   ];
 }
 function scheduleResponse(host: HostState, path: string, method: string, body: Record<string, unknown>) {
@@ -1724,7 +1739,7 @@ function scheduleResponse(host: HostState, path: string, method: string, body: R
   }
   if (method === "PATCH") {
     // Timing is either a one-off time or a cron: setting one clears the other.
-    if (body.at) { delete schedule.cron; delete schedule.timezone; }
+    if (body.at) { delete schedule.cron; delete schedule.timezone; schedule.next_run_at = String(body.at); }
     if (body.cron) delete schedule.at;
     // A runtime edit replaces the runtime: fields of the other agent go.
     if (body.agent === "zotigo") { delete schedule.model; delete schedule.reasoning_effort; }

@@ -32,7 +32,7 @@ export function triggerStateLabel(item: Trigger, state: TriggerState): { key: Me
 
 const toneColor = (tone: Tone) => tone === "waiting" ? colors.accent : tone === "queued" ? colors.warning : colors.muted;
 
-export function CompletionNotifications({ sessionId, sessionTitle, onOpenSchedules }: { sessionId: string; sessionTitle?: (id: string) => string | undefined; onOpenSchedules: () => void }) {
+export function CompletionNotifications({ sessionId, sessionTitle, onOpenSchedules }: { sessionId: string; sessionTitle?: (id: string) => string | undefined; onOpenSchedules: (id: string) => void }) {
   useLocale();
   const client = useDaemon();
   const focused = useIsFocused();
@@ -92,7 +92,7 @@ export function CompletionNotifications({ sessionId, sessionTitle, onOpenSchedul
         {schedules.map(schedule => <ListRow key={schedule.id} title={schedule.title} value={scheduleStateLabel(schedule)}
           subtitle={[t(schedule.session_id === sessionId ? "schedules.deliversHere" : "schedules.createdHere"), describeScheduleFrequency(schedule),
             schedule.next_run_at && schedule.state === "active" ? t("schedules.nextRunAt", { time: formatScheduleDate(schedule.next_run_at) }) : ""].filter(Boolean).join(" · ")}
-          onPress={onOpenSchedules} />)}
+          onPress={() => onOpenSchedules(schedule.id)} />)}
       </ListGroup>
     </Section>}
     {items === undefined ? <Notice text={t("completionTriggers.loading")} /> : items === null ? <Notice text={t("completionTriggers.unsupported")} /> : !visible.length && !hidden ? <Notice text={t("completionTriggers.empty")} /> : visible.map(({ item, state, label }) => (
