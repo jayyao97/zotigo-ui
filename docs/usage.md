@@ -149,6 +149,9 @@ the preview shows up to 131,072 characters.
   tasks, tool activity and reports in order. Each follow-up adds a round to the
   same reviewer. Two reviewers with the same name stay separate. Older daemon
   events without a subagent ID keep their original presentation.
+  On Desktop and Web, the list and transcript header show the runtime, model
+  and reasoning effort when available. The full working directory wraps at
+  the top of the transcript so you can select and copy it.
 - Selected conversation text can be translated into the language chosen in
   **Settings → General → Translation language**.
 - Tap **+ → Photo library** on iOS to select photos and videos together, **Camera** to take a photo or record a video, or **Choose file** to browse Files. Allow microphone access to record sound. Tap a clip to preview it before sending.
