@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AccessibilityInfo, LayoutAnimation, Platform } from "react-native";
 
-export function useLayoutTransition() {
-  const reduced = useRef(false);
+export function useReducedMotion() {
+  const [reduced, setReduced] = useState(false);
   useEffect(() => {
     let active = true;
     void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
-      if (active) reduced.current = value;
+      if (active) setReduced(value);
     });
     const listener = AccessibilityInfo.addEventListener(
       "reduceMotionChanged",
       (value) => {
-        reduced.current = value;
+        setReduced(value);
       },
     );
     return () => {
@@ -19,13 +19,18 @@ export function useLayoutTransition() {
       listener.remove();
     };
   }, []);
+  return reduced;
+}
+
+export function useLayoutTransition() {
+  const reduced = useReducedMotion();
   return useCallback(() => {
-    if (!reduced.current && Platform.OS !== "web")
+    if (!reduced && Platform.OS !== "web")
       LayoutAnimation.configureNext({
         duration: 220,
         update: { type: "easeInEaseOut" },
         create: { type: "easeInEaseOut", property: "opacity" },
         delete: { type: "easeInEaseOut", property: "opacity" },
       });
-  }, []);
+  }, [reduced]);
 }

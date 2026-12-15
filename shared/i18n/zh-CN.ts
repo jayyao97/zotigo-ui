@@ -1599,6 +1599,7 @@ export const zhCN: Record<MessageKey, Message> = {
   "mobileUi.minutesAgo": "{count}分钟",
   "mobileUi.hoursAgo": "{count}小时",
   "mobileUi.daysAgo": "{count}天",
+  "mobileUi.backToConversationActions": "返回对话操作",
   "mobileUi.conversationActions": "对话操作",
   "mobileUi.renameTitle": "重命名对话",
   "mobileUi.fork": "派生对话",

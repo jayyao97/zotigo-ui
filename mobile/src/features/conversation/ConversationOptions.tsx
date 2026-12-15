@@ -12,10 +12,11 @@ import { CompletionNotifications } from "../../components/CompletionNotification
 import { PolicyChoices } from "../../components/ComposerFrame";
 import { ConversationActions } from "../../components/ConversationActions";
 import { RuntimePicker } from "../../components/RuntimePicker";
+import { SubagentStack, SubagentTranscript, type SubagentContentProps } from "../../components/SubagentSheet";
 import { Action, Loading, Notice, errorText, space, styles } from "../../components/ui";
 import type { DaemonClient } from "../../core/client";
 
-export type OptionPane = "session" | "model" | "policy" | "context" | "notifications";
+export type OptionPane = "session" | "model" | "policy" | "context" | "notifications" | { id: string; round: number };
 
 /**
  * The conversation's one sheet for rare actions: conversation actions, model,
@@ -41,13 +42,16 @@ export function ConversationOptions({
   onTitle,
   onRenamed,
   onReadState,
+  threads,
+  openFile,
+  onSelection,
   onOpenFiles,
   onOpenSchedules,
   onOpenProfiles,
   onFork,
   onForked,
   onArchived,
-}: {
+}: Omit<SubagentContentProps, "sessionId"> & {
   client: DaemonClient;
   id: string;
   session: ZotigoSession | null;
@@ -79,11 +83,11 @@ export function ConversationOptions({
 }) {
   const visible = pane !== undefined;
   // The destination presents its own sheet. Wait for UIKit to dismiss this one.
-  const pendingSchedule = useRef<string | undefined>(undefined);
-  function openSchedule(scheduleId: string) {
-    if (Platform.OS === "ios") pendingSchedule.current = scheduleId;
+  const afterDismiss = useRef<(() => void) | undefined>(undefined);
+  function openAfterDismiss(action: () => void) {
+    if (Platform.OS === "ios") afterDismiss.current = action;
     onClose();
-    if (Platform.OS !== "ios") onOpenSchedules(scheduleId);
+    if (Platform.OS !== "ios") action();
   }
   // Keep the last pane rendered while the sheet animates out.
   const [shown, setShown] = useState<OptionPane>("session");
@@ -91,6 +95,13 @@ export function ConversationOptions({
     if (pane) setShown(pane);
   }, [pane]);
   const current = pane ?? shown;
+  // Keep the same modal open while navigating so the covered conversation stays unread.
+  const subagentProps: SubagentContentProps = {
+    sessionId: id,
+    threads,
+    openFile: path => openAfterDismiss(() => openFile(path)),
+    onSelection: value => openAfterDismiss(() => onSelection(value)),
+  };
   const [pinned, setPinned] = useState<boolean | null>(null);
   const [agents, setAgents] = useState<AgentCatalogResponse>();
   const [profiles, setProfiles] = useState<ProfilesResponse>();
@@ -132,14 +143,59 @@ export function ConversationOptions({
   ]
     .filter(Boolean)
     .join(" · ");
+  const actions = (openList: () => void) => (
+    <>
+      <Notice text={error} error />
+      <ConversationActions
+        id={id}
+        session={session ?? undefined}
+        title={title}
+        savedTitle={savedTitle}
+        onTitle={onTitle}
+        pinned={pinned}
+        busy={busy}
+        forkDisabled={running}
+        contextPercent={usage?.window ? Math.round((usage.tokens / usage.window) * 100) : 0}
+        onRename={() => {
+          const next = title.trim();
+          if (!next || busy) return;
+          void run(async () => {
+            // Show what the daemon stored, not what was asked for.
+            const saved = await client.renameSession(id, next);
+            if (alive.current) onRenamed(saved.organization?.title?.trim() || next);
+          });
+        }}
+        onTogglePin={() =>
+          void run(async () => {
+            await client.pinSession(id, !pinned);
+            if (alive.current) setPinned(!pinned);
+          })
+        }
+        onFiles={onOpenFiles}
+        subagentCount={threads?.size ?? 0}
+        onSubagents={openList}
+        onNotifications={() => onPane("notifications")}
+        onContext={() => onPane("context")}
+        onFork={() => void run(async () => onForked(await onFork()))}
+        onReadState={() => {
+          const read = session?.read_state;
+          if (read) void run(() => onReadState(read.unread ? read.version : null));
+        }}
+        onResume={() => void run(() => client.start(id))}
+        onArchive={() => void run(() => client.archiveSession(id), onArchived)}
+      />
+    </>
+  );
   return (
     <BottomSheet
       anchorRef={anchorRef}
       visible={visible}
-      scroll={current !== "model"}
+      scroll={current !== "model" && typeof current !== "object"}
+      stack={current === "session" && <SubagentStack {...subagentProps} actions={actions} />}
       disabled={busy}
       title={
-        current === "notifications"
+        typeof current === "object" ? threads?.get(current.id)?.[0]?.name ?? t("app.subagent")
+        : current === "notifications"
           ? t("completionTriggers.title")
           : current === "model"
             ? t("mobile.modelAndReasoning")
@@ -151,13 +207,17 @@ export function ConversationOptions({
       }
       onClose={onClose}
       onDismiss={() => {
-        const scheduleId = pendingSchedule.current;
-        pendingSchedule.current = undefined;
-        if (scheduleId) onOpenSchedules(scheduleId);
+        const action = afterDismiss.current;
+        afterDismiss.current = undefined;
+        action?.();
       }}
     >
-      <Notice text={error} error />
-      {visible && current === "notifications" && <CompletionNotifications sessionId={id} onOpenSchedules={openSchedule} />}
+      {typeof current === "object" ? (
+        <SubagentTranscript {...subagentProps} {...current} />
+      ) : <Notice text={error} error />}
+      {visible && current === "notifications" && (
+        <CompletionNotifications sessionId={id} onOpenSchedules={scheduleId => openAfterDismiss(() => onOpenSchedules(scheduleId))} />
+      )}
       {current === "model" && <Notice text={t("mobile.currentValue", { p0: modelValue })} />}
       {current === "context" && usage && (
         <View style={{ gap: space.sm }}>
@@ -185,44 +245,6 @@ export function ConversationOptions({
               .join(" · ")}
           </Text>
         </View>
-      )}
-      {current === "session" && (
-        <ConversationActions
-          id={id}
-          session={session ?? undefined}
-          title={title}
-          savedTitle={savedTitle}
-          onTitle={onTitle}
-          pinned={pinned}
-          busy={busy}
-          forkDisabled={running}
-          contextPercent={usage?.window ? Math.round((usage.tokens / usage.window) * 100) : 0}
-          onRename={() => {
-            const next = title.trim();
-            if (!next || busy) return;
-            void run(async () => {
-              // Show what the daemon stored, not what was asked for.
-              const saved = await client.renameSession(id, next);
-              if (alive.current) onRenamed(saved.organization?.title?.trim() || next);
-            });
-          }}
-          onTogglePin={() =>
-            void run(async () => {
-              await client.pinSession(id, !pinned);
-              if (alive.current) setPinned(!pinned);
-            })
-          }
-          onFiles={onOpenFiles}
-          onNotifications={() => onPane("notifications")}
-          onContext={() => onPane("context")}
-          onFork={() => void run(async () => onForked(await onFork()))}
-          onReadState={() => {
-            const read = session?.read_state;
-            if (read) void run(() => onReadState(read.unread ? read.version : null));
-          }}
-          onResume={() => void run(() => client.start(id))}
-          onArchive={() => void run(() => client.archiveSession(id), onArchived)}
-        />
       )}
       {current === "model" && session && (
         <>

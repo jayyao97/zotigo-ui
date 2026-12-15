@@ -48,6 +48,24 @@ async function click(label, within = 'body') {
   await evaluate(`(() => { const e = ${visibleButtons}.find(e => ${predicate}); e.scrollIntoView({block:'center'}); e.click(); })()`);
   await delay(150);
 }
+// Exercise hit testing inside the sheet. Calling element.click() bypasses covering views.
+async function tapSheet(label) {
+  const button = `${visibleButtons}.find(e => e.closest('[role="dialog"]') && (e.getAttribute('aria-label') === ${JSON.stringify(label)} || e.textContent.trim().startsWith(${JSON.stringify(label)})))`;
+  await wait(`(async () => {
+    const e = ${button};
+    if (!e) return false;
+    const r = e.getBoundingClientRect();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return r.x === e.getBoundingClientRect().x && r.left >= 0 && r.right <= innerWidth
+      && e.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+  })()`, 'unobstructed sheet button ' + label);
+  const point = await evaluate(`(() => {
+    const r = (${button}).getBoundingClientRect();
+    return {x: r.x + r.width/2, y: r.y + r.height/2};
+  })()`);
+  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
 async function back() {
   const predicate = `/back/i.test(e.getAttribute('aria-label') || '')`;
   await wait(`${visibleButtons}.some(e => ${predicate})`, 'back navigation');
@@ -82,6 +100,9 @@ try {
   await click('Implement persistent drafts');
   await wait(`[...document.querySelectorAll('[role="alert"]')].some(e => e.textContent.includes('Session error') && e.textContent.includes('Model provider refused this request: example explanation.'))`, 'failed turn shows the session error heading and provider explanation');
   await shot('01a-provider-refusal');
+  await click('Conversation details'); await bodyIncludes('Browse files');
+  assert.equal(await evaluate(`${visibleButtons}.some(e => e.textContent.startsWith('Subagents'))`), false, 'no subagent entry without threads');
+  await click('Close sheet'); await delay(400);
   await back(); await bodyIncludes('Search all sessions');
   await click('Search all sessions');
   await wait(`!!document.querySelector('[aria-label="Search sessions and projects"]')`, 'return to full catalog search');
@@ -419,17 +440,89 @@ try {
   await wait(`__ZOTIGO_PREVIEW__.snapshot('home').activeStreams === 1`);
   await bodyIncludes('Approval required'); await shot('05-conversation');
   await bodyIncludes('Requested by subagent Architecture review');
-  await click('Subagents · 1');
-  await click('Architecture review', '[role="dialog"]');
-  await wait(`[...document.querySelectorAll('[role="dialog"]')].some(e => e.innerText.includes('Round 1') && e.innerText.includes('Round 2'))`, 'both rounds in the reviewer sheet');
-  await bodyIncludes('The pending reader is released on disconnect.');
+  assert.equal(await evaluate(`${visibleButtons}.some(e => e.textContent.startsWith('Subagents'))`), false, 'no standalone subagent button in the timeline');
+  const motion = value => call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+  await motion('reduce');
+  await click('Conversation details');
+  await wait(`${visibleButtons}.some(e => e.closest('[role="dialog"]') && e.textContent.trim() === 'Subagents2')`, 'two threads for three rounds');
+  await bodyIncludes('Mark as unread');
+  await evaluate(`__ZOTIGO_PREVIEW__.completeTurn('home')`);
+  await bodyIncludes('Mark as read');
+  await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/sessions/session-shared/read-state')`);
+  await shot('05-menu-subagents');
+  await evaluate(`window.actionMenu = document.querySelector('[aria-label="Rename conversation"]');
+    requestAnimationFrame(function firstListFrame() {
+      const row = ${visibleButtons}.find(e => e.closest('[role="dialog"]') && e.textContent.startsWith('Extra reviewer'));
+      if (!row) return requestAnimationFrame(firstListFrame);
+      window.listInPlace = row.getBoundingClientRect().right <= innerWidth;
+    }); true`);
+  await tapSheet('Subagents');
+  await wait(`!!document.querySelector('[aria-label="Back to conversation actions"]')`, 'subagent list opens on tap');
+  await wait('window.listInPlace !== undefined', 'linked failed reviewer is in the list');
+  assert.ok(await evaluate('listInPlace'), 'reduced motion shows the list without a slide');
+  assert.ok(await evaluate('actionMenu.isConnected'), 'opening subagents keeps the actions page in the same stack');
+  await tapSheet('Back to conversation actions');
+  await wait(`!document.querySelector('[aria-label="Back to conversation actions"]')`, 'back restores actions');
+  await bodyIncludes('Mark as read');
+  await motion('no-preference');
+  await tapSheet('Subagents');
+  const reviewerRow = `${visibleButtons}.find(e => e.closest('[role="dialog"]') && e.textContent.startsWith('Architecture review'))`;
+  await wait(`!!(${reviewerRow})`, 'reviewer list open');
+  await wait(`actionMenu.getBoundingClientRect().left < 0 && (${reviewerRow}).getBoundingClientRect().right <= innerWidth`, 'menu recedes as the list comes in');
+  await evaluate(`window.reviewerRow = ${reviewerRow}; window.reviewerTop = reviewerRow.getBoundingClientRect().top;
+    window.sheetBack = document.querySelector('[aria-label="Back to conversation actions"]');
+    requestAnimationFrame(function firstDetailFrame() {
+      const dialog = sheetBack.closest('[role="dialog"]');
+      if (!dialog) return;
+      if (!dialog.innerText.includes('Inspect daemon boundaries')) return requestAnimationFrame(firstDetailFrame);
+      window.firstFrameHasTool = dialog.innerText.includes('pnpm test reader');
+    }); true`);
+  await tapSheet('Architecture review');
+  await wait(`[...document.querySelectorAll('[role="dialog"]')].some(e => e.innerText.includes('Round 1') && e.innerText.includes('The pending reader is released on disconnect.'))`, 'both rounds loaded in the reviewer sheet');
+  await wait('window.firstFrameHasTool !== undefined', 'first transcript frame');
+  assert.ok(await evaluate('window.firstFrameHasTool'), 'tool rows enter with the round header');
+  const roundTwoVisible = `(() => {
+    const heading = [...document.querySelectorAll('[role="dialog"] div')].find(e => !e.children.length && !e.closest('[role="button"]') && e.innerText.startsWith('Round 2'));
+    if (!heading) return false;
+    const rect = heading.getBoundingClientRect();
+    return rect.height > 0 && document.elementFromPoint(rect.left + 5, rect.top + rect.height / 2) === heading;
+  })()`;
+  assert.equal(await evaluate(roundTwoVisible), false, 'second round starts below the fold');
+  assert.ok(await evaluate(`!!document.querySelector('[aria-label="Back to subagents"] svg')`), 'back is an accessible icon');
+  await wait(`[...document.querySelectorAll('[role="dialog"] div')].some(e => !e.children.length && !e.closest('[role="button"]') && e.innerText.startsWith('Round 1') && e.getBoundingClientRect().left < innerWidth / 4)`, 'first round slides into place');
   await shot('05a-subagent-rounds');
-  await click('Back to subagents'); await click('Close sheet'); await delay(400);
-  await wait(`!document.querySelector('[role="dialog"]')`, 'reviewer overview closed');
-  await click('Architecture review · Round 2');
-  await bodyIncludes('The pending reader is released on disconnect.');
+  assert.ok(await evaluate(`sheetBack === document.querySelector('[aria-label="Back to subagents"]')`), 'a single back button stays in place');
+  await wait('reviewerRow.isConnected && reviewerRow.getBoundingClientRect().left < 0', 'list recedes behind the transcript');
+  await evaluate(`window.returnIssues = []; window.returnFrames = 0;
+    requestAnimationFrame(function checkReturn() {
+      const dialog = sheetBack.closest('[role="dialog"]');
+      if (!dialog || !dialog.innerText.includes('pnpm test reader')) return;
+      if (sheetBack.getAttribute('aria-label') === 'Back to conversation actions') returnFrames++;
+      if (dialog.querySelectorAll('[aria-label^="Back to "]').length !== 1) returnIssues.push('duplicate back');
+      if (reviewerRow.contains(document.elementFromPoint(50, reviewerTop + 20))) returnIssues.push('list accepts premature taps');
+      requestAnimationFrame(checkReturn);
+    }); true`);
+  await tapSheet('Back to subagents');
+  await wait(`reviewerRow.isConnected && Math.abs(reviewerRow.getBoundingClientRect().top - reviewerTop) < 1
+    && reviewerRow.contains(document.elementFromPoint(50, reviewerTop + 20))`, 'back restores the same list in place');
+  assert.ok(await evaluate('returnFrames > 0'), 'sampled the outgoing transcript after back');
+  assert.deepEqual(await evaluate('returnIssues'), [], 'one back button and no tap-through during return');
+  assert.equal(await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/sessions/session-shared/read-state')`), 0, 'no read acknowledgement between sheets');
   await click('Close sheet'); await delay(400);
-  checks.push('One reviewer opens both rounds in the subagent transcript');
+  await wait(`!document.querySelector('[role="dialog"]')`, 'reviewer overview closed');
+  assert.equal(await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/sessions/session-shared/read-state')`), 1, 'closing the sheet acknowledges the reply');
+  assert.equal(await evaluate(`document.body.innerText.includes('Check the reader cleanup again.')`), false, 'task description stays in the transcript');
+  await click('Architecture review · Round 2');
+  await wait(`[...document.querySelectorAll('[role="dialog"]')].some(e => e.innerText.includes('Round 2') && e.innerText.includes('The pending reader is released on disconnect.'))`, 'tool call opens the reviewer transcript directly');
+  await wait(roundTwoVisible, 'second round heading is visible after opening its tool call');
+  assert.equal(await evaluate(`!!document.querySelector('[aria-label="Back to subagents"]')`), false, 'tool call bypasses the overview');
+  await shot('05a-subagent-direct');
+  await click('Close sheet'); await delay(400);
+  await click('spawn_subagent · failed'); await bodyIncludes('Denied: Extra reviewer denied');
+  assert.equal(await evaluate(`!!document.querySelector('[role="dialog"]')`), false, 'failed delegation expands inline');
+  await click('spawn_subagent · failed');
+  await motion('');
+  checks.push('The menu counts threads, successful calls open their round and linked denials expand inline');
   const idleHistoryRequests = await evaluate(`__ZOTIGO_PREVIEW__.snapshot('home').historyRequests`);
   await delay(700);
   assert.equal(await evaluate(`__ZOTIGO_PREVIEW__.snapshot('home').historyRequests`), idleHistoryRequests, 'Idle layout does not repeatedly paginate');
@@ -568,6 +661,27 @@ try {
   await evaluate('__streamCode.scrollIntoView({block:"center"})');
   await shot('12-streaming-rich-content');
   checks.push('Repeated SSE text updates preserve existing code and image nodes instead of remounting them');
+  await evaluate(`__ZOTIGO_PREVIEW__.completeTurn('work'); window.releaseFork = __ZOTIGO_PREVIEW__.holdFork('work'); true`);
+  await click('Conversation details');
+  await wait(`${visibleButtons}.some(e => e.textContent === 'Fork conversation' && e.getAttribute('aria-disabled') !== 'true')`);
+  await click('Fork conversation', '[role="dialog"]');
+  await wait(`${visibleButtons}.some(e => e.textContent.startsWith('Subagents') && e.getAttribute('aria-disabled') === 'true')`, 'subagent entry disabled during a fork');
+  await evaluate('window.releaseFork()');
+  await wait(`!document.querySelector('[role="dialog"]') && document.body.innerText.includes('Fork · Work: renamed in smoke')`, 'fork opens without a stale modal');
+  // Exercise both entry points on the same completed turn in the original session.
+  await back();
+  await wait(`!document.body.innerText.includes('Fork · Work: renamed in smoke') && document.body.innerText.includes('Work: renamed in smoke')`, 'return to the original conversation');
+  // The virtualized timeline may restore an older scroll position after the fork.
+  if (!await evaluate(`document.body.innerText.includes('Architecture review · Round 2')`))
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 350, deltaX: 0, deltaY: 100000 });
+  await bodyIncludes('Architecture review · Round 2');
+  await evaluate(`window.releaseFork = __ZOTIGO_PREVIEW__.holdFork('work'); true`);
+  await click('Fork from this turn');
+  await wait(`${visibleButtons}.some(e => e.getAttribute('aria-label') === 'Fork from this turn' && e.getAttribute('aria-disabled') === 'true')`, 'message fork in progress');
+  assert.ok(await evaluate(`${visibleButtons}.some(e => e.textContent.startsWith('Architecture review · Round 2') && e.getAttribute('aria-disabled') === 'true')`), 'direct entry disabled during a message fork');
+  await evaluate('window.releaseFork()');
+  await bodyIncludes('Fork · Work: renamed in smoke');
+  checks.push('Fork blocks both menu and direct subagent navigation until the new session opens');
   // Restoring archives changes the tree. Use a fresh fixture so tests of
   // navigation and conversation scrolling keep their original list sizes.
   await evaluate(`__ZOTIGO_PREVIEW__.reset(); __ZOTIGO_PREVIEW__.resetStorage(); true`);

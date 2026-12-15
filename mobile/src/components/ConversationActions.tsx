@@ -5,6 +5,7 @@ import { Alert, Platform, Text, TextInput, View } from "react-native";
 import Pin from "lucide-react-native/icons/pin";
 import PinOff from "lucide-react-native/icons/pin-off";
 import FolderOpen from "lucide-react-native/icons/folder-open";
+import Network from "lucide-react-native/icons/network";
 import Bell from "lucide-react-native/icons/bell";
 import GitBranch from "lucide-react-native/icons/git-branch";
 import Mail from "lucide-react-native/icons/mail";
@@ -33,6 +34,8 @@ export function ConversationActions({
   onRename,
   onTogglePin,
   onFiles,
+  subagentCount,
+  onSubagents,
   onNotifications,
   onContext,
   onFork,
@@ -52,6 +55,8 @@ export function ConversationActions({
   onRename: () => void;
   onTogglePin: () => void;
   onFiles: () => void;
+  subagentCount: number;
+  onSubagents: () => void;
   onNotifications: () => void;
   onContext: () => void;
   onFork: () => void;
@@ -96,6 +101,9 @@ export function ConversationActions({
           onPress={onTogglePin}
         />
         <ListRow icon={FolderOpen} title={t("app.browseFiles")} disabled={busy} onPress={onFiles} />
+        {subagentCount > 0 && (
+          <ListRow icon={Network} title={t("app.subagents")} value={String(subagentCount)} disabled={busy} onPress={onSubagents} />
+        )}
         <ListRow icon={Bell} title={t("app.notifications")} onPress={onNotifications} />
         <ListRow
           icon={GitBranch}

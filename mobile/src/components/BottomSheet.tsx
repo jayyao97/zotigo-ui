@@ -23,6 +23,7 @@ import { colors, IconButton, styles } from "./ui";
 export function BottomSheet({
   visible,
   title,
+  stack,
   onClose,
   onDismiss,
   children,
@@ -32,6 +33,8 @@ export function BottomSheet({
 }: {
   visible: boolean;
   title: string;
+  /** A fixed-height navigation stack supplies its own sliding headers and content. */
+  stack?: ReactNode;
   onClose: () => void;
   onDismiss?: () => void;
   children: ReactNode;
@@ -78,6 +81,9 @@ export function BottomSheet({
   const panelWidth = anchored
     ? Math.min(anchor.width, width - 24)
     : undefined;
+  const closeButton = (
+    <IconButton icon={X} label={t("mobile.closeSheet")} disabled={disabled} onPress={onClose} />
+  );
   return (
     <Modal
       visible={visible && (!wide || !anchorRef || positioned)}
@@ -124,6 +130,7 @@ export function BottomSheet({
             borderBottomLeftRadius: wide && !anchored ? 26 : 0,
             borderBottomRightRadius: wide && !anchored ? 26 : 0,
             maxHeight: "75%",
+            height: stack ? "75%" : undefined,
             // Page background, so ListGroup cards and fields stand out the same way they do on screens.
             backgroundColor: colors.background,
             borderTopLeftRadius: 26,
@@ -134,29 +141,17 @@ export function BottomSheet({
             overflow: "hidden",
           }}
         >
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              paddingLeft: 20,
-              paddingRight: 8,
-              paddingTop: 8,
-            }}
-          >
-            <Text
-              accessibilityRole="header"
-              style={[styles.title, { flex: 1 }]}
-            >
-              {title}
-            </Text>
-            <IconButton
-              icon={X}
-              label={t("mobile.closeSheet")}
-              disabled={disabled}
-              onPress={onClose}
-            />
-          </View>
-          {scroll ? (
+          {stack || (
+            <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 20, paddingRight: 8, paddingTop: 8 }}>
+              <Text accessibilityRole="header" style={[styles.title, { flex: 1 }]}>{title}</Text>
+              {closeButton}
+            </View>
+          )}
+          {stack ? (
+            <View style={{ position: "absolute", top: 0, right: 0, paddingTop: 8, paddingRight: 8, backgroundColor: colors.background }}>
+              {closeButton}
+            </View>
+          ) : scroll ? (
             <ScrollView
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
