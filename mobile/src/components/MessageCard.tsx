@@ -41,7 +41,39 @@ import { displayOriginText, formatChannelOrigin } from "@zotigo/shared/channelOr
 import * as Clipboard from "expo-clipboard";
 import type { DisplayItem } from "@zotigo/shared/zotigod";
 import { useDaemon } from "../platform/context";
-import { Action, ListRow, IconButton, colors, errorText, Notice, space, styles, type } from "./ui";
+import { Action, IconButton, colors, errorText, Notice, space, styles, type } from "./ui";
+
+function ToolTrigger({ label, expanded, disabled, onPress }: {
+  label: string;
+  expanded?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        minHeight: 44,
+        flexDirection: "row",
+        alignItems: "center",
+        alignSelf: expanded === undefined ? "stretch" : "flex-start",
+        maxWidth: "100%",
+        gap: space.sm,
+        opacity: disabled ? 0.4 : 1,
+      }}
+    >
+      <Terminal size={15} color={colors.muted} />
+      <Text numberOfLines={1} ellipsizeMode={expanded === undefined ? "middle" : "tail"} style={[styles.muted, { flexShrink: 1 }]}>
+        {label}
+      </Text>
+      <Chevron size={15} color={colors.muted} />
+    </Pressable>
+  );
+}
 
 function Detail({
   label,
@@ -75,32 +107,14 @@ function Detail({
   const OutputContainer = onSelection ? View : ScrollView;
   return (
     <View style={{ gap: 4 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+      <ToolTrigger
+        label={label}
+        expanded={open}
         onPress={() => {
           animateLayout();
           setOpen(!open);
         }}
-        style={{
-          minHeight: 44,
-          flexDirection: "row",
-          alignItems: "center",
-          alignSelf: "flex-start",
-          maxWidth: "100%",
-          gap: 8,
-        }}
-      >
-        <Terminal size={15} color={colors.muted} />
-        <Text numberOfLines={1} style={[styles.muted, { flexShrink: 1 }]}>
-          {label}
-        </Text>
-        {open ? (
-          <ChevronDown size={15} color={colors.muted} />
-        ) : (
-          <ChevronRight size={15} color={colors.muted} />
-        )}
-      </Pressable>
+      />
       {open && (
         <View
           style={{
@@ -285,8 +299,10 @@ export const MessageCard = memo(function MessageCard({
   onLocateMessage,
   interactionPending,
   onSubagent,
+  subagentDisabled,
 }: {
   onSubagent?: (target: { id: string; round: number }) => void;
+  subagentDisabled?: boolean;
   item: DisplayItem;
   interactionPending?: boolean;
   highlight?: string;
@@ -485,21 +501,26 @@ export const MessageCard = memo(function MessageCard({
             />
           );
         if (p.tool_call) {
-          const result = projection?.resultsByCall.get(
-            contentLocation(item.id, index),
-          );
-          const round = projection?.subagents?.links.get(location);
-          if (round && onSubagent && !result?.is_error) {
-            return <ListRow key={index} title={t("subagentPanel.roundLink", {
-              name: round.name, n: round.number, status: stateLabel(round.status),
-            })} subtitle={round.task} onPress={() => onSubagent({ id: round.id, round: round.number })} />;
-          }
+          const result = projection?.resultsByCall.get(location);
           const detail = toolDetail(
             p.tool_call,
             result,
             projection?.progressByCall.get(p.tool_call.id ?? ""),
             live,
           );
+          const round = projection?.subagents?.links.get(location);
+          if (round && onSubagent && detail.status !== "Failed") {
+            return (
+              <ToolTrigger
+                key={index}
+                disabled={subagentDisabled}
+                label={t("subagentPanel.roundLink", {
+                  name: round.name, n: round.number, status: stateLabel(round.status),
+                })}
+                onPress={() => onSubagent({ id: round.id, round: round.number })}
+              />
+            );
+          }
           return (
             <View key={index}>
               <Detail {...detail} highlight={highlight} />

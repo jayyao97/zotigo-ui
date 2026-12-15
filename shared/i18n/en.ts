@@ -1600,6 +1600,7 @@ export const en = {
   "mobileUi.minutesAgo": "{count}m",
   "mobileUi.hoursAgo": "{count}h",
   "mobileUi.daysAgo": "{count}d",
+  "mobileUi.backToConversationActions": "Back to conversation actions",
   "mobileUi.conversationActions": "Conversation actions",
   "mobileUi.renameTitle": "Rename conversation",
   "mobileUi.fork": "Fork conversation",

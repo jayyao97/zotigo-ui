@@ -29,6 +29,7 @@ type HostState = {
   archives?: import("@zotigo/shared/archives").ArchiveItem[];
   favorites?: ModelFavorite[];
   favoriteRead?: Promise<void>;
+  forkHold?: Promise<void>;
   /** The daemon's update job; each status read advances an applying job one step. */
   update?: import("@zotigo/shared/updates").UpdateStatus;
   /** Held update actions answer only once released (see holdUpdate). */
@@ -115,6 +116,7 @@ function history(work: boolean): DisplayItem[] {
     }),
     display(32, "turn_started", { turn: { id: "active-turn" } }),
     display(33, "user_message", {
+      turn: { id: "active-turn" },
       content: [
         {
           type: "text",
@@ -204,15 +206,24 @@ function history(work: boolean): DisplayItem[] {
         description: "Inspect daemon boundaries",
       },
       content: [
+        { type: "tool_call", tool_call: { id: "reader-test", name: "exec_command",
+          arguments: JSON.stringify({ cmd: "pnpm test reader" }) } },
+        { type: "tool_result", tool_result: { tool_call_id: "reader-test", tool_name: "exec_command",
+          text: "Reader tests passed", exit_code: 0 } },
         {
           type: "text",
-          text: "Review complete: no cross-host state sharing was found. The pending-reader cleanup needs the small change shown above.",
+          text: Array.from({ length: 12 }, (_, i) =>
+            `Check ${i + 1}: the connection retains its own session cursor and pending reader after a device switch.`
+          ).join("\n\n") + "\n\nReview complete: no cross-host state sharing was found.",
         },
       ],
     }),
     display(38, "assistant_message", {
-      content: [{ type: "tool_call", tool_call: { id: "review-2", name: "send_subagent_message",
-        arguments: JSON.stringify({ subagent_id: "subagent_preview", message: "Check the reader cleanup again." }) } }],
+      content: [
+        { type: "tool_call", tool_call: { id: "review-2", name: "send_subagent_message",
+          arguments: JSON.stringify({ subagent_id: "subagent_preview", message: "Check the reader cleanup again." }) } },
+        { type: "tool_call", tool_call: { id: "denied", name: "spawn_subagent", arguments: "{}" } },
+      ],
     }),
     display(39, "assistant_message", {
       subagent: { subagent_id: "subagent_preview", round: 2, tool_call_id: "review-2",
@@ -220,7 +231,11 @@ function history(work: boolean): DisplayItem[] {
       content: [{ type: "text", text: "The pending reader is released on disconnect. No remaining findings." }],
     }),
     display(40, "assistant_message", {
-      content: [{ type: "tool_result", tool_result: { tool_call_id: "review-2", tool_name: "send_subagent_message", text: "Accepted" } }],
+      content: [
+        { type: "tool_result", tool_result: { tool_call_id: "review-2", tool_name: "send_subagent_message", text: "Accepted" } },
+        { type: "tool_result", tool_result: { tool_call_id: "denied", tool_name: "spawn_subagent",
+          result_type: "execution-denied", reason: "Extra reviewer denied" } },
+      ],
     }),
     display(41, "approval_request", {
       turn: { id: "active-turn" },
@@ -275,6 +290,11 @@ function history(work: boolean): DisplayItem[] {
     display(43, "request_retry", { retry: { request_id: "preview-retry", status: "waiting", attempt: 1, delay_ms: 3000 } }),
     display(44, "request_retry", { retry: { request_id: "preview-retry", status: "recovered", attempt: 1, delay_ms: 0 } }),
     display(45, "model_usage_updated", { context_usage: { tokens: 12000, window: 100000 } }),
+    // A linked child must not turn an execution-denied receipt into a navigation link.
+    display(46, "assistant_message", {
+      subagent: { subagent_id: "subagent_denied", round: 1, tool_call_id: "denied",
+        name: "Extra reviewer", status: "failed" },
+    }),
   ];
 }
 function makeHost(work: boolean): HostState {
@@ -1373,6 +1393,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       });
     }
     if (action === "fork" && method === "POST") {
+      await host.forkHold;
       const forkId = "fork-" + String(body.request_id);
       if (!host.sessions.has(forkId))
         host.sessions.set(forkId, {
@@ -1591,6 +1612,23 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
 };
 export const preview = {
   hosts: ["home", "work"],
+  completeTurn(key: "home" | "work") {
+    const host = hosts[key];
+    const session = host.sessions.get("session-shared")!;
+    const sequence = session.items.at(-1)!.sequence + 1;
+    const read = session.runtime.read_state!;
+    session.runtime.read_state = { ...read, version: read.version + 1, completed_sequence: sequence, unread: true };
+    session.runtime.working = false;
+    publish(host, "session-shared", {
+      type: "item", item: display(sequence, "turn_completed", { turn: { id: "active-turn" } }),
+    });
+  },
+  holdFork(key: "home" | "work") {
+    const host = hosts[key];
+    let release!: () => void;
+    host.forkHold = new Promise<void>(resolve => { release = resolve; });
+    return () => { host.forkHold = undefined; release(); };
+  },
   /** Holds the next `action` update request until the returned function is called. */
   holdUpdate(key: "home" | "work", action: string) {
     const holds = (hosts[key].updateHolds ??= new Map());

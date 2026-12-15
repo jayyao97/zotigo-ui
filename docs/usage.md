@@ -149,6 +149,12 @@ the preview shows up to 131,072 characters.
   tasks, tool activity and reports in order. Each follow-up adds a round to the
   same reviewer. Two reviewers with the same name stay separate. Older daemon
   events without a subagent ID keep their original presentation.
+  On mobile, tap a delegation tool call to jump directly to its round. To
+  see the full list, tap **… → Subagents** in the conversation header.
+  This menu item shows the count and appears only when there are subagents.
+  The back arrow returns from a transcript to your place in the list, then
+  from the list to conversation actions. Turn on Reduce Motion to skip the slide animation.
+  The close button takes you back to the conversation.
   On Desktop and Web, the list and transcript header show the runtime, model
   and reasoning effort when available. The full working directory wraps at
   the top of the transcript so you can select and copy it.
