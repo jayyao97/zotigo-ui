@@ -50,7 +50,7 @@ export function useProfileOverrides({
     setMessage(null);
     try {
       const result = await client.changeSessionProfile(selectedSession.id, profile);
-      rememberModelSelection({ agent: "zotigo", profile });
+      if (selectedSession.id !== "sess_main_agent") rememberModelSelection({ agent: "zotigo", profile });
       setMessage(result.status === "pending" ? t("app.switchingToBeforeTheNextModelGeneration", { p0: profile }) : t("app.profileChangedTo", { p0: profile }));
       if (result.status === "applied") {
         const session = await client.getSession(selectedSession.id);

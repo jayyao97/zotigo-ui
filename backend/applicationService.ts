@@ -1,4 +1,5 @@
 import { readArchives, restorePath, type ArchivePage } from "../shared/archives";
+import { openMainAgent, mainOverview, mainSettings } from "./daemon/mainAgent";
 import { requestJSON } from "./daemon/http";
 import { setCatalogSelection } from "./preferencesStore";
 import { queryCatalogSessions, getUsageActivity } from "./zotigod";
@@ -203,6 +204,9 @@ addWorkspaceSourceToCatalog,
     return platform.downloadImage(imageDownloadUrl(assertString(url, "url"), getDaemonConfig().baseUrl));
   });
   handle("daemon:get-config", () => getDaemonConfig());
+  handle("main-agent:settings", mainSettings);
+  handle("main-agent:open", openMainAgent);
+  handle("main-agent:overview", mainOverview);
   handle("daemon:get-features", () => daemonFeatures().then((features) => [...features]));
   // Settings can address a saved host without changing workbench selection.
   const settingsHost = <T>(hostId: unknown, run: () => T): T => hostId === undefined || hostId === null
