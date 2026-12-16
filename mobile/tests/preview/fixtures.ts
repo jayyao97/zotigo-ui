@@ -157,6 +157,9 @@ function history(work: boolean): DisplayItem[] {
           type: "reasoning",
           text: "The native screen should own its connection lifetime. Volatile deltas cannot be used as a durable replay cursor; requests and credentials must remain tied to the chosen daemon.",
         },
+        { type: "tool_call", tool_call: { id: "web", codex_activity: true, name: "codex.webSearch", arguments: "{}" } },
+        { type: "tool_result", tool_result: { tool_call_id: "web", tool_name: "codex.webSearch",
+          json: { action: "openPage", url: "https://example.org/docs/reconnect", duration_ms: 2755, status: "completed" } } },
       ],
     }),
     display(35, "assistant_message", {
@@ -227,8 +230,11 @@ function history(work: boolean): DisplayItem[] {
     }),
     display(39, "assistant_message", {
       subagent: { subagent_id: "subagent_preview", round: 2, tool_call_id: "review-2",
-        name: "Architecture review", status: "completed", description: "Check the reader cleanup again." },
-      content: [{ type: "text", text: "The pending reader is released on disconnect. No remaining findings." }],
+        name: "Architecture review", status: "running", description: "Check the reader cleanup again." },
+      content: [
+        { type: "text", text: "The pending reader is released on disconnect. No remaining findings." },
+        { type: "tool_call", tool_call: { id: "child-web", codex_activity: true, name: "codex.webSearch", arguments: "{}" } },
+      ],
     }),
     display(40, "assistant_message", {
       content: [

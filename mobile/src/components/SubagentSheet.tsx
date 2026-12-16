@@ -160,7 +160,7 @@ export function SubagentTranscript({ threads, id, round: target, sessionId, open
   useLocale();
   const rounds = threads?.get(id);
   const rows = useMemo(() => rounds?.flatMap(round => {
-    const projection = buildToolRenderProjection(round.items);
+    const projection = buildToolRenderProjection(round.items, round.status === "running");
     return [
       { key: String(round.number), round, item: undefined, projection },
       ...round.items.filter(item => hasVisibleAssistantContent(item, projection))

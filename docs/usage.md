@@ -145,6 +145,9 @@ the preview shows up to 131,072 characters.
 - Tool calls, approvals, subagents, Markdown, Mermaid diagrams and images are
   rendered inline. Approval requests can be approved, or denied with an optional
   reason. Each session has its own approval mode (Manual, Auto or Full access).
+- Select a Codex activity to see its target, status and duration when available.
+  The copy button copies the displayed activity data as JSON. Consecutive calls
+  share a group. New activity types show their Codex name and available details.
 - Open **Subagents** or select a delegation in the timeline to read a reviewer’s
   tasks, tool activity and reports in order. Each follow-up adds a round to the
   same reviewer. Two reviewers with the same name stay separate. Older daemon

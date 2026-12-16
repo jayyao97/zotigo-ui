@@ -306,7 +306,7 @@ function TranscriptBody({ items, status, thinkingDisplay }: {
   status: SubagentRun["status"];
   thinkingDisplay?: ThinkingDisplayMode;
 }) {
-  const toolProjection = useMemo(() => buildToolRenderProjection(items), [items]);
+  const toolProjection = useMemo(() => buildToolRenderProjection(items, status === "running"), [items, status]);
   const groups = groupReasoningItems(items.filter(item => item.role === "user" || hasVisibleAssistantContent(item, toolProjection)));
   const latestThinking = latestReasoningItemId(items);
   const activeToolCallId = status === "running" ? latestPendingToolCall(items)?.id : undefined;

@@ -214,3 +214,17 @@ test("HTTP history and SSE retain managed round identity and interruption", () =
     assert.equal(row.subagent?.status, "interrupted");
   }
 });
+
+test("HTTP history and SSE preserve explicit Codex activity markers", () => {
+  const item = { ...displayItem("web", 1, ""), content: [
+    { type: "tool_call", tool_call: { id: "web", name: "codex.webSearch", codex_activity: true } },
+    { type: "tool_call", tool_call: { id: "mcp", name: "codex.lookup" } },
+  ] };
+  const page = parseSessionItemsResponse({ items: [item], next_cursor: "", prev_cursor: "", has_more: false }, "test");
+  const event = parseSessionEventFrame({ event: "item", id: "1", data: [JSON.stringify(item)] });
+  assert.ok(event?.type === "item");
+  for (const row of [page.items[0], event.item]) {
+    assert.equal(row.content?.[0].tool_call?.codex_activity, true);
+    assert.equal(row.content?.[1].tool_call?.codex_activity, undefined);
+  }
+});

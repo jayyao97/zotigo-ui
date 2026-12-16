@@ -344,8 +344,8 @@ function ConversationContent() {
   );
   const turn = activeTurn(state.items);
   const projection = useMemo(
-    () => buildToolRenderProjection(ordered),
-    [ordered],
+    () => buildToolRenderProjection(ordered, !!turn),
+    [ordered, turn],
   );
   const data = useMemo<TimelineRow[]>(
     () =>

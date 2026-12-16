@@ -446,6 +446,11 @@ try {
   await click('Conversation details');
   await wait(`${visibleButtons}.some(e => e.closest('[role="dialog"]') && e.textContent.trim() === 'Subagents2')`, 'two threads for three rounds');
   await bodyIncludes('Mark as unread');
+  await tapSheet('Subagents');
+  await tapSheet('Architecture review');
+  await bodyIncludes('Web activity · Running');
+  await tapSheet('Back to subagents');
+  await tapSheet('Back to conversation actions');
   await evaluate(`__ZOTIGO_PREVIEW__.completeTurn('home')`);
   await bodyIncludes('Mark as read');
   await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/sessions/session-shared/read-state')`);
@@ -515,6 +520,7 @@ try {
   await click('Architecture review · Round 2');
   await wait(`[...document.querySelectorAll('[role="dialog"]')].some(e => e.innerText.includes('Round 2') && e.innerText.includes('The pending reader is released on disconnect.'))`, 'tool call opens the reviewer transcript directly');
   await wait(roundTwoVisible, 'second round heading is visible after opening its tool call');
+  await bodyIncludes('Web activity · Status unknown');
   assert.equal(await evaluate(`!!document.querySelector('[aria-label="Back to subagents"]')`), false, 'tool call bypasses the overview');
   await shot('05a-subagent-direct');
   await click('Close sheet'); await delay(400);
@@ -538,6 +544,11 @@ try {
   // scrollIntoView alone lets layout corrections return to the footer.
   await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 350, deltaX: 0, deltaY: -500 });
   await wait(`(${distance}) > 200`, 'scroll away from latest to inspect earlier messages');
+  await click('Opened page example.org/docs/reconnect');
+  await bodyIncludes('https://example.org/docs/reconnect');
+  await bodyIncludes('2755 ms');
+  await shot('05c-codex-activity'); checks.push('Codex activity shows a web target and expands to its URL and duration');
+  await click('Opened page example.org/docs/reconnect');
   await click('Ran pnpm test && git diff --stat'); await bodyIncludes('Tests: 28 passed');
   const toolTitle = `${visibleButtons}.find(e => e.textContent.trim().startsWith('$ pnpm test'))`;
   assert.ok(await evaluate(`!!${toolTitle}`), 'Expanded tool shows its command');

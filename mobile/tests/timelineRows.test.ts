@@ -70,3 +70,14 @@ test("row keys are unique so the list can keep stable identities", () => {
   const rows = timelineRows(items, { ...base, thinkingMode: "expanded", disclosures: { "tools:t1": true } });
   assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
 });
+
+test("one Codex activity opens directly and multiple calls share a disclosure", () => {
+  const call = (id: string) => item(id, "assistant_message", [
+    { type: "tool_call", tool_call: { id, codex_activity: true, name: "codex.webSearch" } },
+  ]);
+  const web = call("web");
+  const result = item("result", "assistant_message", [{ type: "tool_result", tool_result: { tool_call_id: "web" } }]);
+  assert.deepEqual(keys(timelineRows([web], { ...base, activeTurnSequence: 0 })), ["item:web"]);
+  assert.deepEqual(keys(timelineRows([web, result], base)), ["item:web", "item:result"]);
+  assert.deepEqual(keys(timelineRows([web, result, call("second")], base)), ["activity:tools:web"]);
+});
