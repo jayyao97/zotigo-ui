@@ -90,6 +90,7 @@ curl -fsSL https://raw.githubusercontent.com/jayyao97/zotigo-ui/master/install.s
 - 来自 daemon 目录的项目、来源和工作区，支持置顶、排序和未读状态。
 - Zotigo 和 Codex 会话，流式展示工具调用、审批、子 Agent、Markdown、Mermaid
   和图片。消息可以用来引导正在运行的轮次，也可以排队发送。
+- 展开 Codex 的网页搜索、网页访问、图片查看和等待记录可查看详情。新增活动类型也支持展开。
 - 桌面端、Web 和手机端可在子 Agent 详情中按轮次查看同一位 Reviewer 的任务和报告。
   桌面端和 Web 还会显示已记录的运行时、模型和推理强度，并在详情中展示完整工作目录。
 - iOS 打开文本文件时默认预览，可长按选字复制，点「编辑」再修改源码。

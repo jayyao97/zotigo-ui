@@ -1,3 +1,4 @@
+import { isCodexActivity } from "./codexActivity";
 import { isDelegation, managedSubagents } from "./subagentRounds";
 import { isCompletionTriggerCall } from "./completionTriggerDisplay";
 import { t } from "./i18n/index";
@@ -18,6 +19,7 @@ export interface EphemeralDisplayBlock {
 export interface ToolRenderProjection {
   subagents?: ReturnType<typeof managedSubagents>;
   runningSpawns: Set<string>;
+  runningActivities: Set<string>;
   resultsByCall: Map<string, DisplayToolResult>;
   progressByCall: Map<string, string>;
   consumedResults: Set<string>;
@@ -331,7 +333,7 @@ export function orderLateTurnItems(items: DisplayItem[]): DisplayItem[] {
   const ordered: DisplayItem[] = [];
   for (const item of items) {
     if (lateIDs.has(item.id)) continue;
-    if (isFinalTurnItem(item) && item.turn?.id) {
+    if (item.turn?.id && terminalByTurn.get(item.turn.id) === item) {
       ordered.push(...(lateByTurn.get(item.turn.id) ?? []));
     }
     ordered.push(item);
@@ -546,7 +548,8 @@ export function ephemeralDisplayItems(blocks: EphemeralDisplayBlock[]): DisplayI
   }));
 }
 
-export function buildToolRenderProjection(items: DisplayItem[]): ToolRenderProjection {
+export function buildToolRenderProjection(items: DisplayItem[], live = false): ToolRenderProjection {
+  const runningActivities = new Set<string>();
   const runningSpawns = new Set<string>();
   const resultsByCall = new Map<string, DisplayToolResult>();
   const progressByCall = new Map<string, string>();
@@ -556,11 +559,13 @@ export function buildToolRenderProjection(items: DisplayItem[]): ToolRenderProje
   // (running in background, or exit status not received). Later results for
   // the same call, even after the turn, replace it on the original call.
   const provisionalCallLocations = new Map<string, string>();
+  const activityCalls = new Set<string>();
 
   for (const item of items) {
     if (item.type === "turn_started" || isFinalTurnItem(item)) {
       pending = new Map();
       runningSpawns.clear();
+      runningActivities.clear();
     }
     if (item.subagent?.tool_call_id) {
       const { tool_call_id, status } = item.subagent;
@@ -575,6 +580,10 @@ export function buildToolRenderProjection(items: DisplayItem[]): ToolRenderProje
       const location = contentLocation(item.id, index);
       const callId = part.tool_call?.id;
       if (part.type === "tool_call" && callId) {
+        if (isCodexActivity(part.tool_call)) {
+          activityCalls.add(location);
+          if (live) runningActivities.add(location);
+        }
         pending.set(callId, [...(pending.get(callId) ?? []), location]);
       }
       const result = part.tool_result;
@@ -591,6 +600,7 @@ export function buildToolRenderProjection(items: DisplayItem[]): ToolRenderProje
           ? (result.json as Record<string, unknown>).status : undefined;
         const provisional = status === "background_running" || status === "exit_status_unknown";
         if (callLocation) {
+          runningActivities.delete(callLocation);
           resultsByCall.set(callLocation, result);
           consumedResults.add(location);
           if (provisional) provisionalCallLocations.set(resultId, callLocation);
@@ -598,7 +608,16 @@ export function buildToolRenderProjection(items: DisplayItem[]): ToolRenderProje
         } else {
           const provisionalLocation = provisionalCallLocations.get(resultId);
           if (provisionalLocation) {
-            resultsByCall.set(provisionalLocation, result);
+            // History may only know the final status. Keep any activity
+            // details received live, with authoritative fields taking precedence.
+            const previous = resultsByCall.get(provisionalLocation)?.json;
+            const current = result.json;
+            if (activityCalls.has(provisionalLocation) && previous && typeof previous === "object" &&
+              current && typeof current === "object" && !Array.isArray(previous) && !Array.isArray(current)) {
+              resultsByCall.set(provisionalLocation, { ...result, json: { ...previous, ...current } });
+            } else {
+              resultsByCall.set(provisionalLocation, result);
+            }
             consumedResults.add(location);
             if (!provisional) provisionalCallLocations.delete(resultId);
           }
@@ -606,7 +625,7 @@ export function buildToolRenderProjection(items: DisplayItem[]): ToolRenderProje
       }
     }
   }
-  return { resultsByCall, progressByCall, consumedResults, runningSpawns, subagents: managedSubagents(items, contentLocation) };
+  return { resultsByCall, progressByCall, consumedResults, runningSpawns, runningActivities, subagents: managedSubagents(items, contentLocation) };
 }
 
 export function latestPendingToolCall(items: DisplayItem[], toolName?: string): DisplayToolCall | null {
@@ -667,7 +686,11 @@ export function groupTimelineItems(items: DisplayItem[], activeTurnSequence?: nu
       activeTurnSequence !== undefined &&
       pendingActivity.some((item) => item.sequence > activeTurnSequence),
     );
-    if (callCount > 0 && (pendingActivity.length > 1 || active)) {
+    // A single activity has its own disclosure. Keep adjacent reasoning
+    // under the user's normal thinking preference.
+    const singleActivity = callCount === 1 && pendingActivity.some(item =>
+      item.content?.some(part => isCodexActivity(part.tool_call)));
+    if (!singleActivity && callCount > 0 && (pendingActivity.length > 1 || active)) {
       groups.push({ kind: "tools", items: pendingActivity, active });
     } else {
       groups.push(...groupReasoningItems(pendingActivity));
@@ -743,7 +766,8 @@ export function historicalToolSummary(items: DisplayItem[]): string {
     for (const part of item.content ?? []) {
       const name = part.tool_call?.name?.toLowerCase();
       if (!name) continue;
-      const category = ["read", "read_file"].includes(name) ? "read"
+      const category = isCodexActivity(part.tool_call) ? "codex"
+        : ["read", "read_file"].includes(name) ? "read"
         : ["grep", "glob", "search"].includes(name) ? "search"
         : ["edit", "write", "write_file", "apply_patch"].includes(name) ? "edit"
         : ["shell", "bash", "exec", "exec_command"].includes(name) ? "command"
@@ -756,7 +780,7 @@ export function historicalToolSummary(items: DisplayItem[]): string {
   const keys = {
     read: "timeline.activity.read", search: "timeline.activity.search",
     edit: "timeline.activity.edit", command: "timeline.activity.command",
-    subagent: "timeline.activity.subagent", tool: "timeline.activity.tool",
+    subagent: "timeline.activity.subagent", codex: "timeline.activity.codex", tool: "timeline.activity.tool",
   } as const;
   for (const [category, key] of Object.entries(keys)) {
     const count = counts.get(category) ?? 0;

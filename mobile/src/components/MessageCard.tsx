@@ -1,3 +1,9 @@
+import { codexActivity, type CodexActivity } from "@zotigo/shared/codexActivity";
+import Globe from "lucide-react-native/icons/globe";
+import Search from "lucide-react-native/icons/search";
+import Clock from "lucide-react-native/icons/clock";
+import ImageIcon from "lucide-react-native/icons/image";
+import Wrench from "lucide-react-native/icons/wrench";
 import { stateLabel } from "@zotigo/shared/i18n/display";
 import { RequestRetryStatus } from "./RequestRetryStatus";
 import { t } from "@zotigo/shared/i18n/index";
@@ -43,12 +49,16 @@ import type { DisplayItem } from "@zotigo/shared/zotigod";
 import { useDaemon } from "../platform/context";
 import { Action, IconButton, colors, errorText, Notice, space, styles, type } from "./ui";
 
-function ToolTrigger({ label, expanded, disabled, onPress }: {
+const activityIcons = { globe: Globe, search: Search, image: ImageIcon, clock: Clock, tool: Wrench };
+
+function ToolTrigger({ label, expanded, disabled, onPress, activity }: {
+  activity?: CodexActivity;
   label: string;
   expanded?: boolean;
   disabled?: boolean;
   onPress: () => void;
 }) {
+  const Icon = activity ? activityIcons[activity.icon] : Terminal;
   const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
     <Pressable
@@ -66,16 +76,20 @@ function ToolTrigger({ label, expanded, disabled, onPress }: {
         opacity: disabled ? 0.4 : 1,
       }}
     >
-      <Terminal size={15} color={colors.muted} />
+      <Icon size={15} color={activity?.failed ? colors.danger : colors.muted} />
       <Text numberOfLines={1} ellipsizeMode={expanded === undefined ? "middle" : "tail"} style={[styles.muted, { flexShrink: 1 }]}>
         {label}
       </Text>
+      {!!activity?.duration && (
+        <Text style={styles.muted}>{activity.icon !== "clock" && "· "}{activity.duration}</Text>
+      )}
       <Chevron size={15} color={colors.muted} />
     </Pressable>
   );
 }
 
 function Detail({
+  activity,
   label,
   text,
   language = "plaintext",
@@ -87,6 +101,7 @@ function Detail({
   onSelecting,
   highlight,
 }: {
+  activity?: CodexActivity;
   label: string;
   text: string;
   language?: string;
@@ -108,6 +123,7 @@ function Detail({
   return (
     <View style={{ gap: 4 }}>
       <ToolTrigger
+        activity={activity}
         label={label}
         expanded={open}
         onPress={() => {
@@ -204,7 +220,12 @@ function Detail({
               />
             </View>
           )}
-          <OutputContainer
+          {activity ? activity.fields.map(([key, value]) => (
+            <View key={key} style={{ flexDirection: "row", gap: space.sm }}>
+              <Text style={[styles.muted, { width: 76 }]}>{key}</Text>
+              <Text selectable style={[styles.text, type.footnote, { flex: 1 }]}>{value}</Text>
+            </View>
+          )) : <OutputContainer
             nestedScrollEnabled
             style={
               onSelection
@@ -251,7 +272,7 @@ function Detail({
                 )}
               </Text>
             )}
-          </OutputContainer>
+          </OutputContainer>}
           {text.length > limit && (
             <Action
               label={t("conversationTimeline.showMore")}
@@ -502,6 +523,11 @@ export const MessageCard = memo(function MessageCard({
           );
         if (p.tool_call) {
           const result = projection?.resultsByCall.get(location);
+          const activity = codexActivity(p.tool_call, result, live || projection?.runningActivities.has(location));
+          if (activity) {
+            return <Detail key={index} activity={activity} label={activity.label} language={activity.title}
+              text={activity.copy} highlight={highlight} />;
+          }
           const detail = toolDetail(
             p.tool_call,
             result,

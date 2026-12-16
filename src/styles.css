@@ -2562,6 +2562,44 @@ p {
   animation: active-action-text 2.4s linear infinite;
 }
 
+.codex-activity {
+  min-width: 0;
+  color: var(--text-muted);
+}
+
+.codex-activity .disclosure-chevron { opacity: 1; }
+.codex-activity .activity-duration { flex: none; font-size: 12px; }
+.codex-activity .tool-detail-card {
+  display: block;
+  width: auto;
+  margin-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+.codex-activity .activity-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font: 12px/1.5 var(--font-mono);
+}
+
+.codex-activity .tool-copy-button { opacity: 1; }
+.codex-activity dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 18px;
+  margin: 8px 12px;
+  line-height: 1.8;
+}
+.codex-activity dl > div { display: contents; }
+@media (max-width: 480px) {
+  .codex-activity .tool-detail-card { margin-left: 0; }
+}
+.codex-activity dd { margin: 0; color: var(--text); }
+
 .thinking-status {
   background: linear-gradient(90deg, var(--text-dim) 45%, #aaa8a1 50%, var(--text-dim) 55%);
   background-size: 300% 100%;

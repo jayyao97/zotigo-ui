@@ -89,6 +89,7 @@ export interface DisplayApprovalPolicyChange {
 }
 
 export interface DisplayToolCall {
+  codex_activity?: boolean;
   id?: string;
   name?: string;
   arguments?: string;

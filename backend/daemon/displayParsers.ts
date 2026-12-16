@@ -157,6 +157,7 @@ function parseDisplayContentPart(value: unknown, context: string): DisplayConten
         : parseCommandImageMetadata(record.image, `${context} image`),
     tool_call: toolCallRecord
       ? {
+          ...(toolCallRecord.codex_activity === undefined ? {} : { codex_activity: expectOptionalBoolean(toolCallRecord.codex_activity, `${context} tool_call codex_activity`) }),
           id: expectOptionalString(toolCallRecord.id, `${context} tool_call id`),
           name: expectOptionalString(toolCallRecord.name, `${context} tool_call name`),
           arguments: expectOptionalString(toolCallRecord.arguments, `${context} tool_call arguments`),

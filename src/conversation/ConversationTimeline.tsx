@@ -1,3 +1,4 @@
+import { codexActivity, type CodexActivity } from "../../shared/codexActivity";
 import { stateLabel } from "../../shared/i18n/display";
 import type { SubagentRound } from "../../shared/subagentRounds";
 import { CompletionTriggerNavigation, createdCompletionTrigger, isSessionWatchCall } from "./CompletionTriggerNavigation";
@@ -24,6 +25,10 @@ import {
 } from "react";
 import {
   Bell,
+  Clock,
+  Globe,
+  Search,
+  Wrench,
   Check,
   ChevronDown,
   ChevronRight,
@@ -162,7 +167,7 @@ export const SessionTimeline = memo(function SessionTimeline({
     ? latestPendingToolCall(items, sessionActiveTool) ?? latestPendingToolCall(items)
     : null;
   const showThinking = Boolean(activeTurn && !hasDisplayActivityAfter(items, activeTurn.sequence));
-  const toolProjection = useMemo(() => buildToolRenderProjection(orderedItems), [orderedItems]);
+  const toolProjection = useMemo(() => buildToolRenderProjection(orderedItems, !!activeTurn), [orderedItems, activeTurn]);
   const timelineGroups = useMemo(
     () => groupTimelineItems(visibleItems, openTurn?.sequence),
     [visibleItems, openTurn?.sequence],
@@ -1045,7 +1050,8 @@ export function AssistantContentView({
               round={projection.subagents?.links.get(location)}
               result={result}
               progress={part.tool_call?.id ? projection.progressByCall.get(part.tool_call.id) : undefined}
-              active={part.tool_call?.name === "spawn" ? projection.runningSpawns.has(part.tool_call.id ?? "") : part.tool_call?.id === activeToolCallId}
+              active={part.tool_call?.codex_activity ? projection.runningActivities.has(location)
+                : part.tool_call?.name === "spawn" ? projection.runningSpawns.has(part.tool_call.id ?? "") : part.tool_call?.id === activeToolCallId}
             />
           );
         }
@@ -1110,6 +1116,8 @@ function ToolProcess({ call, result, progress, round, active = false }: { round?
   const subagentNavigation = useContext(SubagentNavigation);
   const triggerId = createdCompletionTrigger(call, result);
   const running = round ? round.status === "running" : !result && (active || Boolean(progress));
+  const activity = codexActivity(call, result, running);
+  if (activity) return <ActivityDisclosure activity={activity} running={running} />;
   const summary = running ? formatRunningToolCall(call) : formatToolCallProcess(call);
   const isFailure = isToolResultFailure(result);
   const detail = result ? formatFullToolResult(result) : progress ?? "";
@@ -1149,6 +1157,36 @@ function ToolProcess({ call, result, progress, round, active = false }: { round?
       isError={isFailure}
       running={running}
     />
+  );
+}
+
+const activityIcons = { globe: Globe, search: Search, clock: Clock, image: Image, tool: Wrench };
+
+function ActivityDisclosure({ activity, running }: { activity: CodexActivity; running: boolean }) {
+  const [open, setOpen] = useState(false);
+  const copy = useCopyText();
+  const Icon = activityIcons[activity.icon];
+  return (
+    <div className={`tool-disclosure codex-activity ${open ? "is-open" : ""} ${activity.failed ? "error" : running ? "running" : ""}`}>
+      <button type="button" className="disclosure-trigger" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="process-icon" aria-hidden="true"><Icon size={14} strokeWidth={1.75} /></span>
+        <p>{activity.label}</p>
+        {activity.duration && <span className="activity-duration">{activity.icon !== "clock" && "· "}{activity.duration}</span>}
+        <span className="disclosure-chevron" aria-hidden="true"><ChevronRight size={12} /></span>
+      </button>
+      <DisclosureMotion open={open} className="tool-detail-motion">
+        <div className="tool-detail-card">
+          <div className="activity-header">
+            <span>{activity.title}</span>
+            <button type="button" className="tool-copy-button" aria-label={t("conversationTimeline.copyToolResult")}
+              onClick={() => copy(activity.copy)}><Copy size={14} /></button>
+          </div>
+          <dl>{activity.fields.map(([key, value]) => (
+            <div key={key}><dt>{key}</dt><dd>{value}</dd></div>
+          ))}</dl>
+        </div>
+      </DisclosureMotion>
+    </div>
   );
 }
 

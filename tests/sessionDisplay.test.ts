@@ -742,3 +742,24 @@ test("tool activity stays scoped when parent and reviewers reuse a call ID", () 
   assert.deepEqual(reconcileDisplayPreviews(blocks, child).map(block => block.id), ["parent", "review-2"]);
   assert.equal(latestPendingToolCall([call, child])?.name, "shell");
 });
+
+test("late activities are inserted only once before the authoritative terminal", () => {
+  const turn = { id: "corrected" };
+  const interrupted: DisplayItem = { id: "interrupted", sequence: 1, type: "turn_interrupted", turn, created_at: "now" };
+  const completed: DisplayItem = { ...interrupted, type: "turn_completed", id: "completed", sequence: 2 };
+  const call = { ...assistant("web", 3, [{ type: "tool_call", tool_call: { id: "web", name: "codex.webSearch" } }]), turn };
+  const result = { ...assistant("result", 4, [{ type: "tool_result", tool_result: { tool_call_id: "web" } }]), turn };
+  assert.deepEqual(orderLateTurnItems([interrupted, completed, call, result]).map(i => i.id), ["interrupted", "web", "result", "completed"]);
+});
+
+test("parallel Codex activities follow the live turn or child round independently", () => {
+  const calls = ["a", "b"].map((id, i) => assistant(id, i + 1, [
+    { type: "tool_call", tool_call: { id, name: "codex.webSearch", codex_activity: true } },
+  ]));
+  const result = assistant("result", 3, [{ type: "tool_result", tool_result: { tool_call_id: "b" } }]);
+  assert.deepEqual([...buildToolRenderProjection(calls, true).runningActivities], ["a:0", "b:0"]);
+  assert.deepEqual([...buildToolRenderProjection([...calls, result], true).runningActivities], ["a:0"]);
+  assert.equal(buildToolRenderProjection(calls, false).runningActivities.size, 0);
+  const boundary: DisplayItem = { id: "end", sequence: 4, type: "turn_interrupted", created_at: "now" };
+  assert.equal(buildToolRenderProjection([...calls, boundary], true).runningActivities.size, 0);
+});
