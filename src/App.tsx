@@ -37,6 +37,7 @@ import { useConversationTitle } from "./useConversationTitle";
 import { useSidebarSortOrder } from "./sidebar/useSidebarSortOrder";
 import { useRemoveSourceDialog } from "./project/useRemoveSourceDialog";
 import { useSearchPaletteShortcut } from "./app/useSearchPaletteShortcut";
+import { navigateToSession } from "./app/sessionNavigation";
 import { useRenameProjectDialog } from "./project/useRenameProjectDialog";
 import { useRenameWorkspaceDialog } from "./workspace/useRenameWorkspaceDialog";
 import { useTimelineActions } from "./conversation/useTimelineActions";
@@ -324,6 +325,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const volatileStateGenerationRef = useRef(volatileStateGeneration);
   const { api: client, kind, remote, signOut } = useClient();
   const navigationRevision = useRef(0);
+  useEffect(() => () => { navigationRevision.current++; }, []);
   const [searchTarget, setSearchTarget] = useState<{ kind: "session" | "workspace"; id: string } | null>(null);
   const { searchOpen, setSearchOpen } = useSearchPaletteShortcut();
   const [webNavigationOpen, setWebNavigationOpen] = useState(false);
@@ -2004,7 +2006,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const { id, nonce } = openSessionRequest;
     // Any navigation while the session loads (a sidebar click, recent
     // sessions, Channels) wins over this request.
-    const revision = navigationRevision.current;
+    const revision = ++navigationRevision.current;
     const current = () => handledOpenSessionRequest.current === nonce && navigationRevision.current === revision;
     if (openSessionRequest.kind === "project" || openSessionRequest.kind === "workspace") {
       void client.getDesktopState().then(state => {
@@ -2029,24 +2031,15 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     }).catch((error: unknown) => { if (current()) setMessage(errorMessage(error)); });
   }, [openSessionRequest]);
 
-  async function openMainAgent() {
-    const revision = navigationRevision.current;
-    try {
-      const id = await client.openMainAgent();
-      const catalog = await client.getDesktopState();
-      const { state, page } = await loadSessionIntoState(catalog, id, client.querySessions);
-      if (revision !== navigationRevision.current) return;
-      const binding = state.bindings.find(item => item.daemon_session_id === id);
-      if (!binding) throw new Error(t("app.sessionNotInCatalog"));
+  function openMainAgent() {
+    return navigateToSession(navigationRevision, client, "main", (conversation, state, page) => {
       applyDesktopState(state);
       if (page) mergeLoadedSessions(page.sessions);
-      revealSession(binding.conversation_id, state);
+      revealSession(conversation, state);
       setSidePanelOpen(false);
       setDetailsOpen(false);
       setWebNavigationOpen(false);
-    } catch (error) {
-      if (revision === navigationRevision.current) setMessage(errorMessage(error));
-    }
+    }).catch(error => setMessage(errorMessage(error)));
   }
 
   function openScheduled(id?: string) {
@@ -2061,14 +2054,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   }
 
   // Scheduled runs may open sessions outside the loaded catalog pages.
-  async function openScheduledSession(id: string) {
-    const revision = navigationRevision.current;
-    const { state, page } = await loadSessionIntoState(desktopState, id, client.querySessions);
-    if (navigationRevision.current !== revision) return;
-    if (page) { applyDesktopState(state); mergeLoadedSessions(page.sessions); }
-    const binding = state.bindings.find((value) => value.daemon_session_id === id);
-    if (!binding || !state.conversations.some((value) => value.id === binding.conversation_id)) throw new Error(t("app.sessionNotInCatalog"));
-    revealSession(binding.conversation_id, state);
+  function openScheduledSession(id: string) {
+    return navigateToSession(navigationRevision, client, { id, catalog: desktopState }, (conversation, state, page) => {
+      if (page) { applyDesktopState(state); mergeLoadedSessions(page.sessions); }
+      revealSession(conversation, state);
+    });
   }
 
   async function openNewConversationForWorkspace(workspace: DesktopWorkspace) {

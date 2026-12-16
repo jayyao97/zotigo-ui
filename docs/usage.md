@@ -105,6 +105,8 @@ The board opens on the last seven days of registrations and revisions.
 Use the period menu for 30 days or **Single day**. Single day reveals the
 calendar, previous and next day buttons, and **Today**. Switch between
 **By status** and **By day** without changing the date or status filter.
+Each card shows current status. Its date follows the last registration or
+revision within the selected period, even if the task changed later.
 Expand a task to see its full goal, criteria and individual session results.
 **All alerts** temporarily ignores both filters. Select it again to restore them. A reviewed task still needs verification. Select a linked
 task to inspect its session or handle approvals. Queue-mode results appear here without taking
@@ -116,6 +118,8 @@ A card groups deliveries for one goal. Ask the assistant to review related
 work together and specify the evidence you need. Correct a goal in chat to
 start a new version. Earlier results stay in **History and usage** along
 with instruction excerpts, callbacks, execution IDs and linked token counts.
+While expanded, history refreshes with the board, including work that finishes
+after a revision. A ≥ sign marks partial token counts.
 A revision alone sends no new work. Cancelling tracking leaves accepted work
 running. The task host stores instruction excerpts. Reviews can send goals
 and acceptance criteria to the selected profile.

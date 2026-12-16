@@ -1,5 +1,5 @@
 import { Archive, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleAlert, CircleDashed, Columns3, Inbox, ListFilter } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ClientApi } from "../shared/clientTypes";
 import { getLocale, t } from "../shared/i18n/index";
 import { boardColumn, boardColumns, mainQuery, mainUsageRows, taskCards, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
@@ -51,15 +51,23 @@ function Receipt({ item, onOpen, hideTitle }: { item: MainEvent; onOpen: Open; h
 function TaskHistory({ client, card, onOpen }: { client: BoardClient; card: TaskCard; onOpen: Open }) {
   const [data, setData] = useState<MainOverview>();
   const [error, setError] = useState("");
-  const key = JSON.stringify([card.current?.version, ...card.events.map(e => [e.id, e.state])]);
+  const pending = useRef<{ client: BoardClient; task: string; result: Promise<MainOverview> } | null>(null);
   useEffect(() => {
+    // Each successful board poll supplies a new card. Old executions and
+    // source-turn costs can finish without changing the current receipts.
     let live = true;
-    setError("");
-    void client.mainOverview({ view: "task", task: card.id }).then(result => {
-      if (live) setData(result);
-    }, err => { if (live) setError(String(err)); });
+    if (pending.current?.client !== client || pending.current.task !== card.id) {
+      const result = client.mainOverview({ view: "task", task: card.id });
+      pending.current = { client, task: card.id, result };
+    }
+    const request = pending.current;
+    void request.result.then(result => {
+      if (live) { setData(result); setError(""); }
+    }, err => { if (live) setError(String(err)); }).finally(() => {
+      if (pending.current === request) pending.current = null;
+    });
     return () => { live = false; };
-  }, [client, card.id, key]);
+  }, [client, card]);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p>{t("usage.loading")}</p>;
   return <>
@@ -78,7 +86,8 @@ function TaskHistory({ client, card, onOpen }: { client: BoardClient; card: Task
     </div>)}
     <p>{t("main.sharedCost")}</p>
     {mainUsageRows(data).map((row, i) => <div key={i}>
-      <small>{t(`main.${row.stage}`)} · {row.cost.model} · {row.cost.usage ? t("main.traceTokens", { tokens: row.cost.usage.total_tokens }) : t("main.noUsage")}</small>
+      <small>{t(`main.${row.stage}`)} · {row.cost.model} · {row.cost.usage ? t("main.traceTokens", { tokens: (row.missing ? "≥ " : "") + row.cost.usage.total_tokens.toLocaleString() }) : t("main.noUsage")}</small>
+      {!!(row.missing || row.failures) && <small>{t("main.missing", { missing: row.missing ?? 0, failures: row.failures ?? 0 })}</small>}
       <p>{row.source} {row.label}</p>
     </div>)}
   </>;
@@ -162,8 +171,9 @@ export function MainTasks({ client, active, onOpen }: {
     async function poll() {
       try {
         if (!document.hidden) {
-          const next = await client.mainOverview(alerts ? { view: "attention" } : mainQuery("board", day, days));
-          if (live) { setResult({ key, events: taskCards(next) }); setError(""); }
+          const range = alerts ? undefined : mainQuery("board", day, days);
+          const next = await client.mainOverview(range ?? { view: "attention" });
+          if (live) { setResult({ key, events: taskCards(next, range) }); setError(""); }
         }
       } catch (err) {
         if (live) setError(String(err));

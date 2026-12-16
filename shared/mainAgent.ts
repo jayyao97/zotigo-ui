@@ -70,6 +70,7 @@ export interface TaskVersion {
   version: number;
   source: string;
   created: string;
+  boardAt?: string;
   goal: string;
   state: "active" | "cancelled" | "closed";
   instruction?: string;
@@ -159,7 +160,10 @@ export interface TaskCard {
   column: typeof boardColumns[number];
 }
 
-export function taskCards(data: MainOverview): TaskCard[] {
+export function taskCards(data: MainOverview, range?: MainQuery): TaskCard[] {
+  const since = range ? Date.parse(range.since) : -Infinity;
+  const until = range ? Date.parse(range.until) : Infinity;
+  const inRange = (date: string) => Date.parse(date) >= since && Date.parse(date) < until;
   const cards = new Map<string, TaskCard>();
   for (const event of data.events) {
     // Legacy receipts used a turn ID and may refer to unrelated goals.
@@ -167,12 +171,16 @@ export function taskCards(data: MainOverview): TaskCard[] {
     const id = current?.id ?? event.id;
     let card = cards.get(id);
     if (!card) {
-      card = { id, created: current?.created ?? event.created, current, events: [], column: "closed" };
+      card = { id, created: current?.boardAt ?? current?.created ?? event.created, current, events: [], column: "closed" };
       cards.set(id, card);
+    }
+    // Older hosts return the whole chain without the date of the matching
+    // revision. Use the latest in-range receipt, even on a superseded version.
+    if (!current?.boardAt && inRange(event.created) && (!inRange(card.created) || Date.parse(event.created) > Date.parse(card.created))) {
+      card.created = event.created;
     }
     if (current && (current.version !== event.version || current.state !== "active")) continue;
     card.events.push(event);
-    if (event.created > card.created) card.created = event.created;
     const next = boardColumn(event);
     if (next === "attention" || card.column === "closed" || (next === "progress" && card.column === "results")) card.column = next;
   }

@@ -3,6 +3,25 @@ import { test } from "node:test";
 import { parseMainSettings, parseMainOverview } from "../backend/daemon/mainAgent";
 import { boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, type MainEvent } from "../shared/mainAgent";
 
+test("board dates stay in the selected window while later revisions own the status", () => {
+  const first = "2026-12-14T09:00:00Z";
+  const revision = "2026-12-14T17:00:00Z";
+  const later = "2026-12-15T09:00:00Z";
+  const range = { view: "board" as const, since: "2026-12-14T00:00:00Z", until: "2026-12-15T00:00:00Z" };
+  const data = parseMainOverview({
+    tasks: { task_x: [{ id: "task_x", source_turn: "edit", version: 3, goal: "Updated", state: "active", created_at: later, board_at: revision }] },
+    events: [later, first].map((date, i) => ({
+      id: String(i), title: "Task", review: { task_id: "task_x", version: i ? 1 : 3, state: i ? "failed" : "waiting", created_at: date, calls: 0, retries: 0 },
+    })),
+  });
+  const [card] = taskCards(data, range);
+  assert.equal(card.created, revision, "a revision without a receipt still anchors the date");
+  assert.equal(card.column, "progress");
+  assert.equal(card.current?.version, 3);
+  delete data.tasks!.task_x[0].boardAt;
+  assert.equal(taskCards(data, range)[0].created, first, "older hosts can use an in-range receipt");
+});
+
 test("current task revision owns the board while all revisions retain their costs", () => {
   const time = "2026-12-14T10:00:00Z";
   const task = { id: "task_x", version: 2, goal: "corrected", state: "active", created_at: time, source_turn: "edit" };

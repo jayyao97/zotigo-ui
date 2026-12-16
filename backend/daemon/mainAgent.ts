@@ -86,6 +86,7 @@ export function parseMainOverview(value: unknown): MainOverview {
         return {
           id, state, version: expectNumber(v.version, "version"), goal: expectString(v.goal, "goal"),
           source: expectString(v.source_turn, "source turn"), created: expectString(v.created_at, "created"),
+          boardAt: expectOptionalString(v.board_at, "board date"),
           acceptance: expectOptionalString(v.acceptance, "acceptance"), notify: expectOptionalBoolean(v.notify, "notify"),
           instruction: expectOptionalString(v.instruction, "instruction"),
         };
