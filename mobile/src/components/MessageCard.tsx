@@ -562,14 +562,15 @@ export const MessageCard = memo(function MessageCard({
             </View>
           );
         }
-        if (p.tool_result)
+        const standalone = projection?.resultsByCall.get(location) ?? p.tool_result;
+        if (standalone)
           return (
             <View key={index}>
               <Detail
-                {...toolDetail(undefined, p.tool_result)}
+                {...toolDetail(undefined, standalone)}
                 highlight={highlight}
               />
-              {p.tool_result.content?.map((c, i) =>
+              {standalone.content?.map((c, i) =>
                 c.image?.url ? (
                   <MessageImage
                     sessionId={sessionId}

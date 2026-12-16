@@ -24,6 +24,7 @@ export function sessionTurnActions(items: DisplayItem[]): Map<string, TurnAction
   };
   for (const item of items) {
     if (item.subagent) continue;
+    if (item.type === "assistant_message" && item.turn?.id && item.turn.id !== turnId) continue;
     if (item.type === "user_message" && item.turn?.id === turnId && turnId) continue;
     if (item.type === "user_message" || item.type === "turn_started") {
       finish(false);

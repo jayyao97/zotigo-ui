@@ -411,7 +411,17 @@ function makeHost(work: boolean): HostState {
             "Optimize long conversation scrolling",
           ][i % 4] + (i > 3 ? ` · ${i}` : "")
         : `${label}: Multi-host mobile architecture`,
-      items: i
+      items: i === 2 ? [
+        display(1, "turn_started", { turn: { id: "old" } }),
+        display(2, "assistant_message", { content: [{ type: "text", text: "Earlier draft history" }] }),
+        display(3, "turn_completed", { turn: { id: "old" } }),
+        display(4, "turn_started", { turn: { id: "new" } }),
+        display(5, "assistant_message", { content: [{ type: "text", text: "Latest draft saved" }] }),
+        display(6, "turn_failed", { turn: { id: "new", reason: "Model provider refused this request: example explanation." } }),
+        ...Array.from({ length: 17 }, (_, n) => display(n + 7, "assistant_message", {
+          turn: { id: "old" }, content: [{ type: "text", text: "Synced draft " + n }],
+        })),
+      ] : i
         ? [
             display(0, "turn_started", { turn: { id: "complete" } }),
             display(1, "user_message", {
@@ -494,9 +504,7 @@ function makeHost(work: boolean): HostState {
                 }],
               },
             })] : []),
-            ...(i === 2 ? [display(8, "turn_failed", {
-              turn: { id: "complete", reason: "Model provider refused this request: example explanation." },
-            })] : i === 1 ? [] : [display(8, "turn_completed", { turn: { id: "complete" } })]),
+            ...(i === 1 ? [] : [display(8, "turn_completed", { turn: { id: "complete" } })]),
           ]
         : history(work),
       pinned: i === 0,

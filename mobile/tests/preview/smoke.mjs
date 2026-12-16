@@ -411,6 +411,14 @@ try {
   await bodyIncludes('Home: Multi-host mobile architecture');
   checks.push('New conversation offers photos, videos, camera and files, like a conversation');
   await click('Implement persistent drafts');
+  await bodyIncludes('Latest draft saved');
+  await bodyIncludes('Load earlier messages');
+  assert.equal(await evaluate(`document.body.innerText.includes('Synced draft')`), false);
+  await shot('02f-short-history');
+  await click('Load earlier messages');
+  await bodyIncludes('Earlier draft history');
+  await bodyIncludes('Synced draft 0');
+  checks.push('A short history page defers synced answers and loads their original turn on tap');
   await click('gpt-5.3-codex');
   await wait(`document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Codex'`, 'an incompatible favorite does not open an empty tab');
   await evaluate(`[...document.querySelectorAll('[role="tab"]')].find(e => e.textContent === 'Favorites').click()`);
@@ -533,7 +541,8 @@ try {
   await delay(700);
   assert.equal(await evaluate(`__ZOTIGO_PREVIEW__.snapshot('home').historyRequests`), idleHistoryRequests, 'Idle layout does not repeatedly paginate');
   // Pagination explicitly leaves follow mode on web and native. This does not emulate native drag callbacks.
-  assert.equal(await evaluate(`${visibleButtons}.some(e => e.textContent.includes('Load earlier messages'))`), false);
+  assert.equal(await evaluate(`${visibleButtons}.some(e => e.textContent.includes('Load earlier messages') &&
+    e.getBoundingClientRect().bottom > 0 && e.getBoundingClientRect().top < innerHeight)`), false, 'older action stays above the viewport in a long transcript');
   await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 350, deltaX: 0, deltaY: -100000 }); await delay(400);
   await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 350, deltaX: 0, deltaY: 600 });
   const distance = `(() => { const lists=[...document.querySelectorAll('div')].filter(e=>e.getClientRects().length && e.clientHeight>100 && e.scrollHeight>e.clientHeight+100 && ['auto','scroll'].includes(getComputedStyle(e).overflowY)); const e=lists.sort((a,b)=>b.scrollHeight-a.scrollHeight)[0]; return e ? e.scrollHeight-e.clientHeight-e.scrollTop : Infinity; })()`;

@@ -97,7 +97,7 @@ logs, LAN and HTTPS setups, and uninstalling.
   ordering and unread state.
 - Zotigo and Codex sessions, with streamed tool calls, approvals, subagents,
   Markdown, Mermaid and images. Messages can steer a running turn or be queued.
-- Expand Codex web searches, page visits, image views and waits to inspect their details. New activity types use the same expandable row.
+- Expand Codex web searches, page visits, image views and waits to inspect their details. New activity types use the same expandable row. Synced activities appear with their original turn.
 - The Subagents view groups each reviewer’s assignments and reports by round on Desktop, Web and mobile.
   Desktop and Web also show the recorded runtime, model and reasoning effort, with the full working directory in the transcript.
 - On iOS, open a text file to read and copy it. Tap **Edit** to change its source.

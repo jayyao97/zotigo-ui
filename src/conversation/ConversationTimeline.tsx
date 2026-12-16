@@ -54,6 +54,7 @@ import {
   groupTimelineItems,
   hasVisibleAssistantContent,
   latestPendingToolCall,
+  openTurnStart,
   orderLateTurnItems,
   pendingHumanRequestIDs,
   sessionAllowsActiveTurn,
@@ -149,7 +150,8 @@ export const SessionTimeline = memo(function SessionTimeline({
     () => compactWorkspaceItemPaths(items, session?.working_directory, compactedItemCacheRef.current),
     [items, session?.working_directory],
   );
-  const orderedItems = useMemo(() => orderLateTurnItems(displayItems), [displayItems]);
+  // Search windows contain only dialogue, without the turn boundaries.
+  const orderedItems = useMemo(() => searchTarget === undefined ? orderLateTurnItems(displayItems) : displayItems, [displayItems, searchTarget]);
   const turnActions = useMemo(() => sessionTurnActions(orderedItems), [orderedItems]);
   const recordedActiveTurn = latestActiveTurn(items);
   const activeTurn = itemsAuthoritative && (session?.state === "starting" || session?.state === "running")
@@ -162,12 +164,19 @@ export const SessionTimeline = memo(function SessionTimeline({
   );
   const visibleItems = useMemo(() => visibleDisplayItems(orderedItems, pendingRequests.interactions, searchTarget), [orderedItems, pendingRequests, searchTarget]);
   const pendingApprovalIds = session?.state === "paused" ? pendingRequests.approvals : new Set<string>();
-  const sessionActiveTool = currentSessionActiveTool(session, items);
-  const activeToolCall = activeTurn
-    ? latestPendingToolCall(items, sessionActiveTool) ?? latestPendingToolCall(items)
-    : null;
-  const showThinking = Boolean(activeTurn && !hasDisplayActivityAfter(items, activeTurn.sequence));
   const toolProjection = useMemo(() => buildToolRenderProjection(orderedItems, !!activeTurn), [orderedItems, activeTurn]);
+  const activeItems = useMemo(() => {
+    if (!activeTurn) return [];
+    const start = orderedItems.findIndex(item => item.id === activeTurn.id);
+    // A late background result updates the old call, even without a turn ID.
+    return orderedItems.slice(start + 1).filter(item => !item.content?.length ||
+      !item.content.every((_, index) => toolProjection.previousTurnResults.has(contentLocation(item.id, index))));
+  }, [orderedItems, activeTurn, toolProjection]);
+  const sessionActiveTool = currentSessionActiveTool(session, activeItems, activeTurn?.sequence);
+  const activeToolCall = activeTurn
+    ? latestPendingToolCall(activeItems, sessionActiveTool) ?? latestPendingToolCall(activeItems)
+    : null;
+  const showThinking = Boolean(activeTurn && !hasDisplayActivity(activeItems));
   const timelineGroups = useMemo(
     () => groupTimelineItems(visibleItems, openTurn?.sequence),
     [visibleItems, openTurn?.sequence],
@@ -360,28 +369,17 @@ export function compactDisplayPaths(value?: string, workspaceRoot?: string): str
 
 // Tool results stream in before the next session poll. A snapshot that predates
 // a displayed result would otherwise announce the finished tool as running.
-function currentSessionActiveTool(session: ZotigoSession | null, items: DisplayItem[]): string | undefined {
+function currentSessionActiveTool(session: ZotigoSession | null, items: DisplayItem[], turnStart?: number): string | undefined {
   const tool = session?.active_tool;
   const snapshotSequence = session?.latest_item_sequence;
   if (!tool || snapshotSequence === undefined) return tool;
+  if (turnStart !== undefined && snapshotSequence < turnStart) return undefined;
   const staleSnapshot = items.some(item => item.sequence > snapshotSequence
     && item.content?.some(part => part.type === "tool_result"));
   return staleSnapshot ? undefined : tool;
 }
 
-export function latestActiveTurn(items: DisplayItem[]): DisplayItem | null {
-  let activeTurn: DisplayItem | null = null;
-  for (const item of items) {
-    if (item.type === "turn_started") {
-      activeTurn = item;
-      continue;
-    }
-    if (activeTurn && isTurnFinal(item)) {
-      activeTurn = null;
-    }
-  }
-  return activeTurn;
-}
+export const latestActiveTurn = openTurnStart;
 
 export function latestProfileResult(items: DisplayItem[]): DisplayItem | null {
   for (let index = items.length - 1; index >= 0; index -= 1) {
@@ -401,15 +399,13 @@ function isTurnFinal(item: DisplayItem): boolean {
   return item.type === "turn_completed" || item.type === "turn_failed" || item.type === "turn_interrupted";
 }
 
-function hasDisplayActivityAfter(items: DisplayItem[], sequence: number): boolean {
-  return items.some(
-    (item) =>
-      item.sequence > sequence &&
-      (item.type === "assistant_message" ||
-        item.type === "request_retry" ||
-        item.type === "error" ||
-        item.type === "approval_request" ||
-        item.type === "approval_decision"),
+function hasDisplayActivity(items: DisplayItem[]): boolean {
+  return items.some(item =>
+    item.type === "assistant_message" ||
+    item.type === "request_retry" ||
+    item.type === "error" ||
+    item.type === "approval_request" ||
+    item.type === "approval_decision",
   );
 }
 
@@ -1056,7 +1052,9 @@ export function AssistantContentView({
           );
         }
 
-        return <DisplayContentPartView key={`${itemId}-${index}`} part={part} daemonUrl={daemonUrl} smoothStreaming={smoothStreaming} />;
+        const replacement = part.type === "tool_result" && projection.resultsByCall.get(location);
+        return <DisplayContentPartView key={`${itemId}-${index}`} part={replacement ? { ...part, tool_result: replacement } : part}
+          daemonUrl={daemonUrl} smoothStreaming={smoothStreaming} />;
       })}
     </>
   );

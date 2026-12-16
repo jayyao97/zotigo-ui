@@ -541,6 +541,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const sidePanelRatioRef = useRef(defaultSidePanelRatio);
   const conversationAutoScrollFrameRef = useRef<number | null>(null);
   const sessionItemsPrevCursorRef = useRef<string | null>(null);
+  const [hasEarlierMessages, setHasEarlierMessages] = useState(false);
+  function setHistoryCursor(cursor: string | null) {
+    sessionItemsPrevCursorRef.current = cursor;
+    setHasEarlierMessages(Boolean(cursor));
+  }
   const [sessionItemsLoadedForSessionId, setSessionItemsLoadedForSessionId] = useState<string | null>(null);
   const sessionHistoryCacheRef = useRef(new SessionHistoryCache());
   const switchTraceRef = useRef<ReturnType<typeof traceInteraction> | null>(null);
@@ -882,7 +887,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   });
   const [searchWindow, setSearchWindow] = useState<{ items: DisplayItem[]; target: string | number } | null>(null);
   const searchWindowRequest = useRef(0);
-  const conversationFindOpen = useRef(false);
+  const [conversationFindOpen, setConversationFindOpen] = useState(false);
   useEffect(() => { searchWindowRequest.current++; setSearchWindow(null); }, [composerDraftKey]);
   const [editingReferenceId, setEditingReferenceId] = useState<string | null>(null);
   useEffect(() => { setEditingReferenceId(null); }, [composerDraftKey, surfaceActive]);
@@ -1216,7 +1221,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     setSessionItemsError(null);
     if (!selectedBinding) {
       sessionHistoryCacheRef.current.activate(null);
-      sessionItemsPrevCursorRef.current = null;
+      setHistoryCursor(null);
       sessionItemsRef.current = [];
       setSessionItems([]);
       setSessionItemsLoading(false);
@@ -1228,7 +1233,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const sessionId = selectedBinding.daemon_session_id;
     sessionHistoryCacheRef.current.activate(sessionId);
     const cachedHistory = cachedSessionHistory(sessionId);
-    sessionItemsPrevCursorRef.current = cachedHistory?.prevCursor ?? null;
+    setHistoryCursor(cachedHistory?.prevCursor ?? null);
     sessionItemsRef.current = cachedHistory?.items ?? [];
     setSessionItems(cachedHistory?.items ?? []);
     setSessionItemsLoading(!cachedHistory);
@@ -1583,7 +1588,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     if (selected) flushPendingSessionDeltas();
     const merged = mergeCachedSessionHistory(sessionId, items, prevCursor);
     if (!selected) return;
-    if (prevCursor !== undefined) sessionItemsPrevCursorRef.current = prevCursor;
+    if (prevCursor !== undefined) setHistoryCursor(prevCursor);
     if (items.some(item => item.type === "model_usage_updated" && item.context_usage)) {
       let usage: DisplayItem["context_usage"];
       for (let index = merged.length - 1; index >= 0 && !usage; index--) {
@@ -1627,7 +1632,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       sessionHistoryBackfillNeededRef.current = prevCursor && hasUnresolvedTurnItems(mergedItems)
         ? binding.daemon_session_id
         : null;
-      sessionItemsPrevCursorRef.current = prevCursor;
+      setHistoryCursor(prevCursor);
       setSessionItemsLoadedForSessionId(binding.daemon_session_id);
       if (!sessionHistoryBackfillNeededRef.current) setSessionItemsError(null);
       scheduleCurrentTurnHistoryBackfill(binding, historyRequestId, mergedItems, prevCursor);
@@ -1687,7 +1692,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         }
         prevCursor = older.prev_cursor || null;
         mergedItems = mergeCachedSessionHistory(binding.daemon_session_id, older.items, prevCursor);
-        sessionItemsPrevCursorRef.current = prevCursor;
+        setHistoryCursor(prevCursor);
       }
       if (
         selectedSessionIdRef.current === binding.daemon_session_id
@@ -2742,10 +2747,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const element = conversationScrollRef.current;
     const binding = selectedBinding;
     const cursor = sessionItemsPrevCursorRef.current;
-    if (conversationFindOpen.current || searchWindow || !element || !binding || !cursor || olderSessionItemsLoadingRef.current) {
+    if (conversationFindOpen || searchWindow || !element || !binding || !cursor || olderSessionItemsLoadingRef.current) {
       return;
     }
 
+    const generation = sessionHistoryLoadRequestRef.current;
     olderSessionItemsLoadingRef.current = true;
     const previousHeight = element.scrollHeight;
     const previousTop = element.scrollTop;
@@ -2754,16 +2760,17 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         limit: 200,
         before: Number(cursor),
       });
-      if (selectedSessionIdRef.current !== binding.daemon_session_id) {
+      if (generation !== sessionHistoryLoadRequestRef.current || selectedSessionIdRef.current !== binding.daemon_session_id) {
         return;
       }
-      sessionItemsPrevCursorRef.current = response.prev_cursor || null;
+      setHistoryCursor(response.prev_cursor || null);
       mergeCachedSessionHistory(
         binding.daemon_session_id,
         response.items,
         sessionItemsPrevCursorRef.current,
       );
       requestAnimationFrame(() => {
+        if (generation !== sessionHistoryLoadRequestRef.current) return;
         const currentElement = conversationScrollRef.current;
         if (currentElement && selectedSessionIdRef.current === binding.daemon_session_id) {
           currentElement.scrollTop = previousTop + currentElement.scrollHeight - previousHeight;
@@ -2771,6 +2778,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         olderSessionItemsLoadingRef.current = false;
       });
     } catch (error) {
+      if (generation !== sessionHistoryLoadRequestRef.current) return;
       if (selectedSessionIdRef.current === binding.daemon_session_id) {
         setSessionItemsError(errorMessage(error));
       }
@@ -3655,13 +3663,13 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               editingId={editingReferenceId}
               onEdit={setEditingReferenceId}
               onReferencesChange={references => updateComposerDraft(composerDraftKey, current => ({ ...current, references }))}
-              onSearch={() => { conversationFindOpen.current = true; cancelScheduledConversationAutoScroll(); setStickToBottom(false); }}
+              onSearch={() => { setConversationFindOpen(true); cancelScheduledConversationAutoScroll(); setStickToBottom(false); }}
               items={timelineItems}
               search={query => client.searchSession(selectedBinding.daemon_session_id, query)}
               showHit={async (hit, signal, alreadyVisible) => {
                 if (!alreadyVisible || searchWindow) await showSearchWindow(hit.sequence, signal);
               }}
-              onCloseSearch={() => { conversationFindOpen.current = false; closeSearchWindow(); }}
+              onCloseSearch={() => { setConversationFindOpen(false); closeSearchWindow(); }}
               translationProfile={translationProfile}
               translate={(text, language) => client.translateSelection(selectedBinding.daemon_session_id, text, language, translationProfile || undefined)}
               onReference={reference => {
@@ -3689,6 +3697,17 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         >
           {searchWindow && <div className="search-history-notice">{t("app.showingMessagesNearASearchResult")}{" "}<button type="button" onClick={closeSearchWindow}>{t("app.returnToConversation")}</button></div>}
           <article className={`conversation-body${!selectedConversation && newPrompt ? " has-prompt-preview" : ""}`}>
+            {selectedBinding && !conversationFindOpen && !searchWindow && hasEarlierMessages &&
+              sessionItemsLoadedForSessionId === selectedBinding.daemon_session_id &&
+              !hasUnresolvedTurnItems(sessionItems) && (
+              <div className="history-pagination">
+                <button type="button" onClick={() => {
+                  cancelScheduledConversationAutoScroll();
+                  setStickToBottom(false);
+                  void loadOlderSessionItems();
+                }}>{t("archives.older")}</button>
+              </div>
+            )}
             {showNewPromptPreview && newPrompt && (
               <>
                 <UserMessage

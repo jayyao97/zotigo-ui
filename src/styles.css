@@ -5774,6 +5774,8 @@ html[data-platform="web"] .web-login form { margin-block: auto; }
   .annotation-editor textarea { font-size: 16px; }
 }
 .search-history-notice { position: sticky; top: 0; z-index: 0; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px; background: var(--surface); color: var(--text-muted); font-size: 12px; }
+.history-pagination { display: flex; justify-content: center; margin-bottom: 12px; }
+.history-pagination button,
 .search-history-notice button { background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 5px 8px; }
 .input-queue { width: min(var(--thread-content-width), 100%); margin: 0 auto 8px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); max-height: min(240px, 30dvh); overflow-y: auto; pointer-events: auto; }
 .input-queue header, .input-queue header > span, .input-queue li { display: flex; align-items: center; gap: 8px; }

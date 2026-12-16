@@ -9,6 +9,7 @@ import type {
 import {
   appendDisplayDelta,
   hasUnresolvedTurnItems,
+  openTurnStart,
   ephemeralDisplayItems,
   mergeDisplayItems,
   pendingHumanRequestIDs,
@@ -31,11 +32,7 @@ export interface TimelineSnapshot {
 }
 const terminal = new Set(["turn_completed", "turn_failed", "turn_interrupted"]);
 export function activeTurn(items: DisplayItem[]): string | undefined {
-  for (let i = items.length - 1; i >= 0; i--) {
-    if (terminal.has(items[i].type)) return undefined;
-    if (["turn_started", "turn_paused"].includes(items[i].type))
-      return items[i].turn?.id;
-  }
+  return openTurnStart(items, true)?.turn?.id;
 }
 /** The daemon sends a heartbeat every 15 s; three missed means the stream is dead. */
 export const streamIdleMilliseconds = 45_000;

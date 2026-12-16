@@ -20,9 +20,11 @@ export interface ToolRenderProjection {
   subagents?: ReturnType<typeof managedSubagents>;
   runningSpawns: Set<string>;
   runningActivities: Set<string>;
+  // Keyed by call location, or by the provisional result while the call is off-page.
   resultsByCall: Map<string, DisplayToolResult>;
   progressByCall: Map<string, string>;
   consumedResults: Set<string>;
+  previousTurnResults: Set<string>;
 }
 
 export interface OptimisticPromptInput {
@@ -83,9 +85,9 @@ export function pendingHumanRequestIDs(items: DisplayItem[], state?: SessionStat
     const turnID = item.turn?.id;
     if ((item.type === "turn_started" || item.type === "turn_paused") && turnID) {
       openTurnID = turnID;
-    } else if (isTerminalDisplayItem(item)) {
+    } else if (isTerminalDisplayItem(item) && (!turnID || turnID === openTurnID)) {
       start = index + 1;
-      if (turnID === openTurnID) openTurnID = "";
+      openTurnID = "";
     }
   }
   if (!openTurnID) return { approvals: new Set(), interactions };
@@ -310,51 +312,87 @@ function userContentKey(content: DisplayItem["content"]): string | null {
   return parts.join("\x1e");
 }
 
+// The log is append-only. A correction updates the first terminal in place,
+// even if the daemon wrote intervening turns before it synced the correction.
 export function orderLateTurnItems(items: DisplayItem[]): DisplayItem[] {
-  const terminalByTurn = new Map<string, DisplayItem>();
+  const anchors = new Map<string, DisplayItem>();
+  const corrections = new Map<string, DisplayItem>();
+  const loadedTurns = new Set<string>();
+  const deferred = new Set<DisplayItem>();
+  let current: string | undefined;
   for (const item of items) {
-    if (isFinalTurnItem(item) && item.turn?.id) {
-      terminalByTurn.set(item.turn.id, item);
+    const id = item.turn?.id;
+    if (!id) continue;
+    if (item.type === "turn_started" || item.type === "turn_paused") {
+      loadedTurns.add(id);
+      current = id;
+    } else if (isFinalTurnItem(item)) {
+      // A page can start between the original terminal and its correction.
+      // Codex uses the status suffix only for a previously finished turn.
+      if (anchors.has(id) || (current && current !== id) || item.id.startsWith(`codex-turn-finished-${id}-`)) {
+        corrections.set(id, item);
+        deferred.add(item);
+      } else {
+        anchors.set(id, item);
+        loadedTurns.add(id);
+        current = undefined;
+      }
     }
   }
 
   const lateByTurn = new Map<string, DisplayItem[]>();
   for (const item of items) {
-    const turnID = item.turn?.id;
-    const terminal = turnID ? terminalByTurn.get(turnID) : undefined;
-    if (!turnID || !terminal || isTurnTerminalItem(item) || item.type === "turn_started" || item.sequence <= terminal.sequence) {
-      continue;
+    const id = item.turn?.id;
+    if (!id || isTurnTerminalItem(item) || item.type === "turn_started") continue;
+    const anchor = anchors.get(id);
+    if (anchor && item.sequence > anchor.sequence) {
+      const group = lateByTurn.get(id) ?? [];
+      group.push(item);
+      lateByTurn.set(id, group);
+      deferred.add(item);
+    } else if (!loadedTurns.has(id) && (item.type === "assistant_message" || item.type === "user_message" || item.type === "context_compacted")) {
+      // Keep the raw page in the cache. Never attach a synced answer, tool
+      // or prompt to another turn while its original page is still missing.
+      deferred.add(item);
     }
-    lateByTurn.set(turnID, [...(lateByTurn.get(turnID) ?? []), item]);
   }
-  if (lateByTurn.size === 0) return items;
+  if (!deferred.size) return items;
 
-  const lateIDs = new Set([...lateByTurn.values()].flat().map((item) => item.id));
   const ordered: DisplayItem[] = [];
   for (const item of items) {
-    if (lateIDs.has(item.id)) continue;
-    if (item.turn?.id && terminalByTurn.get(item.turn.id) === item) {
-      ordered.push(...(lateByTurn.get(item.turn.id) ?? []));
+    if (deferred.has(item)) continue;
+    const id = item.turn?.id;
+    if (id && anchors.get(id) === item) {
+      ordered.push(...(lateByTurn.get(id) ?? []));
+      const correction = corrections.get(id);
+      if (correction) {
+        ordered.push({ ...correction, sequence: item.sequence });
+        continue;
+      }
     }
     ordered.push(item);
   }
   return ordered;
 }
 
+// A contiguous page containing a start already covers the latest turn.
+// Chasing missing starts from older pages or appended corrections can
+// otherwise load the entire session on every open.
 export function hasUnresolvedTurnItems(items: DisplayItem[]): boolean {
-  const startedTurns = new Set(
-    items
-      .filter((item) => item.type === "turn_started")
-      .map((item) => item.turn?.id)
-      .filter((turnID): turnID is string => Boolean(turnID)),
-  );
-  // Old Codex imports may have appended a question to the tail long after its turn.
-  // Recover a page with no turn boundary, but never chase an old card past a known turn.
-  const hasBoundary = startedTurns.size > 0 || items.some(isTerminalDisplayItem);
-  return items.some(item => {
-    if (hasBoundary && (item.followup_question_id || item.interaction?.reply_as_message)) return false;
-    return Boolean(item.turn?.id) && !startedTurns.has(item.turn?.id ?? "");
-  });
+  return !items.some(item => item.type === "turn_started") && items.some(item => Boolean(item.turn?.id));
+}
+
+export function openTurnStart(items: DisplayItem[], includePause = false): DisplayItem | null {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const start = items[index];
+    if (start.type !== "turn_started" && !(includePause && start.type === "turn_paused")) continue;
+    for (let i = index + 1; i < items.length; i++) {
+      const end = items[i];
+      if (isFinalTurnItem(end) && (!end.turn?.id || !start.turn?.id || end.turn.id === start.turn.id)) return null;
+    }
+    return start;
+  }
+  return null;
 }
 
 export function createOptimisticPromptId(): string {
@@ -554,15 +592,18 @@ export function buildToolRenderProjection(items: DisplayItem[], live = false): T
   const resultsByCall = new Map<string, DisplayToolResult>();
   const progressByCall = new Map<string, string>();
   const consumedResults = new Set<string>();
+  const previousTurnResults = new Set<string>();
+  let turnIndex = 0;
   let pending = new Map<string, string[]>();
   // A command that outlived its turn first gets a provisional result
   // (running in background, or exit status not received). Later results for
   // the same call, even after the turn, replace it on the original call.
-  const provisionalCallLocations = new Map<string, string>();
+  const provisionalCallLocations = new Map<string, { location: string; turnIndex: number }>();
   const activityCalls = new Set<string>();
 
   for (const item of items) {
     if (item.type === "turn_started" || isFinalTurnItem(item)) {
+      turnIndex++;
       pending = new Map();
       runningSpawns.clear();
       runningActivities.clear();
@@ -603,11 +644,13 @@ export function buildToolRenderProjection(items: DisplayItem[], live = false): T
           runningActivities.delete(callLocation);
           resultsByCall.set(callLocation, result);
           consumedResults.add(location);
-          if (provisional) provisionalCallLocations.set(resultId, callLocation);
+          if (provisional) provisionalCallLocations.set(resultId, { location: callLocation, turnIndex });
           else provisionalCallLocations.delete(resultId);
         } else {
-          const provisionalLocation = provisionalCallLocations.get(resultId);
-          if (provisionalLocation) {
+          const original = provisionalCallLocations.get(resultId);
+          if (original) {
+            const provisionalLocation = original.location;
+            if (original.turnIndex !== turnIndex) previousTurnResults.add(location);
             // History may only know the final status. Keep any activity
             // details received live, with authoritative fields taking precedence.
             const previous = resultsByCall.get(provisionalLocation)?.json;
@@ -620,12 +663,16 @@ export function buildToolRenderProjection(items: DisplayItem[], live = false): T
             }
             consumedResults.add(location);
             if (!provisional) provisionalCallLocations.delete(resultId);
+          } else if (provisional) {
+            // The page can begin between a background call and its first
+            // result. Update this row until the call itself is paged in.
+            provisionalCallLocations.set(resultId, { location, turnIndex });
           }
         }
       }
     }
   }
-  return { resultsByCall, progressByCall, consumedResults, runningSpawns, runningActivities, subagents: managedSubagents(items, contentLocation) };
+  return { resultsByCall, progressByCall, consumedResults, previousTurnResults, runningSpawns, runningActivities, subagents: managedSubagents(items, contentLocation) };
 }
 
 export function latestPendingToolCall(items: DisplayItem[], toolName?: string): DisplayToolCall | null {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { hasUnresolvedTurnItems, orderLateTurnItems } from "../shared/sessionDisplay";
 import { createForkRequestId, sessionTurnActions } from "../shared/sessionFork";
 import type { DisplayItem, DisplayItemType } from "../shared/zotigod";
 
@@ -61,4 +62,22 @@ test("progress between tool calls never owns actions until the final response co
   }
   const actions = sessionTurnActions([...items, item(9, "turn_completed", "a")]);
   assert.deepEqual([...actions.entries()], [["8", { turnId: "a", latest: true, text: "Final answer" }]]);
+});
+
+test("synced answers cannot steal the latest fork even when a correction follows them", () => {
+  const recent = [item(5, "turn_started", "b"), item(6, "assistant_message", "b", "Current"), item(7, "turn_completed", "b")];
+  const late = item(8, "assistant_message", "a", "Older");
+  const corrected = { ...item(9, "turn_completed", "a"), id: "codex-turn-finished-a-completed" };
+  const previous = [item(1, "turn_started", "a"), item(2, "turn_interrupted", "a")];
+  for (const extra of [[], [corrected]]) {
+    const page = [...recent, late, ...extra];
+    assert.equal(hasUnresolvedTurnItems(page), false);
+    assert.deepEqual(orderLateTurnItems(page), recent);
+    assert.deepEqual([...sessionTurnActions(page)], [["6", { turnId: "b", latest: true, text: "Current" }]]);
+  }
+  const ordered = orderLateTurnItems([...previous, ...recent, late, corrected]);
+  assert.deepEqual([...sessionTurnActions(ordered)], [
+    ["8", { turnId: "a", latest: false, text: "Older" }],
+    ["6", { turnId: "b", latest: true, text: "Current" }],
+  ]);
 });
