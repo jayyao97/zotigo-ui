@@ -331,12 +331,13 @@ function ConversationContent() {
     [state.items, pending],
   );
   const thinking = useThinkingDisplay();
+  const durable = useMemo(() => orderLateTurnItems(state.items), [state.items]);
   const ordered = useMemo(
-    () => orderDisplayInputs(anchorPromptTimeline(orderLateTurnItems([
-      ...state.items, ...state.previews,
+    () => orderDisplayInputs(anchorPromptTimeline([
+      ...durable, ...state.previews,
       ...promptPreviews.filter(item => !item.queuedPreview && !state.items.some(durable => durable.id === item.id)),
-    ]), composer.promptAnchors.current)),
-    [state.items, state.previews, promptPreviews],
+    ], composer.promptAnchors.current)),
+    [durable, state.items, state.previews, promptPreviews],
   );
   const previewIds = useMemo(
     () => new Set(state.previews.map((i) => i.id)),
@@ -366,8 +367,8 @@ function ConversationContent() {
     [data, scroll.inverted],
   );
   const turnActions = useMemo(
-    () => sessionTurnActions(state.items),
-    [state.items],
+    () => sessionTurnActions(durable),
+    [durable],
   );
   // Keyed by the device, not the connection: new credentials for the same
   // device must not lose the ID a retry needs.
@@ -501,8 +502,13 @@ function ConversationContent() {
     !!draft.files?.length ||
     !!draft.references?.length;
   const historyLoader = (
-    <View style={{ height: 32, justifyContent: "center" }}>
-      {state.loadingOlder && <Loading />}
+    <View style={{ minHeight: 32, alignItems: "center", justifyContent: "center" }}>
+      {state.loadingOlder ? <Loading /> : state.more && state.status !== "loading" && (
+        <Action secondary label={t("archives.older")} onPress={() => {
+          leaveLatest();
+          void timeline.older();
+        }} />
+      )}
     </View>
   );
   const requestsView = (

@@ -779,3 +779,46 @@ test("heartbeats keep a quiet stream open", async () => {
     await running;
   }
 });
+
+test("old synced tools wait for manual pagination without pulling in history on open", async () => {
+  const { orderLateTurnItems } = await import("@zotigo/shared/sessionDisplay");
+  const stream = streamBody();
+  const requests: Array<string | null> = [];
+  const previous = { id: "old" };
+  const tools: DisplayItem[] = [
+    { ...item(7), turn: previous, content: [{ type: "tool_call", tool_call: { id: "wait", name: "codex.sleep", codex_activity: true } }] },
+    { ...item(8), turn: previous, content: [{ type: "tool_result", tool_result: { tool_call_id: "wait", tool_name: "codex.sleep" } }] },
+  ];
+  const client = new DaemonClient(connection, async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/items")) {
+      const before = parsed.searchParams.get("before");
+      requests.push(before);
+      return json(before ? page([
+        { ...item(1, "turn_started"), turn: previous },
+        { ...item(2, "turn_completed"), turn: previous },
+      ]) : page([
+        { ...item(4, "turn_completed"), turn: { id: "partial" } },
+        { ...item(5, "turn_started"), turn: { id: "current" } },
+        item(6), ...tools,
+      ], "4"));
+    }
+    if (parsed.pathname.endsWith("/events")) return stream.response();
+    return json(session);
+  });
+  const timeline = new Timeline(client, "s");
+  const sequences = () => orderLateTurnItems(timeline.snapshot().items).map(i => i.sequence);
+  const running = timeline.start();
+  try {
+    await waitFor(timeline, s => s.status === "connected");
+    assert.deepEqual(requests, [null]);
+    assert.deepEqual(sequences(), [4, 5, 6]);
+    await timeline.older();
+    assert.deepEqual(requests, [null, "4"]);
+    assert.deepEqual(sequences(), [1, 7, 8, 2, 4, 5, 6]);
+  } finally {
+    timeline.stop();
+    stream.close();
+    await running;
+  }
+});

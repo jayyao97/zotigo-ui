@@ -17,6 +17,7 @@ import {
   mergeDisplayItems,
   optimisticPromptDisplayItem,
   acknowledgeOptimisticPrompt,
+  openTurnStart,
   orderLateTurnItems,
   pendingHumanRequestIDs,
   reconcileDisplayPreviews,
@@ -729,6 +730,11 @@ test("a provisional exit-status-unknown result is replaced by later running and 
   assert.equal(projection.resultsByCall.get(call)?.text, "done");
   assert.equal(projection.consumedResults.has(contentLocation("running", 0)), true);
   assert.equal(projection.consumedResults.has(contentLocation("done", 0)), true);
+  const partial = buildToolRenderProjection(done.slice(1));
+  assert.equal(partial.resultsByCall.get("unknown:0")?.text, "done");
+  assert.deepEqual([...partial.previousTurnResults], ["running:0", "done:0"]);
+  assert.deepEqual([...partial.consumedResults], ["running:0", "done:0"]);
+  assert.equal(projection.resultsByCall.has("unknown:0"), false);
 });
 
 test("tool activity stays scoped when parent and reviewers reuse a call ID", () => {
@@ -749,7 +755,7 @@ test("late activities are inserted only once before the authoritative terminal",
   const completed: DisplayItem = { ...interrupted, type: "turn_completed", id: "completed", sequence: 2 };
   const call = { ...assistant("web", 3, [{ type: "tool_call", tool_call: { id: "web", name: "codex.webSearch" } }]), turn };
   const result = { ...assistant("result", 4, [{ type: "tool_result", tool_result: { tool_call_id: "web" } }]), turn };
-  assert.deepEqual(orderLateTurnItems([interrupted, completed, call, result]).map(i => i.id), ["interrupted", "web", "result", "completed"]);
+  assert.deepEqual(orderLateTurnItems([interrupted, completed, call, result]).map(i => i.id), ["web", "result", "completed"]);
 });
 
 test("parallel Codex activities follow the live turn or child round independently", () => {
@@ -762,4 +768,69 @@ test("parallel Codex activities follow the live turn or child round independentl
   assert.equal(buildToolRenderProjection(calls, false).runningActivities.size, 0);
   const boundary: DisplayItem = { id: "end", sequence: 4, type: "turn_interrupted", created_at: "now" };
   assert.equal(buildToolRenderProjection([...calls, boundary], true).runningActivities.size, 0);
+});
+
+test("late Codex calls and results stay out of the current group until their turn loads", () => {
+  const old = { id: "previous" };
+  const current = { id: "current" };
+  const start = { ...turn("turn_started", 10), turn: current };
+  const shell = assistant("shell", 11, [{ type: "tool_call", tool_call: { id: "shell", name: "shell" } }]);
+  const call = { ...assistant("wait", 12, [
+    { type: "tool_call", tool_call: { id: "wait", name: "codex.sleep", codex_activity: true } },
+  ]), turn: old };
+  const result = { ...assistant("done", 13, [
+    { type: "tool_result", tool_result: { tool_call_id: "wait", tool_name: "codex.sleep" } },
+  ]), turn: old };
+  const live = { ...call, id: "live", sequence: 14, turn: current,
+    content: [{ type: "tool_call", tool_call: { id: "live", name: "codex.sleep", codex_activity: true } }] };
+  // A whole page of synced activities can precede the first loaded boundary.
+  assert.deepEqual(orderLateTurnItems([shell, call, result]), [shell]);
+  assert.equal(hasUnresolvedTurnItems([shell, call, result]), true);
+  const tail = [start, shell, call, result, live];
+  assert.deepEqual(orderLateTurnItems(tail), [start, shell, live]);
+  assert.deepEqual(orderLateTurnItems([start, shell, result]), [start, shell]);
+  assert.equal(hasUnresolvedTurnItems(tail), false);
+
+  const end = { ...turn("turn_completed", 8), turn: old };
+  const restored = orderLateTurnItems([end, ...tail]);
+  assert.deepEqual(restored, [call, result, end, start, shell, live]);
+  const projection = buildToolRenderProjection(restored, true);
+  assert.equal(projection.resultsByCall.get("wait:0")?.tool_call_id, "wait");
+  assert.deepEqual([...projection.runningActivities], ["live:0"]);
+  assert.equal(hasUnresolvedTurnItems([end, ...tail]), false);
+});
+
+test("backfill recovers the latest turn without chasing the partial turn at each page edge", () => {
+  const firstEnd = { ...turn("turn_completed", 5), turn: { id: "earlier" } };
+  const start = { ...turn("turn_started", 6), turn: { id: "latest" } };
+  const end = { ...turn("turn_completed", 9), turn: start.turn };
+  const answer = { ...assistant("reply", 8, [{ type: "text", text: "answer" }]), turn: start.turn };
+  assert.equal(hasUnresolvedTurnItems([answer]), true);
+  assert.equal(hasUnresolvedTurnItems([answer, end]), true);
+  assert.equal(hasUnresolvedTurnItems([firstEnd, start, answer]), false);
+  assert.equal(hasUnresolvedTurnItems([firstEnd, start, answer, end]), false);
+});
+
+test("a terminal correction keeps the original position and does not close another live turn", () => {
+  const a = { id: "a" }, b = { id: "b" };
+  const original = [{ ...turn("turn_started", 1), turn: a }, { ...turn("turn_interrupted", 2), turn: a }];
+  const start = { ...turn("turn_started", 10), turn: b };
+  const approval: DisplayItem = { id: "approve", sequence: 11, type: "approval_request", created_at: "now",
+    approval: { id: "id", turn_id: b.id, pending: [{ tool_call_id: "run" }] } };
+  const correction = { ...turn("turn_completed", 16), turn: a, id: "codex-turn-finished-a-completed" };
+  const late = [
+    { ...assistant("web", 12, [{ type: "tool_call", tool_call: { id: "web", name: "codex.webSearch", codex_activity: true } }]), turn: a },
+    { ...assistant("result", 13, [{ type: "tool_result", tool_result: { tool_call_id: "web" } }]), turn: a },
+    { ...assistant("reason", 14, [{ type: "reasoning", text: "old" }]), turn: a },
+  ];
+  const compacted: DisplayItem = { id: "compact", type: "context_compacted", turn: a, sequence: 15, created_at: "now" };
+  const tail = [start, approval, ...late, compacted, correction];
+  assert.equal(hasUnresolvedTurnItems(tail), false);
+  assert.deepEqual(orderLateTurnItems(tail), [start, approval]);
+  assert.equal(openTurnStart(tail), start);
+  assert.deepEqual([...pendingHumanRequestIDs(tail).approvals], ["id"]);
+  const full = orderLateTurnItems([...original, ...tail]);
+  assert.deepEqual(full.map(i => i.id), [original[0].id, "web", "result", "reason", "compact", correction.id, start.id, "approve"]);
+  assert.equal(buildToolRenderProjection(full, true).resultsByCall.get("web:0")?.tool_call_id, "web");
+  assert.deepEqual(orderLateTurnItems([correction]), []);
 });

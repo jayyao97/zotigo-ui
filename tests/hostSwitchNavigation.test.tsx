@@ -1261,3 +1261,46 @@ test("the locate button reveals the selected session in the tree like a search r
     assert.equal(ungrouped().getAttribute("aria-expanded"), "true");
   } finally { await act(async () => root.unmount()); Reflect.deleteProperty(globalThis, "CSS"); restore(); }
 });
+
+test("a short transcript can load deferred history without scrolling", async () => {
+  const restore = installDom();
+  const id = "short-history";
+  const now = new Date().toISOString();
+  const { api } = hostClient(false, { ...emptyState, selectedConversationId: id,
+    conversations: [{ id, title: "Short history", project_id: null, workspace_id: null, created_at: now, updated_at: now }],
+    bindings: [{ conversation_id: id, daemon_session_id: id, created_at: now }],
+  });
+  const row = (sequence: number, type: DisplayItem["type"], turn: string, text?: string): DisplayItem => ({
+    id: String(sequence), sequence, type, turn: { id: turn }, created_at: now,
+    content: text ? [{ type: "text", text }] : undefined,
+  });
+  const previous = [row(1, "turn_started", "a"), row(2, "turn_completed", "a")];
+  const latest = [row(3, "turn_started", "b"), row(4, "assistant_message", "b", "Latest answer"),
+    row(5, "turn_completed", "b"), row(6, "assistant_message", "a", "Earlier answer")];
+  const pages: number[] = [];
+  api.getSession = async () => ({ id, state: "ended", live: false, working: false, created_at: now });
+  api.listSessionItems = async (_, query) => {
+    if (query?.before) pages.push(query.before);
+    return query?.before
+      ? { items: previous, next_cursor: "", prev_cursor: "", has_more: false }
+      : { items: latest, next_cursor: "", prev_cursor: "3", has_more: true };
+  };
+  const root = await mountHostShell(api);
+  try {
+    await flush();
+    assert.match(document.body.textContent!, /Latest answer/);
+    assert.doesNotMatch(document.body.textContent!, /Earlier answer/);
+    assert.deepEqual(pages, []);
+    const find = document.querySelector('button[aria-label="Find in conversation"]')!;
+    await act(async () => click(find));
+    assert.equal(document.querySelector(".history-pagination"), null);
+    await act(async () => click(find));
+    const button = document.querySelector(".history-pagination button");
+    assert.ok(button);
+    await act(async () => click(button));
+    await flush();
+    assert.deepEqual(pages, [3]);
+    assert.match(document.body.textContent!, /Earlier answer[\s\S]*Latest answer/);
+    assert.equal(document.querySelector(".history-pagination"), null);
+  } finally { await act(async () => root.unmount()); restore(); }
+});

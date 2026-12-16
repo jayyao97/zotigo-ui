@@ -8,7 +8,7 @@ import type React from "react";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
 
 import { isDelegation, managedSubagents, type SubagentRound } from "../../shared/subagentRounds";
-import { contentLocation, buildToolRenderProjection, groupReasoningItems, hasVisibleAssistantContent, latestPendingToolCall } from "../../shared/sessionDisplay";
+import { contentLocation, orderLateTurnItems, buildToolRenderProjection, groupReasoningItems, hasVisibleAssistantContent, latestPendingToolCall } from "../../shared/sessionDisplay";
 import { latestReasoningItemId, type ThinkingDisplayMode } from "../thinkingDisplay";
 import type { DisplayContentPart, DisplayItem } from "../../shared/zotigod";
 import {
@@ -41,7 +41,8 @@ export type SubagentRun = {
   rounds?: SubagentRound[];
 };
 
-export function buildSubagentRuns(items: DisplayItem[]): SubagentRun[] {
+export function buildSubagentRuns(history: DisplayItem[]): SubagentRun[] {
+  const items = orderLateTurnItems(history);
   const runs = new Map<string, SubagentRun>();
   const { threads } = managedSubagents(items, contentLocation);
   // Receipts can precede the first child event and omit fields on follow-up.

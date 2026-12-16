@@ -39,8 +39,24 @@ test("a session snapshot older than a displayed tool result does not announce th
     const preview: DisplayItem = { id: "preview", sequence: Number.MAX_SAFE_INTEGER - 1, type: "assistant_message", role: "assistant",
       content: [{ type: "tool_progress", tool_result: { tool_call_id: "call-other", text: "output" } }], created_at: at };
     assert.match(await hint({ ...running, latest_item_sequence: 3 }, [preview]) ?? "", /shell/);
+    const nextTurn: DisplayItem = { ...items[0], sequence: 5, id: "start-next", turn: { id: "next" } };
+    const ended: DisplayItem = { ...items[0], sequence: 4, id: "end", type: "turn_completed" };
+    assert.doesNotMatch(await hint({ ...running, latest_item_sequence: 2 }, [ended, nextTurn]) ?? "", /shell/);
+    assert.match(await hint({ ...running, latest_item_sequence: 5 }, [ended, nextTurn]) ?? "", /shell/);
+    const provisional: DisplayItem = { ...items[2], content: [{ type: "tool_result",
+      tool_result: { tool_call_id: "call-shell", json: { status: "background_running" } } }] };
+    const final = { ...items[2], id: "late", sequence: 6 };
+    items[2] = provisional;
+    assert.match(await hint({ ...running, latest_item_sequence: 2 }, [ended, nextTurn, final]) ?? "", /Thinking/i);
+    assert.match(await hint({ ...running, latest_item_sequence: 5 }, [ended, nextTurn, final]) ?? "", /shell/);
     // Catalog rows carry no sequence, so they cannot be judged stale here.
     assert.match(await hint(running) ?? "", /shell/);
+    // The first page can begin at the provisional result.
+    items.splice(0, 2);
+    assert.match(await hint({ ...running, latest_item_sequence: 2 }, [ended, nextTurn, final]) ?? "", /Thinking/i);
+    assert.equal(document.querySelectorAll(".tool-disclosure").length, 1);
+    await act(async () => document.querySelector<HTMLButtonElement>(".tool-disclosure .disclosure-trigger")!.click());
+    assert.match(document.querySelector(".tool-disclosure")?.textContent ?? "", /done/);
   } finally {
     await act(async () => root.unmount());
     dom.window.close();

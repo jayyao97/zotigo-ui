@@ -221,3 +221,16 @@ test("managed reviewers keep their identity across rounds, acknowledgements and 
   assert.equal(buildSubagentRuns(items)[0].rounds?.[0].status, "completed");
   assert.equal(buildSubagentRuns(items.slice(-3))[0].rounds?.[0].number, 2);
 });
+
+test("a correction to another turn cannot interrupt a running reviewer or drop its report", () => {
+  const start: DisplayItem = { id: "start", type: "turn_started", turn: { id: "current" }, sequence: 1, created_at: "now" };
+  const running: DisplayItem = { id: "child", type: "assistant_message", sequence: 2, created_at: "now",
+    subagent: { subagent_id: "reviewer", tool_call_id: "call", round: 1, status: "running" },
+    content: [{ type: "text", text: "Reviewing" }] };
+  const correction: DisplayItem = { id: "codex-turn-finished-old-completed", type: "turn_completed", turn: { id: "old" }, sequence: 3, created_at: "now" };
+  const report: DisplayItem = { ...running, id: "report", sequence: 4,
+    subagent: { ...running.subagent!, status: "completed" }, content: [{ type: "text", text: "Done" }] };
+  const [run] = buildSubagentRuns([start, running, correction, report]);
+  assert.equal(run.status, "completed");
+  assert.deepEqual(run.rounds?.[0].items.map(item => item.id), ["child", "report"]);
+});

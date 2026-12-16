@@ -148,6 +148,9 @@ the preview shows up to 131,072 characters.
 - Select a Codex activity to see its target, status and duration when available.
   The copy button copies the displayed activity data as JSON. Consecutive calls
   share a group. New activity types show their Codex name and available details.
+  Activities synced later appear when you scroll back to their original turn.
+  They do not count toward the current group or trigger a full history download.
+  If the conversation is too short to scroll, select **Load earlier messages** at the top.
 - Open **Subagents** or select a delegation in the timeline to read a reviewer’s
   tasks, tool activity and reports in order. Each follow-up adds a round to the
   same reviewer. Two reviewers with the same name stay separate. Older daemon
