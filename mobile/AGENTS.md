@@ -1,5 +1,7 @@
 # Mobile client
 
+Apply the [repository UI rules](../AGENTS.md#ui-design-and-interaction) to every screen and interaction. Read the [shared design guide](../docs/ui-design.md) and [iOS guidance](../docs/ios-design.md) alongside the mobile architecture. Use native controls and the mobile theme to express the shared style.
+
 - React Native + Expo; UI lives here, shared daemon DTOs live in `../shared`.
 - Never import Node, Electron, `../backend`, or DOM components into mobile.
 - Requests and subscriptions belong to an immutable daemon connection. Dispose old connections when switching hosts. Never retry mutations automatically.

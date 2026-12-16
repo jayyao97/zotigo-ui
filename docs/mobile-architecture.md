@@ -6,6 +6,8 @@ React Native + Expo in `mobile/`, sharing public daemon DTOs and pure display ru
 
 Mobile uses Zotigo charcoal colors, system fonts, and controls with a minimum 44-point touch target.
 
+See [iOS design in Zotigo](ios-design.md) for component choices, accessibility and the screen review checklist.
+
 ## Interaction
 
 The guiding rule is "don't make the user think": every screen has one obvious primary action, controls show their current value instead of an unlabeled icon, and rarely used actions live one level deeper rather than beside the common ones.

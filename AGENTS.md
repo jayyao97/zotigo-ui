@@ -22,11 +22,17 @@ Both clients manage a running `zotigod` daemon through public HTTP APIs only. Th
 
 Keep the exact contract aligned with `zotigo/docs/zotigod-api.md`. Do not call internal worker endpoints from the Electron UI, preload, or client code.
 
+## UI design and interaction
+
+- For every Desktop, Web and mobile UI change or review, first read [Zotigo UI design](docs/ui-design.md). Use [Apple’s Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines) as the shared reference for visual style **and** interaction across the product. Consult the relevant platform and component guidance when designing a new pattern.
+- Keep hierarchy, typography, spacing, status meanings, action labels and feedback consistent across clients. Make the main action obvious, disclose secondary detail on demand, and preserve context when navigating or refreshing.
+- Adapt navigation, density, controls and input to the platform. Support keyboard and pointer use on Desktop, responsive layouts and touch on Web, and native navigation and accessibility on mobile. Check populated and exceptional states at the affected sizes.
+- For Desktop and Web, also read and follow [.codex/skills/zotigo-codex-design-system/SKILL.md](.codex/skills/zotigo-codex-design-system/SKILL.md) for the existing workbench, components and tokens. For mobile, follow [mobile/AGENTS.md](mobile/AGENTS.md) and [iOS design](docs/ios-design.md). Honor explicit user design directions.
+
 ## Engineering Rules
 
 - Use pnpm.
 - Work on feature branches. Do not commit directly to `master`.
-- For UI changes, first read `.codex/skills/zotigo-codex-design-system/SKILL.md` and follow it unless the user explicitly asks for a different direction.
 - Keep renderer Node access disabled. Use preload to expose narrow, typed APIs.
 - Bind daemon requests and long-lived subscriptions to an immutable host context; never use a process-global selected host. Keep credentials in the backend and scope connection-specific preferences by host. UI language and layout preferences belong to the client, independent of the selected host.
 - Follow the layer rule in `docs/architecture.md` (`src → shared`, `backend → shared`, `electron`/`web` → `backend`, `shared`); `tests/layering.test.ts` enforces it.
