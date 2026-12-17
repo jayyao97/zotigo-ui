@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, Activity } from "react";
 import { createRoot } from "react-dom/client";
 import type { ClientApi } from "../shared/clientTypes";
 import { t } from "../shared/i18n";
@@ -88,7 +88,11 @@ test("board keeps the selected day and status across alerts, with history fetche
     menu.value = value;
     menu.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
   });
-  await act(async () => root.render(<MainTasks active client={client} onOpen={async id => { opened.push(id); }} />));
+  const showBoard = (visible: boolean) => act(async () => root.render(
+    <Activity mode={visible ? "visible" : "hidden"}>
+      <MainTasks active client={client} onOpen={async id => { opened.push(id); }} />
+    </Activity>));
+  await showBoard(true);
   assert.equal(document.querySelector("input[type=date]"), null);
   await select(0, "1");
   await click(".main-date button");
@@ -103,6 +107,10 @@ test("board keeps the selected day and status across alerts, with history fetche
   assert.equal(requests.includes("task"), false);
   await click(".task-links button[aria-label]");
   assert.deepEqual(opened, ["executor"]);
+  await showBoard(false);
+  await showBoard(true);
+  assert.equal(document.querySelector(".board-grouping button:last-child")?.getAttribute("aria-pressed"), "true");
+  assert.equal(document.querySelector<HTMLDetailsElement>(".task-content")?.open, true);
   await click(".task-links button[aria-expanded]");
   assert.equal(requests.at(-1), "task");
   await click(".board-bell");

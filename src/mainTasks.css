@@ -152,8 +152,8 @@
 @media (pointer: coarse) {
   .main-navigation button { min-height: 44px; }
   .main-board { --board-hit: 44px; font-size: 14px; }
-  .main-board .main-date, .main-board .main-date button, .main-board .main-date input, .main-board .main-today, .task-receipt summary { min-height: 44px; }
-  .main-board .main-date button { width: 44px; flex-shrink: 0; }
+  .main-date, .main-date button, .main-date input, button.main-today, .main-day-picker .usage-icon-button, .task-receipt summary { min-height: 44px; }
+  .main-date button, .main-day-picker .usage-icon-button { width: 44px; flex-shrink: 0; }
   .task-receipt summary { line-height: 44px; }
 }
 .main-usage-table { overflow-x: auto; border: 1px solid var(--border-heavy); border-radius: 14px; }

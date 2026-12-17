@@ -67,6 +67,7 @@ import {
   type TouchEvent as ReactTouchEvent,
   type WheelEvent as ReactWheelEvent,
   Suspense,
+  Activity,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -3715,16 +3716,24 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         </div></div>
       </section>}
 
-      {mainReport && <section className="conversation main-report">
-        <header className="conversation-titlebar">
-          {kind === "web" && <button ref={pageNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
-          <strong>{t("main.name")}</strong>
-        </header>
-        <div className="main-report-scroll" key={mainPage}>
-          {mainPage === "board" ? <MainTasks client={client} active={surfaceActive} onOpen={openScheduledSession} />
-            : <div className="settings-content"><MainUsage hostName={hostName} onOpenSession={id => void openScheduledSession(id).catch(err => toast(errorMessage(err), "error"))} /></div>}
-        </div>
-      </section>}
+      {mainEnabled && <Activity mode={mainReport ? "visible" : "hidden"}>
+        <section className="conversation main-report">
+          <header className="conversation-titlebar">
+            {kind === "web" && <button ref={pageNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
+            <strong>{t("main.name")}</strong>
+          </header>
+          <Activity mode={mainPage === "board" ? "visible" : "hidden"}>
+            <div className="main-report-scroll">
+              <MainTasks client={client} active={surfaceActive} onOpen={openScheduledSession} />
+            </div>
+          </Activity>
+          <Activity mode={mainPage === "usage" ? "visible" : "hidden"}>
+            <div className="main-report-scroll">
+              <div className="settings-content"><MainUsage hostName={hostName} onOpenSession={id => void openScheduledSession(id).catch(err => toast(errorMessage(err), "error"))} /></div>
+            </div>
+          </Activity>
+        </section>
+      </Activity>}
       <section hidden={pageOpen || mainReport || (channelsOpen && !channelsSessionVisible)} className={`conversation ${selectedConversation ? "has-composer" : ""}`}>
         <header className="conversation-titlebar">
           {kind === "web" && <button ref={webNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
