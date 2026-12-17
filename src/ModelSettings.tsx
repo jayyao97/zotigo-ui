@@ -1,3 +1,4 @@
+import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { SearchSettings } from "./SearchSettings";
 import { useEffect, useRef, useState } from "react";
 import { useClient } from "./ClientContext";
@@ -70,7 +71,7 @@ export function ModelSettings({hostId, onEditingChange, onSaved}: {hostId?: stri
     <p className="model-settings-help">{t("models.help")}</p>
     <p className="model-settings-help">{t("models.codex")}</p>
     {loading && <p role="status">{t("models.loading")}</p>}
-    {error && <div role="alert"><p>{error}</p><button className="settings-secondary-button" disabled={busy || loading} onClick={()=>setReload(n=>n+1)}>{t("models.reload")}</button></div>}
+    {error && !deleting && <div role="alert"><p>{error}</p><button className="settings-secondary-button" disabled={busy || loading} onClick={()=>setReload(n=>n+1)}>{t("models.reload")}</button></div>}
     {status && <p role="status">{status}</p>}
     {settings && !loading && <>
       {!draft && <button className="settings-secondary-button" disabled={busy} onClick={()=>open()}>{t("models.add")}</button>}
@@ -105,17 +106,34 @@ export function ModelSettings({hostId, onEditingChange, onSaved}: {hostId?: stri
         </fieldset>
       </form>}
       {!draft && settings.profiles.length > 0 && <div className="settings-card">
-        {settings.profiles.map(profile=><div className="settings-row model-settings-row" key={profile.name}>
-          <span><strong>{profile.name}{settings.default_profile===profile.name ? " · "+t("models.default") : ""}</strong><small>{profile.provider} · {profile.model}</small></span>
-          <div className="model-settings-actions">
-            {settings.default_profile!==profile.name && <button disabled={busy} className="settings-secondary-button" onClick={()=>void submit(change("default",profile))}>{t("models.makeDefault")}</button>}
-            <button disabled={busy} className="settings-secondary-button" onClick={()=>open(profile)}>{t("models.edit")}</button>
-            <button disabled={busy || (settings.default_profile===profile.name && settings.profiles.length>1)} title={t("models.deleteNotice")} className="settings-secondary-button" onClick={()=>{setDeleting(profile);setError("");}}>{t("models.remove")}</button>
-          </div>
-        </div>)}
+        {settings.profiles.map(profile => {
+          const isDefault = settings.default_profile === profile.name;
+          const deleteBlocked = isDefault && settings.profiles.length > 1;
+          return <div className="settings-row model-settings-row" key={profile.name}>
+            <span><strong>{profile.name}{isDefault ? " · " + t("models.default") : ""}</strong><small>{profile.provider} · {profile.model}</small></span>
+            <div className="model-settings-actions">
+              {!isDefault && <button disabled={busy} className="settings-secondary-button" onClick={() => void submit(change("default", profile))}>{t("models.makeDefault")}</button>}
+              <button disabled={busy} className="settings-secondary-button" onClick={() => open(profile)}>{t("models.edit")}</button>
+              <button
+                disabled={busy || deleteBlocked}
+                title={deleteBlocked ? t("models.deleteNotice") : undefined}
+                className="settings-secondary-button"
+                onClick={() => { setDeleting(profile); setError(""); }}
+              >{t("models.remove")}</button>
+            </div>
+          </div>;
+        })}
       </div>}
       {!draft && settings.web_search && <SearchSettings key={hostId + settings.revision} settings={settings.web_search} busy={busy} onSave={web_search => submit({revision:settings.revision,action:"web_search",web_search})} />}
-      {deleting && <div role="alert" className="settings-card model-delete-confirm"><p>{t("models.deleteConfirm",{name:deleting.name})}</p><div className="model-settings-actions"><button disabled={busy} className="settings-secondary-button" onClick={()=>setDeleting(undefined)}>{t("models.cancel")}</button><button disabled={busy} className="settings-secondary-button" onClick={()=>void submit(change("delete",deleting))}>{t("models.remove")}</button></div></div>}
+      {deleting && <ConfirmActionDialog
+        title={t("models.deleteTitle")}
+        description={t("models.deleteDescription", { name: deleting.name })}
+        action={t("models.remove")}
+        busy={busy}
+        error={error}
+        onCancel={() => setDeleting(undefined)}
+        onConfirm={() => void submit(change("delete", deleting))}
+      />}
     </>}
   </div>;
 }

@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorView } from "@codemirror/view";
 
+import { installDialogMethods } from "./support/dialog";
 import { createClientApi } from "../shared/clientApi";
 import type { DesktopState, NavigationItem, SessionEventEnvelope, SessionQuery } from "../shared/clientTypes";
 import { ClientContext } from "../src/ClientContext";
@@ -228,6 +229,7 @@ function installDom() {
     pretendToBeVisual: true,
     url: "http://localhost/",
   });
+  installDialogMethods(dom);
   Object.defineProperty(dom.window, "matchMedia", {
     configurable: true,
     value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -950,6 +952,34 @@ test("pinned navigation moves whole subtrees without duplicate selected sessions
     assert.ok(projects().textContent?.includes("Nested session"));
     assert.ok(!pins().textContent?.includes("Nested session"));
     assert.equal(document.querySelectorAll(".sidebar-session.selected").length, 1);
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
+test("the settings shortcut cannot hide an open workbench confirmation", async () => {
+  const restore = installDom();
+  const time = new Date().toISOString();
+  const client = hostClient(false, { ...emptyState, conversations: [
+    { id: "test", project_id: null, workspace_id: null, title: "Test session", created_at: time, updated_at: time },
+  ] });
+  const root = await mountHostShell(client.api);
+  const shortcut = (modifiers: KeyboardEventInit) => act(async () => {
+    const key = new window.KeyboardEvent("keydown", { key: ",", bubbles: true, cancelable: true, ...modifiers });
+    document.activeElement!.dispatchEvent(key);
+    assert.equal(key.defaultPrevented, true);
+  });
+  try {
+    await act(async () => click(document.querySelector('[aria-label="Archive Test session"]')!));
+    const cancel = document.querySelector("dialog[open] .dialog-cancel");
+    assert.ok(cancel);
+    await shortcut({ ctrlKey: true });
+    await shortcut({ metaKey: true });
+    assert.equal(document.querySelector(".settings-page"), null);
+    await act(async () => click(cancel));
+    await shortcut({ ctrlKey: true });
+    assert.ok(document.querySelector(".settings-page"));
   } finally {
     await act(async () => root.unmount());
     restore();

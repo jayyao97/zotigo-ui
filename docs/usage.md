@@ -259,6 +259,8 @@ Models, Usage and Versions and updates each have a host picker. It starts on the
 | Usage | Token activity on a chosen host over time, filterable by model and source (Channels or not), with per-session rankings. Sessions open from the ranking only when it shows the workbench host |
 | Versions and updates | Installed client and daemon versions, stable or development channel, check, prepare and apply updates |
 
+In **Settings → Models** on Desktop and Web, choose **Delete** next to a profile and check its name in the dialog. **Cancel** has focus by default. Press Esc to return to the list or choose **Delete** to confirm. Sessions using that profile may need to switch to another one.
+
 **Settings → Models → Favorite models** saves favorites on the selected daemon. Desktop, Web and Mobile share the same list. New lists start empty. Add favorites manually. Clients ignore old local favorites. Changes appear on other devices when they return to the foreground or refresh within 30 seconds while active.
 
 Under **Settings → Models → Web search**, choose Tavily or DeepSeek for the selected host and save its search API key. Leaving a key blank keeps its stored value. To remove the old provider’s key when switching, select its **Clear saved API key** option before saving. New native workers use the saved settings. When an agent registers a session completion watch, **Background notifications** shows the watched session and lets you cancel a pending watch.

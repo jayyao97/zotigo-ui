@@ -1,3 +1,4 @@
+import { installDialogMethods } from "./support/dialog";
 import { ModelFavoritesProvider } from "../src/modelFavorites";
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
@@ -17,6 +18,7 @@ const status: UpdateStatus = { component: "daemon", version: "0.0.4-dev.29", com
 
 test("settings select model hosts independently and run an update from one fixed action", async () => {
   const dom = new JSDOM('<div id="root"></div>', {url: "https://zotigo.test"});
+  installDialogMethods(dom);
   const globals = {window: dom.window, document: dom.window.document, Event: dom.window.Event, IS_REACT_ACT_ENVIRONMENT: true};
   const previous = Object.fromEntries(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, {value, configurable:true});
@@ -69,7 +71,7 @@ test("settings select model hosts independently and run an update from one fixed
     const favoriteOptions = () => [...document.querySelectorAll<HTMLOptionElement>(".settings-favorite-fields option")].map(option => option.value);
     assert.ok(favoriteOptions().includes("remote-api"));
     await act(async () => document.querySelector<HTMLButtonElement>(".model-settings-row button:last-child")!.click());
-    await act(async () => document.querySelector<HTMLButtonElement>(".model-delete-confirm button:last-child")!.click());
+    await act(async () => document.querySelector<HTMLButtonElement>("dialog[open] .dialog-submit.destructive")!.click());
     assert.ok(!favoriteOptions().includes("remote-api"));
     assert.deepEqual(favoriteHosts,[undefined,"remote"], "refreshing API profiles must not reload the agent catalog");
     await act(async () => render([hosts[0]]));

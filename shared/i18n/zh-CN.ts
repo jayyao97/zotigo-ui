@@ -222,6 +222,8 @@ export const zhCN: Record<MessageKey, Message> = {
   "models.testing": "正在测试…",
   "models.success": "连接测试通过",
   "models.saved": "配置已保存",
+  "models.deleteTitle": "删除模型配置？",
+  "models.deleteDescription": "确定要删除「{name}」吗？使用此配置的会话可能需要切换到其他配置。",
   "models.deleteConfirm": "删除配置“{name}”？使用它的会话可能需要切换配置。",
   "models.loading": "正在加载模型配置…",
   "models.reload": "重新加载",

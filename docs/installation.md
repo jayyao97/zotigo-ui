@@ -4,6 +4,8 @@
 
 The UI installer builds Desktop (default) or Web, and installs the matching local `zotigod` by running the daemon repository's own installer. Both clients can also connect to saved remote daemons; see [Hosts](usage.md#hosts).
 
+The model profile confirmation dialog only requires a Desktop or Web client update.
+
 Install the updated iOS app for selectable file previews and source editing. These use the existing file endpoints.
 
 To see Codex web and other activities, update the client and each connected daemon. Older daemons may omit these events. The client groups previously synced activities by turn without a new import.

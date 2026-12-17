@@ -1,3 +1,4 @@
+import { installDialogMethods } from "./support/dialog";
 import { dom } from "./support/domBeforeReact";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -67,6 +68,80 @@ test("model settings retain keys by default, explicitly clear them, test drafts 
     await click("Cancel");await click("Add model");assert.equal(document.querySelector<HTMLInputElement>("form input")!.disabled,false);
   } finally {
     await act(async()=>root.unmount());
+  }
+});
+
+test("model deletion confirms the selected profile and keeps failed requests in the dialog", async () => {
+  installDialogMethods(dom);
+  document.body.innerHTML = '<div id="root"></div>';
+  const root = createRoot(document.getElementById("root")!);
+  const profile = { name: "primary", provider: "openai", model: "example", base_url: "", thinking_level: "", context_window: 0, max_output_tokens: null, mode: "", has_api_key: true };
+  const target = { ...profile, name: "secondary" };
+  const settings: Settings = {
+    revision: "r1", default_profile: profile.name, profiles: [profile, target],
+    web_search: { provider: "deepseek", has_tavily_key: false, has_deepseek_key: true },
+  };
+  const changes: ModelSettingsChange[] = [];
+  let rejectDelete!: (error: Error) => void;
+  const api = {
+    getModelSettings: async () => settings,
+    updateModelSettings: async (change: ModelSettingsChange) => {
+      changes.push(change);
+      if (changes.length === 1) return new Promise<Settings>((_, reject) => { rejectDelete = reject; });
+      return { ...settings, revision: "r2", profiles: [profile] };
+    },
+  } as unknown as ClientApi;
+  const dialog = () => document.querySelector<HTMLDialogElement>("dialog[open]");
+  const cancel = () => dialog()!.dispatchEvent(new dom.window.Event("cancel", { cancelable: true }));
+  try {
+    await act(async () => root.render(<ClientContext.Provider value={{ api, kind: "web" }}><ModelSettings /></ClientContext.Provider>));
+    const [primary, secondary] = [...document.querySelectorAll<HTMLButtonElement>(".model-settings-row button")].filter(b => b.textContent === "Delete");
+    assert.equal(primary.disabled, true);
+    assert.ok(primary.title);
+    assert.equal(secondary.title, "");
+    assert.ok(document.querySelector(".model-search-settings"));
+    await act(async () => secondary.click());
+    assert.match(dialog()!.textContent!, /Delete model profile\?.*secondary/);
+    assert.equal(document.activeElement?.textContent, "Cancel");
+    await act(async () => { cancel(); });
+    assert.equal(dialog(), null);
+    await act(async () => secondary.click());
+    await act(async () => dialog()!.querySelector<HTMLButtonElement>(".dialog-cancel")!.click());
+    assert.equal(dialog(), null);
+    assert.equal(changes.length, 0);
+
+    secondary.focus();
+    await act(async () => secondary.click());
+    const confirm = dialog()!.querySelector<HTMLButtonElement>(".dialog-submit.destructive")!;
+    await act(async () => confirm.click());
+    assert.equal(confirm.disabled, true);
+    assert.equal(dialog()!.getAttribute("closedby"), "none");
+    await act(async () => { cancel(); confirm.click(); });
+    const pending = dialog()!;
+    await act(async () => {
+      pending.close();
+      pending.dispatchEvent(new dom.window.Event("close"));
+    });
+    assert.equal(dialog(), pending);
+    assert.deepEqual(changes, [{ action: "delete", profile: target, revision: "r1" }]);
+    // Native close is queued, so the request may fail before the event is delivered.
+    pending.close();
+    await act(async () => rejectDelete(new Error("Delete failed")));
+    await act(async () => { pending.dispatchEvent(new dom.window.Event("close")); });
+    assert.equal(dialog()!.querySelector('[role="alert"]')?.textContent, "Delete failed");
+    assert.equal(dialog()!.getAttribute("closedby"), "closerequest");
+    assert.equal(document.activeElement, dialog()!.querySelector(".dialog-cancel"));
+    await act(async () => { cancel(); });
+    assert.equal(document.activeElement, secondary);
+    assert.match(document.querySelector('[role="alert"]')!.textContent!, /Reload/);
+    await act(async () => secondary.click());
+    assert.equal(dialog()!.querySelector('[role="alert"]'), null);
+    await act(async () => dialog()!.querySelector<HTMLButtonElement>(".dialog-submit")!.click());
+    assert.equal(dialog(), null);
+    assert.equal(secondary.isConnected, false);
+    assert.equal(primary.disabled, false);
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 

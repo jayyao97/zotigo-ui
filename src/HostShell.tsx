@@ -99,6 +99,8 @@ export function HostShell() {
     const openSettings = (event: globalThis.KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "," && !event.shiftKey && !event.altKey && !event.isComposing) {
         event.preventDefault();
+        // Hiding the workbench would leave its modal blocking the settings page.
+        if (document.querySelector("dialog[open]")) return;
         setSurface("settings");
       }
     };
