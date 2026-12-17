@@ -3736,6 +3736,14 @@ p {
   padding: 18px 20px 20px;
 }
 
+.confirm-action-dialog {
+  color: var(--text);
+  overflow-wrap: anywhere;
+  -webkit-app-region: no-drag;
+}
+
+.confirm-action-dialog::backdrop { background: rgb(0 0 0 / 0.52); }
+
 .rename-conversation-dialog {
   width: min(440px, calc(100vw - 48px));
   border: 1px solid var(--border);
@@ -5875,7 +5883,6 @@ html[data-platform="web"] .web-login form { margin-block: auto; }
 .model-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .model-settings-row { flex-wrap: wrap; gap: 12px; }
 .model-settings-row > span { min-width: 160px; overflow-wrap: anywhere; }
-.model-delete-confirm { padding: 16px; }
 .model-settings [role=alert] { color: var(--orange); overflow-wrap: anywhere; }
 /* Web search follows the settings rows: label and help on the left, the control on the right. */
 .model-settings > .model-search-settings { margin-top: 44px; }

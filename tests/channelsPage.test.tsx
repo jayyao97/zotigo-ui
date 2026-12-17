@@ -1,3 +1,4 @@
+import { installDialogMethods } from "./support/dialog";
 import "./support/domBeforeReact";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -26,6 +27,7 @@ function conversation(values: Partial<ChannelConversation>): ChannelConversation
 
 function installDom() {
   const dom = new JSDOM("<!doctype html><html><body><div id=navigation></div><div id=root></div></body></html>", { pretendToBeVisual: true, url: "http://localhost/" });
+  installDialogMethods(dom);
   const replacements = { window: dom.window, document: dom.window.document, Node: dom.window.Node, Event: dom.window.Event, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, navigator: dom.window.navigator, requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true };
   const previous = Object.fromEntries(Object.keys(replacements).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(replacements)) Object.defineProperty(globalThis, key, { configurable: true, value, writable: true });

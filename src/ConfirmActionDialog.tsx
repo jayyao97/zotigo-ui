@@ -1,6 +1,6 @@
 import { useLocale } from "./i18n";
 import { t } from "../shared/i18n/index";
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 
 export function ConfirmActionDialog({ title, description, action, busy, error, onCancel, onConfirm }: {
   title: string;
@@ -13,15 +13,56 @@ export function ConfirmActionDialog({ title, description, action, busy, error, o
 }) {
   useLocale();
   const titleID = useId();
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onCancel(); }} onKeyDown={(event) => { if (event.key === "Escape" && !busy) onCancel(); }}>
-    <div className="create-project-dialog" role="dialog" aria-modal="true" aria-labelledby={titleID}>
+  const descriptionID = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    const opener = document.activeElement;
+    node.showModal();
+    return () => {
+      node.close();
+      // Reopening after a forced close loses the browser's original focus target.
+      if (opener instanceof window.HTMLElement && (node.contains(document.activeElement) || document.activeElement === document.body)) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+  useLayoutEffect(() => {
+    // Both buttons are disabled during submission. Restore a safe focus on failure.
+    if (busy) dialog.current?.focus();
+    else cancel.current?.focus();
+  }, [busy]);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="create-project-dialog confirm-action-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleID}
+      aria-describedby={descriptionID}
+      closedby={busy ? "none" : "closerequest"}
+      onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}
+      onClose={event => {
+        // Browsers without closedby can force a non-cancelable close on repeated Escape.
+        const node = event.currentTarget;
+        // Intentional dismissal unmounts the dialog. A failure may arrive before this event.
+        if (node.isConnected && !node.open) node.showModal();
+      }}
+      onMouseDown={event => {
+        if (event.target !== event.currentTarget || busy) return;
+        const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) onCancel();
+      }}
+    >
       <header><h2 id={titleID}>{title}</h2></header>
-      <p className="archive-workspace-copy">{description}</p>
-      {error && <p className="dialog-error">{error}</p>}
+      <p id={descriptionID} className="archive-workspace-copy">{description}</p>
+      {error && <p role="alert" className="dialog-error">{error}</p>}
       <footer>
-        <button autoFocus type="button" className="dialog-cancel" disabled={busy} onClick={onCancel}>{t("app.cancel")}</button>
+        <button ref={cancel} type="button" className="dialog-cancel" disabled={busy} onClick={onCancel}>{t("app.cancel")}</button>
         <button type="button" className="dialog-submit destructive" disabled={busy} onClick={onConfirm}>{busy ? t("confirmActionDialog.working") : action}</button>
       </footer>
-    </div>
-  </div>;
+    </dialog>
+  );
 }

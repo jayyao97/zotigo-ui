@@ -1,3 +1,4 @@
+import { installDialogMethods } from "./support/dialog";
 import "./support/domBeforeReact";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -107,6 +108,7 @@ test("schedule API client uses the public endpoints and validates results", asyn
 
 function installDom() {
   const dom = new JSDOM("<!doctype html><html><body><div id=root></div></body></html>", { pretendToBeVisual: true, url: "http://localhost/" });
+  installDialogMethods(dom);
   const replacements = { window: dom.window, document: dom.window.document, Node: dom.window.Node, Event: dom.window.Event, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement, HTMLTextAreaElement: dom.window.HTMLTextAreaElement, HTMLSelectElement: dom.window.HTMLSelectElement, KeyboardEvent: dom.window.KeyboardEvent, navigator: dom.window.navigator,
     // The runtime menu restores focus on the next frame.
     requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),

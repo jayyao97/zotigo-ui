@@ -222,6 +222,8 @@ export const en = {
   "models.testing": "Testing…",
   "models.success": "Connection test passed",
   "models.saved": "Configuration saved",
+  "models.deleteTitle": "Delete model profile?",
+  "models.deleteDescription": "Delete “{name}”? Sessions using this profile may need to switch to another one.",
   "models.deleteConfirm": "Delete profile “{name}”? Sessions using it may need another profile.",
   "models.loading": "Loading model settings…",
   "models.reload": "Reload",
