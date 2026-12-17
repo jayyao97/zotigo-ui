@@ -26,6 +26,7 @@ type Fault =
   // A daemon with no channel rows encodes its Go nil slices as null.
   | "channels-empty";
 type HostState = {
+  main: import("@zotigo/shared/mainAgent").MainSettings;
   archives?: import("@zotigo/shared/archives").ArchiveItem[];
   favorites?: ModelFavorite[];
   favoriteRead?: Promise<void>;
@@ -512,6 +513,8 @@ function makeHost(work: boolean): HostState {
     });
   }
   return {
+    main: { enabled: !work, initial_profile: "", current_profile: "", review_enabled: false,
+      review_profile: "", context_enabled: false, context_profile: "" },
     fault: "none",
     pins: [],
     projects,
@@ -769,7 +772,31 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
   )
     return failure("Fixture: daemon token is invalid.", 401, "unauthorized");
   if (path === "/health")
-    return envelope({ status: "ok", protocol_version: "1" });
+    return envelope({ status: "ok", protocol_version: "1", features: key === "work" ? [] :
+      ["main_agent_settings", ...(host.main.enabled ? ["main_agent"] : [])] });
+  if (key === "home" && path === "/main-agent/settings") {
+    if (method === "PATCH") {
+      Object.assign(host.main, body);
+      if (!host.main.enabled) host.main.review_enabled = host.main.context_enabled = false;
+    }
+    return envelope(host.main);
+  }
+  if (key === "home" && path === "/main-agent" && host.main.enabled) {
+    if (method === "POST") return envelope({ session_id: "session-shared" });
+    const view = url.searchParams.get("view");
+    const stamp = new Date().toISOString();
+    if ((url.searchParams.get("until") ?? stamp) < stamp) return envelope({ view, events: [], turns: [] });
+    const usage = { input_tokens: 2100, output_tokens: 780, total_tokens: 2880, reasoning_tokens: 417 };
+    if (view === "usage") return envelope({ view, events: [], turns: [{ id: "plan", status: "completed",
+      finished_at: stamp, usage, generations: [{ model: "preview", stage: "main", duration_ms: 2400,
+        calls: 2, missing: 0, failures: 0, usage }] }] });
+    const events = ["Check release evidence", "Review mobile navigation", "Verify usage totals", "Export diagnostics"].map((title, i) => ({
+      id: "event-" + i, title, target: "session-1", review: { task_id: "plan", created_at: stamp, calls: 0, retries: 0,
+        state: ["reviewed", "waiting", "recorded", "recorded"][i], outcome: i === 3 ? "turn_failed" : undefined, verdict: i === 0 ? "blocked" : undefined,
+        summary: i === 0 ? "The iPad test log is missing. Attach it before approving the release." : undefined },
+    }));
+    return envelope({ view, events });
+  }
   if (path === "/catalog/archives") {
     if (key === "work") return failure("Not found", 404, "not_found");
     const at = Date.now(), yesterday = at - 86400000;

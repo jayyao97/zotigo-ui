@@ -1,3 +1,4 @@
+import { MainEntry } from "../features/main/MainScreens";
 import { SettingsPage } from "../components/SettingsLayout";
 import { stateLabel } from "@zotigo/shared/i18n/display";
 import { t } from "@zotigo/shared/i18n/index";
@@ -62,6 +63,7 @@ export function SettingsScreen({ connected = true }: { connected?: boolean }) {
         {connected && <ListRow icon={FolderOpen} title={t("mobile.files")} onPress={() => nav.navigate("Files", {})} />}
         {connected && <ListRow icon={Radio} title={t("app.channels")} onPress={() => nav.navigate("Channels")} />}
         {connected && <ListRow icon={CalendarClock} title={t("app.scheduled")} onPress={() => nav.navigate("Schedules")} />}
+        {connected && <MainEntry settings />}
         {connected && <ListRow icon={ChartColumn} title={t("usage.title")} onPress={() => nav.navigate("Usage")} />}
         {connected && <ListRow icon={Archive} title={t("archives.title")} onPress={() => nav.navigate("Archives")} />}
         {connected && <ListRow icon={CircleArrowUp} title={t("updates.title")} onPress={() => nav.navigate("DaemonUpdates")} />}

@@ -92,7 +92,7 @@ logs, LAN and HTTPS setups, and uninstalling.
 
 ## Features
 
-- [Main Agent preview](docs/usage.md#main-agent-preview) for Desktop and Web. Enable it per host in Settings → Main Agent. Main Agent uses recent dialogue across workspaces. Summaries and reviews are separate opt-ins. Switch between the main conversation, a task board grouped by status or day and daily usage by stage.
+- [Main Agent preview](docs/usage.md#main-agent-preview) for Desktop, Web and iOS. Enable it per host in Settings → Main Agent. Main Agent uses recent dialogue across workspaces. Summaries and reviews are separate opt-ins. Switch between the main conversation, the task board and daily usage by stage. Desktop and Web also support grouping tasks by day.
 - Restore projects, workspaces and sessions from the past 30 days in Settings → Archive management.
 - Projects, Sources and Workspaces from the daemon's catalog, with pinning,
   ordering and unread state.

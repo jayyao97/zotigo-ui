@@ -97,9 +97,20 @@ is archived or deleted, the shared review is excluded from automatic context.
 When generation details are available, managed subagent tokens appear
 separately. Otherwise the parent turn total already includes them.
 
-Select Main Agent to replace the project tree with **Main conversation**,
+On iPhone, tap **Main Agent** on Home to open the conversation. The checklist
+opens the task board and the chart opens daily usage. On iPad the same row
+appears in the sidebar when the window is wide enough. Choose a single day,
+the seven days ending on the selected date, or tasks needing attention across
+all dates. Expand a task to read the result and open its session. In daily
+usage, expand a stage for token details. Settings shows the profile selectors
+and switches. The remaining navigation and history controls below apply to
+Desktop and Web.
+
+On Desktop and Web, select Main Agent to replace the project tree with **Main conversation**,
 **Task board** and **Usage**. The sidebar keeps its width. Home returns to the
 workbench. On narrow Web screens, open the navigation from the title bar.
+
+Switching between conversation, board and usage preserves the selected dates, board filters and expanded details while the host stays open.
 
 The board opens on the last seven days of registrations and revisions.
 Use the period menu for 30 days or **Single day**. Single day reveals the

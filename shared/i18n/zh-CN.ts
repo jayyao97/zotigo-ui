@@ -608,6 +608,7 @@ export const zhCN: Record<MessageKey, Message> = {
   "app.retry": "重试 {p0}",
   "app.newSessionIn": "在 {p0} 中新建会话",
   "app.retryWorkspace": "重试工作区",
+  "mobile.mainUnsupported": "请更新此主机的 daemon 以查看主助手报表。",
   "main.enable": "启用主助手",
   "main.enableHelp": "主会话提问时会带上本机其他工作区的近期对话节选。关闭时一并停用摘要和评估，已派发的工作继续执行。",
   "main.profile": "主会话 Profile",

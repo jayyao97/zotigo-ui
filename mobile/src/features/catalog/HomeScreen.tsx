@@ -1,3 +1,4 @@
+import { MainEntry } from "../main/MainScreens";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../../platform/i18n";
 import Bell from "lucide-react-native/icons/bell";
@@ -429,6 +430,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           label={activity ? t("mobileUi.exitActivity") : t("recentSessions.title")}
           onPress={() => switchView(!activity)} />
       </View>
+      {!activity && !query && <MainEntry />}
       {activity && (
         <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, gap: space.sm }}>
           <Text accessibilityRole="header" style={{ ...type.title, color: colors.text, flex: 1 }}>{t("recentSessions.title")}</Text>

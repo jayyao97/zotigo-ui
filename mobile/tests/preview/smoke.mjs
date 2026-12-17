@@ -90,6 +90,15 @@ try {
   // The fixture remembers Home as the last device, so launch connects directly.
   await bodyIncludes('Home: Multi-host mobile architecture'); await shot('01-home');
   checks.push('Last-used device connects on launch and Home renders populated data');
+  await click('Task board'); await bodyIncludes('Execution failed'); await click('Check release evidence');
+  await bodyIncludes('The iPad test log is missing'); await shot('main-board');
+  await click('Open session for Check release evidence'); await back();
+  await bodyIncludes('The iPad test log is missing'); await back();
+  await click('Main Agent usage'); await bodyIncludes('2,880'); await click('Foreground inference'); await shot('main-usage');
+  await click('Previous day'); await bodyIncludes('No usage recorded'); await click('Today'); await bodyIncludes('2,880'); await back();
+  await click('Settings'); await click('Main Agent'); await bodyIncludes('Review results automatically');
+  await shot('main-settings'); await back(); await back();
+  checks.push('Main Agent keeps board details across session navigation and switches usage days');
   await click('Activity view'); await bodyIncludes('Unread'); await bodyIncludes('Search all sessions');
   await wait(`!document.body.innerText.includes('Fix keyboard safe-area handling · 4')`, 'unpinned Channel hidden by default');
   await click('Channel sessions in activity view'); await click('All sessions');
@@ -746,6 +755,10 @@ try {
   await click('Settings'); await bodyIncludes('Model profiles'); await back(); await delay(500);
   assert.equal(await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/catalog/navigation')`), 0, 'navigating on iPad does not reload the sidebar');
   await shot('13-ipad-sidebar');
+  await click('Task board'); await click('Check release evidence');
+  await bodyIncludes('The iPad test log is missing'); await shot('main-ipad');
+  await click('Main Agent usage'); await bodyIncludes('2,880'); await back();
+  checks.push('iPad sidebar opens the task board and usage in the detail pane');
   await click('Settings'); await click('Files'); await click('README.md'); await bodyIncludes('Zotigo mobile');
   await shot('13-ipad-file'); await click('Edit'); await wait(`${editor}?.value.startsWith('# Zotigo mobile')`, 'iPad source');
   await shot('13-ipad-edit'); await click('Cancel'); await back(); await back();

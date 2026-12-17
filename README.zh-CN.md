@@ -86,7 +86,7 @@ curl -fsSL https://raw.githubusercontent.com/jayyao97/zotigo-ui/master/install.s
 
 ## 功能
 
-- 桌面和 Web 端可[试用主助手](docs/zh-CN/usage.md#主助手试用)。从「设置 → 主助手」按主机启用，主会话可使用跨工作区的近期对话，自动摘要和评估分别开启。通过左栏切换主会话、任务看板和每日用量。
+- 桌面、Web 和 iOS 端可[试用主助手](docs/zh-CN/usage.md#主助手试用)。从「设置 → 主助手」按主机启用，主会话可使用跨工作区的近期对话，自动摘要和评估分别开启。从桌面和 Web 的左栏或移动端首页进入主会话、任务看板和每日用量。
 - 通过「设置 → 归档管理」找回最近 30 天归档的项目、工作区和会话。
 - 来自 daemon 目录的项目、来源和工作区，支持置顶、排序和未读状态。
 - Zotigo 和 Codex 会话，流式展示工具调用、审批、子 Agent、Markdown、Mermaid

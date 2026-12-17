@@ -1,3 +1,4 @@
+import { MainSettingsScreen, MainTasksScreen, MainUsageScreen } from "./features/main/MainScreens";
 import { ModelSettingsScreen } from "./screens/ModelSettingsScreen";
 import { clampSidebarWidth } from "@zotigo/shared/sidebarWidth";
 import { useSidebarWidth } from "./platform/preferences";
@@ -500,6 +501,9 @@ export default function App() {
               component={UsageScreen}
               options={{ title: t("usage.title") }}
             />
+            <Stack.Screen name="MainSettings" component={MainSettingsScreen} options={{ title: t("main.name") }} />
+            <Stack.Screen name="MainTasks" component={MainTasksScreen} options={{ title: t("main.tasks") }} />
+            <Stack.Screen name="MainUsage" component={MainUsageScreen} options={{ title: t("main.usage") }} />
             <Stack.Screen name="Archives" component={ArchiveScreen} options={{ title: t("archives.title") }} />
             <Stack.Screen
               name="DaemonUpdates"

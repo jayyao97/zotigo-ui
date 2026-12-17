@@ -609,6 +609,7 @@ export const en = {
   "app.retry": "Retry {p0}",
   "app.newSessionIn": "New session in {p0}",
   "app.retryWorkspace": "Retry workspace",
+  "mobile.mainUnsupported": "Update this daemon to use Main Agent reports.",
   "main.enable": "Enable Main Agent",
   "main.enableHelp": "Local Main Agent prompts may include recent conversation excerpts from other workspaces on this host. Switching off also disables summaries and reviews. Dispatched work continues.",
   "main.profile": "Main conversation profile",
