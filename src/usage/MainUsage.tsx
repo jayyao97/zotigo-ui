@@ -2,20 +2,13 @@ import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MainDate, useMainDate } from "../MainDate";
 import { systemTimeZone } from "../../shared/usageModel";
-import { contextRunId, mainQuery, mainUsageRows, reviewGroups, type MainOverview } from "../../shared/mainAgent";
+import { mainUsageSum as sum, contextRunId, mainQuery, mainUsageRows, reviewGroups, type MainOverview } from "../../shared/mainAgent";
 import { getLocale, t } from "../../shared/i18n/index";
 import { useClient } from "../ClientContext";
 
 type Rows = ReturnType<typeof mainUsageRows>;
 const stages = ["inference", "execution", "subagent", "context", "review", "classifier", "compaction"] as const;
 const number = (value?: number) => value === undefined ? "—" : value.toLocaleString();
-
-function sum(rows: Rows, get: (row: Rows[number]) => number | undefined, tokens = true) {
-  const values = rows.map(get).filter(value => value !== undefined);
-  if (!values.length) return "—";
-  const partial = values.length < rows.length || (tokens && rows.some(row => row.missing));
-  return (partial ? "≥ " : "") + number(values.reduce((a, b) => a + b, 0));
-}
 
 function Overview({ rows }: { rows: Rows }) {
   return <>

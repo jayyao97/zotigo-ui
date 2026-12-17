@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseMainSettings, parseMainOverview } from "../backend/daemon/mainAgent";
-import { boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, type MainEvent } from "../shared/mainAgent";
+import { taskStatusKey, boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, type MainEvent } from "../shared/mainAgent";
 
 test("board dates stay in the selected window while later revisions own the status", () => {
   const first = "2026-12-14T09:00:00Z";
@@ -167,4 +167,12 @@ test("managed child costs supplement measured generations but never duplicate te
   const data = parseMainOverview({ events: [], turns: [{ ...turn, generations: [main] }, { ...turn, id: "legacy" }] });
   const rows = mainUsageRows(data);
   assert.deepEqual(rows.map(r => [r.stage, r.cost.usage?.total_tokens]), [["inference", 100], ["subagent", 400], ["inference", 500]]);
+});
+
+test("a receipt recorded without review still reports execution failure or interruption", () => {
+  const event: MainEvent = { id: "event", title: "Publish", task: "task", created: "2026-12-17T09:00:00Z",
+    review: {}, retries: 0, state: "recorded", outcome: "turn_failed" };
+  assert.equal(taskStatusKey(event), "main.executionFailed");
+  assert.equal(taskStatusKey({ ...event, outcome: "turn_interrupted" }), "main.executionInterrupted");
+  assert.equal(taskStatusKey({ ...event, outcome: "turn_completed" }), "main.state.recorded");
 });

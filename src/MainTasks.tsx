@@ -2,7 +2,7 @@ import { Archive, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleAlert, Ci
 import { useEffect, useRef, useState } from "react";
 import type { ClientApi } from "../shared/clientTypes";
 import { getLocale, t } from "../shared/i18n/index";
-import { boardColumn, boardColumns, mainQuery, mainUsageRows, taskCards, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
+import { boardColumn, boardColumns, mainQuery, mainUsageRows, taskCards, taskStatusKey, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
 import { formatLongDate, systemTimeZone, todayIn } from "../shared/usageModel";
 import { MainDate, useMainDate } from "./MainDate";
 
@@ -95,14 +95,6 @@ function TaskHistory({ client, card, onOpen }: { client: BoardClient; card: Task
 
 const columnIcons = { progress: CircleDashed, attention: CircleAlert, results: Inbox, closed: Archive };
 
-function receiptLabel(item: MainEvent) {
-  if (item.outcome === "turn_failed") return t("main.executionFailed");
-  if (item.outcome === "turn_interrupted") return t("main.executionInterrupted");
-  if (item.activity) return t(`main.activity.${item.activity}`);
-  if (item.verdict) return t(`main.verdict.${item.verdict}`);
-  return t(`main.state.${item.state}`);
-}
-
 function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardClient; onOpen: Open; byDate: boolean }) {
   const [history, setHistory] = useState(false);
   const created = new Date(card.created);
@@ -110,7 +102,7 @@ function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardC
   const item = card.events.find(e => boardColumn(e) === card.column) ?? card.events[0];
   const title = v?.goal || item?.title;
   const status = !item ? t(v?.state === "active" ? "main.awaiting" : v?.state === "closed" ? "main.closedTask" : "main.state.cancelled")
-    : v?.notify && card.column === "attention" && boardColumn(item) === "results" ? t("main.completionAlert") : receiptLabel(item);
+    : v?.notify && card.column === "attention" && boardColumn(item) === "results" ? t("main.completionAlert") : t(taskStatusKey(item));
   const preview = item?.summary || (v?.acceptance ? t("main.criteria") + " · " + v.acceptance : "");
   const target = card.events.length === 1 ? item?.target : undefined;
   const Icon = columnIcons[card.column];

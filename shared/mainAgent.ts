@@ -152,6 +152,15 @@ export function boardColumn(event: MainEvent): typeof boardColumns[number] {
   return event.state === "reviewed" || event.state === "recorded" ? "results" : "progress";
 }
 
+// A stored receipt describes the review pipeline. Its executor can still have failed.
+export function taskStatusKey(event: MainEvent) {
+  if (event.outcome === "turn_failed") return "main.executionFailed";
+  if (event.outcome === "turn_interrupted") return "main.executionInterrupted";
+  if (event.activity) return `main.activity.${event.activity}` as const;
+  if (event.verdict) return `main.verdict.${event.verdict}` as const;
+  return `main.state.${event.state}` as const;
+}
+
 export interface TaskCard {
   id: string;
   created: string;
@@ -189,4 +198,12 @@ export function taskCards(data: MainOverview, range?: MainQuery): TaskCard[] {
     if (card.current?.notify && card.column === "results") card.column = "attention";
   }
   return [...cards.values()].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+}
+
+type Rows = ReturnType<typeof mainUsageRows>;
+export function mainUsageSum(rows: Rows, get: (row: Rows[number]) => number | undefined, tokens = true) {
+  const values = rows.map(get).filter(value => value !== undefined);
+  if (!values.length) return "—";
+  const partial = values.length < rows.length || (tokens && rows.some(row => row.missing));
+  return (partial ? "≥ " : "") + values.reduce((a, b) => a + b, 0).toLocaleString();
 }
