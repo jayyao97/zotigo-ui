@@ -2,7 +2,7 @@
 
 # Source installation
 
-The [Main Agent preview](usage.md#main-agent-preview) requires a compatible daemon on each host. On iPhone and iPad, install the updated app separately. Update the daemon before enabling the preview.
+The [Main Agent preview](usage.md#main-agent-preview) requires a compatible daemon on each host. On iPhone and iPad, install the updated app separately. Update the daemon before enabling the preview. Each client stores the launch preference separately for each host. The preference requires only a client update.
 
 The UI installer builds Desktop (default) or Web, and installs the matching local `zotigod` by running the daemon repository's own installer. Both clients can also connect to saved remote daemons; see [Hosts](usage.md#hosts).
 

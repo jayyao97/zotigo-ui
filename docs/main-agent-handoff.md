@@ -44,6 +44,7 @@ data without a live provider.
 | --- | --- | --- |
 | Defaults | Start on an older daemon, then a compatible daemon with all flags off | No assistant shortcut. Compatible host offers Settings. Ordinary sessions work and produce no automatic reviews. |
 | Settings | Choose a global profile, enable the assistant, open it twice | One protected session on this host. Summary and review stay off until separately enabled. |
+| Startup | Relaunch with the assistant enabled, then with **Open Main Agent on launch** off. Select a project during a slow connection. | Main conversation opens once with the sidebar visible at regular widths. Back on iPhone reveals Home. Opting out restores normal startup. Late replies respect user navigation. |
 | macOS | Resize, enter full screen, navigate with keyboard, hide and reopen the window | Native controls remain reachable. Board filters, expanded cards and usage day survive tab changes. Hidden reports stop polling. |
 | iPhone | Open Home, task detail, execution session and go back. Repeat with larger text and VoiceOver | Status and next action are readable. Back restores the board. Keyboard leaves the composer reachable. |
 | iPad | Use sidebar shortcuts, resize across compact and regular widths, rotate and use Split View | Detail navigation works with touch and hardware keyboard. Drafts and the selected host survive resizing. |

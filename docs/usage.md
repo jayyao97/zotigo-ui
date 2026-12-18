@@ -64,9 +64,7 @@ cannot use remote profiles.
 
 ## Main Agent preview
 
-Open **Settings → Main Agent** on a compatible host. All three switches default
-to off. Choose a global profile or keep the global default. Opening the
-shortcut creates one dedicated project, workspace and native conversation.
+Open **Settings → Main Agent** on a compatible host. Main Agent, automatic summaries and automatic review all default to off. Choose a global profile or keep the global default. The first launch creates one dedicated project, workspace and native conversation.
 Change its profile in the composer afterwards. Ordinary session completion
 does not trigger review. Tracked results appear on the board without a model
 call by default. Opt into automatic review for newly registered tasks only.
@@ -97,18 +95,26 @@ is archived or deleted, the shared review is excluded from automatic context.
 When generation details are available, managed subagent tokens appear
 separately. Otherwise the parent turn total already includes them.
 
-On iPhone, tap **Main Agent** on Home to open the conversation. The checklist
-opens the task board and the chart opens daily usage. On iPad the same row
-appears in the sidebar when the window is wide enough. Choose a single day,
-the seven days ending on the selected date, or tasks needing attention across
-all dates. Expand a task to read the result and open its session. In daily
-usage, expand a stage for token details. Settings shows the profile selectors
-and switches. The remaining navigation and history controls below apply to
-Desktop and Web.
+On startup, a client that restores a host with Main Agent enabled opens the
+main conversation. The first open can create it without sending a prompt.
+Turn off **Settings → Main Agent → Open Main Agent on launch** to restore
+the previous Desktop or Web view, or to start on Home on iOS. The preference
+applies to this client and host. Switching hosts, reconnecting or returning
+from another screen does not trigger automatic navigation.
 
-On Desktop and Web, select Main Agent to replace the project tree with **Main conversation**,
-**Task board** and **Usage**. The sidebar keeps its width. Home returns to the
-workbench. On narrow Web screens, open the navigation from the title bar.
+On iPhone and compact iPad windows, tap Back from the main conversation to
+reach the project list. The checklist in the conversation header opens tasks.
+On Home or in the wide iPad sidebar, tap **Main Agent** above search to
+return to chat. The checklist and chart alongside it open tasks and daily
+usage. Choose a single day, the seven days ending on that day, or tasks
+needing attention across all dates. Expand a task to see its result and open
+its session. Expand a usage stage to see token details.
+
+On Desktop and Web, select the first icon in the left toolbar to open
+**Main Agent**. Use the title bar to switch between chat, **Task board**
+and **Usage**. Select a session directly in the project tree to continue
+working there. On narrow Web screens, open the sidebar from the title bar.
+The following report controls apply to Desktop and Web.
 
 Switching between conversation, board and usage preserves the selected dates, board filters and expanded details while the host stays open.
 
