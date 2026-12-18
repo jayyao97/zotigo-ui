@@ -26,7 +26,7 @@ export function HostPicker({
   onManage?: () => void;
   /** Runs instead of opening the switcher, e.g. to leave a detail screen first. */
   beforeOpen?: () => void;
-  onConnect: (client: DaemonClient) => void;
+  onConnect: (client: DaemonClient, restored?: boolean) => void;
 }) {
   useLocale();
   const { list, ready, error } = useHostList();
@@ -42,7 +42,7 @@ export function HostPicker({
       .get(lastHostKey)
       .then((last) => {
         const host = list.find((h) => h.id === last) ?? (list.length === 1 ? list[0] : undefined);
-        if (host && active) void switcher.select(host, onConnect);
+        if (host && active) void switcher.select(host, next => onConnect(next, true));
       })
       .catch(() => {});
     return () => {

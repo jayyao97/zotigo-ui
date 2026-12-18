@@ -84,10 +84,23 @@ async function bodyIncludes(text) { await wait(`document.body.innerText.includes
 try {
   await call('Runtime.enable'); await call('Page.enable');
   await call('Emulation.setDeviceMetricsOverride', { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
+  const home = new URL(address);
+  home.searchParams.set("home", "");
+  await call('Page.navigate', { url: home.href });
+  await bodyIncludes('Home: Multi-host mobile architecture');
+  await bodyIncludes('Main Agent');
+  await delay(500);
+  assert.equal(await evaluate("document.body.innerText.includes('The iPad split view needs one more check')"), false);
+  await click('Main Agent'); await bodyIncludes('The iPad split view needs one more check');
+  checks.push('With automatic launch off, Home still offers manual access to Main Agent');
   await call('Page.navigate', { url: address });
   await call('Page.bringToFront');
   await wait(`typeof __ZOTIGO_PREVIEW__ !== 'undefined'`);
-  // The fixture remembers Home as the last device, so launch connects directly.
+  // The remembered host advertises Main Agent. Compact screens keep Home under chat.
+  await bodyIncludes('The iPad split view needs one more check'); await shot('main-start-phone');
+  await click('Task board'); await bodyIncludes('Execution failed'); await back();
+  await bodyIncludes('The iPad split view needs one more check'); await back();
+  checks.push('Phone opens Main Agent once, links to tasks and returns to Home');
   await bodyIncludes('Home: Multi-host mobile architecture'); await shot('01-home');
   checks.push('Last-used device connects on launch and Home renders populated data');
   await click('Task board'); await bodyIncludes('Execution failed'); await click('Check release evidence');
@@ -715,6 +728,7 @@ try {
   // navigation and conversation scrolling keep their original list sizes.
   await evaluate(`__ZOTIGO_PREVIEW__.reset(); __ZOTIGO_PREVIEW__.resetStorage(); true`);
   await call('Page.navigate', { url: address });
+  await bodyIncludes('The iPad split view needs one more check'); await back();
   await bodyIncludes('Home: Multi-host mobile architecture');
   await click('Home: Multi-host mobile architecture'); await bodyIncludes('Approval required');
   await click('Conversation details'); await click('Notifications');
@@ -750,6 +764,8 @@ try {
   await call('Page.navigate', { url: address });
   await wait(`typeof __ZOTIGO_PREVIEW__ !== 'undefined'`);
   await bodyIncludes('Home: Multi-host mobile architecture'); await delay(1000);
+  await bodyIncludes('The iPad split view needs one more check'); await shot('main-start-ipad');
+  checks.push('iPad opens the same conversation with the project list still visible');
   await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/catalog/navigation')`);
   await click('Implement persistent drafts'); await delay(800); await back(); await delay(500);
   await click('Settings'); await bodyIncludes('Model profiles'); await back(); await delay(500);

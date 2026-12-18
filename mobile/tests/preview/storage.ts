@@ -21,6 +21,9 @@ const data = new Map<string, string>(
         ["zotigo.mobile.hosts.v1", JSON.stringify(fixtureHosts)],
       ],
 );
+if (!empty && typeof location !== "undefined" && new URLSearchParams(location.search).has("home")) {
+  data.set("zotigo.mobile.mainLaunch.preview-home", "home");
+}
 const credentials = new Map<string, string>(
   empty ? [] : fixtureHosts.map((host) => ["host." + host.id, "fixture-token"]),
 );

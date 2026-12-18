@@ -66,6 +66,10 @@ function usePreference(key: string) {
   }
   return { value, loaded, ready: ready && !saving, error, save };
 }
+export function useMainLaunchPreference(host: string) {
+  const pref = usePreference("zotigo.mobile.mainLaunch." + host);
+  return { ...pref, enabled: pref.value !== "home", setEnabled: (on: boolean) => pref.save(on ? "main" : "home") };
+}
 export function useThinkingDisplay() {
   const pref = usePreference(thinkingDisplayStorageKey);
   return {

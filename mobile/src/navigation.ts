@@ -2,7 +2,7 @@ export type Routes = {
   Home: undefined;
   Project: { id: string; title: string };
   Workspace: { id: string; title: string };
-  Conversation: { id: string; title: string };
+  Conversation: { id: string; title: string; main?: boolean };
   NewSession: { workspaceId?: string; directory?: string };
   Files: { path?: string; baseFile?: string; sessionId?: string; open?: boolean };
   Settings: undefined;

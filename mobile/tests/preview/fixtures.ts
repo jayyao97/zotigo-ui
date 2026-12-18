@@ -512,6 +512,15 @@ function makeHost(work: boolean): HostState {
       archived: false,
     });
   }
+  if (!work) {
+    const assistant = sessions.get("session-13")!;
+    assistant.title = "Main Agent";
+    assistant.runtime = { ...assistant.runtime, agent: "zotigo", state: "running", model: "preview" };
+    assistant.items = [
+      display(1, "user_message", { content: [{ type: "text", text: "What is left for this release?" }] }),
+      display(2, "assistant_message", { content: [{ type: "text", text: "The iPad split view needs one more check. I’ll track the test log and follow up when it arrives." }] }),
+    ];
+  }
   return {
     main: { enabled: !work, initial_profile: "", current_profile: "", review_enabled: false,
       review_profile: "", context_enabled: false, context_profile: "" },
@@ -782,7 +791,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     return envelope(host.main);
   }
   if (key === "home" && path === "/main-agent" && host.main.enabled) {
-    if (method === "POST") return envelope({ session_id: "session-shared" });
+    if (method === "POST") return envelope({ session_id: "session-13" });
     const view = url.searchParams.get("view");
     const stamp = new Date().toISOString();
     if ((url.searchParams.get("until") ?? stamp) < stamp) return envelope({ view, events: [], turns: [] });
