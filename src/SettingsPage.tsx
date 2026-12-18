@@ -19,6 +19,8 @@ import type { AgentCatalogEntry } from "../shared/zotigod";
 import { ModelFavoritesProvider } from "./modelFavorites";
 import { FavoriteModelSettings } from "./FavoriteModelSettings";
 import { Archive, ArrowLeft, Settings, Server, RefreshCw, ChartColumn } from "lucide-react";
+import { MainAgentSettings } from "./MainAgentSettings";
+import { MainUsage } from "./usage/MainUsage";
 import { UsageSettings } from "./usage/UsageSettings";
 import type { ThinkingDisplayMode } from "./thinkingDisplay";
 
@@ -86,7 +88,19 @@ export function SettingsPage({
     return () => window.removeEventListener("keydown", handleEscape);
   }, [onBack]);
   const locale = useLocale();
-  const { kind } = useClient();
+  const { kind, api } = useClient();
+  const [mainEnabled, setMainEnabled] = useState(false);
+  const [mainConfigurable, setMainConfigurable] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void api.getDaemonFeatures?.().then(features => {
+      if (!current) return;
+      setMainEnabled(features.includes("main_agent"));
+      setMainConfigurable(features.includes("main_agent_settings"));
+      if (!features.includes("main_agent") && !features.includes("main_agent_settings")) setPage(page => page === "main-usage" ? "usage" : page);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [api]);
   // Host-scoped pages start on the workbench's host; each picker then moves independently.
   const knownHost = (id: string) => hosts.some(host => host.id === id) ? id : "local";
   const [requestedModelHost, setModelHost] = useState(activeHost);
@@ -98,7 +112,7 @@ export function SettingsPage({
   const [modelEditing, setModelEditing] = useState(false);
   const [profileRevision, setProfileRevision] = useState(0);
   useEffect(() => { if (modelHost !== requestedModelHost) setModelHost(modelHost); }, [modelHost, requestedModelHost]);
-  const [page, setPage] = useState<"general" | "models" | "usage" | "archives" | "updates">(initialPage);
+  const [page, setPage] = useState<"general" | "models" | "usage" | "main-usage" | "archives" | "updates">(initialPage);
   // An archive toast can be opened after the settings shortcut.
   useEffect(() => setPage(initialPage), [initialPage]);
   const hostLabel = (id: string) => {
@@ -124,6 +138,7 @@ export function SettingsPage({
           </button>
           <button type="button" className={`settings-nav-item ${page === "models" ? "is-active" : ""}`} aria-current={page === "models" ? "page" : undefined} onClick={() => setPage("models")}><Server size={16}/><span>{t("models.title")}</span></button>
           <button type="button" className={`settings-nav-item ${page === "usage" ? "is-active" : ""}`} aria-current={page === "usage" ? "page" : undefined} onClick={() => setPage("usage")}><ChartColumn size={16}/><span>{t("usage.title")}</span></button>
+          {(mainEnabled || mainConfigurable) && <button type="button" className={`settings-nav-item ${page === "main-usage" ? "is-active" : ""}`} aria-current={page === "main-usage" ? "page" : undefined} onClick={() => setPage("main-usage")}><ChartColumn size={16}/><span>{t(mainConfigurable ? "main.name" : "main.usage")}</span></button>}
           <button type="button" className={`settings-nav-item ${page === "archives" ? "is-active" : ""}`} aria-current={page === "archives" ? "page" : undefined} onClick={() => setPage("archives")}><Archive size={16}/><span>{t("archives.title")}</span></button>
           <button type="button" className={`settings-nav-item ${page === "updates" ? "is-active" : ""}`} aria-current={page === "updates" ? "page" : undefined} onClick={() => setPage("updates")}><RefreshCw size={16}/><span>{t("updates.title")}</span></button>
         </nav>
@@ -135,7 +150,7 @@ export function SettingsPage({
             picker={<select className="settings-page-header-select" aria-label={t("settings.targetHost")} value={archiveTarget} onChange={e => setArchiveHost(e.target.value)}>{hostOptions}</select>}
             onChanged={archiveTarget === activeHost ? onArchiveChanged : undefined}
             onOpen={archiveTarget === activeHost && onOpenSession ? item => onOpenSession(item.id, item.kind) : undefined}
-          /> : page === "updates" ? <UpdateSettings api={updateApi} hosts={hosts} activeHost={activeHost}/> : page === "usage" ? <UsageSettings
+          /> : page === "updates" ? <UpdateSettings api={updateApi} hosts={hosts} activeHost={activeHost}/> : page === "main-usage" && mainConfigurable ? <MainAgentSettings key={activeHost} hostId={activeHost} hostName={hostName} onOpenSession={onOpenSession} /> : page === "main-usage" ? <MainUsage hostName={hostName} onOpenSession={onOpenSession} /> : page === "usage" ? <UsageSettings
             hostId={usageHost}
             hostName={hostLabel(usageHost)}
             hostPicker={<select className="settings-page-header-select" aria-label={t("usage.host")} title={hosts.find(host => host.id === usageHost)?.baseUrl} value={usageHost} onChange={event => setUsageHost(event.target.value)}>{hostOptions}</select>}

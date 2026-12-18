@@ -1,3 +1,4 @@
+import { MainSettingsScreen, MainTasksScreen, MainUsageScreen } from "./features/main/MainScreens";
 import { ModelSettingsScreen } from "./screens/ModelSettingsScreen";
 import { clampSidebarWidth } from "@zotigo/shared/sidebarWidth";
 import { useSidebarWidth } from "./platform/preferences";
@@ -9,6 +10,7 @@ import SquarePen from "lucide-react-native/icons/square-pen";
 import MessageSquare from "lucide-react-native/icons/message-square";
 import Settings from "lucide-react-native/icons/settings";
 import Search from "lucide-react-native/icons/search";
+import ListChecks from "lucide-react-native/icons/list-checks";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
 import { emitConversationHeaderAction } from "./features/conversation/headerActions";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +32,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import type { DaemonClient } from "./core/client";
 import type { Routes } from "./navigation";
-import { DaemonContext } from "./platform/context";
+import { DaemonContext, MainLaunchContext } from "./platform/context";
 import { AlwaysVisibleContext } from "./platform/visibility";
 import { DeviceSwitchContext, useDeviceSwitchRoot } from "./platform/useDeviceSwitch";
 import { IconButton, Action, EmptyState, colors } from "./components/ui";
@@ -225,7 +227,9 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [archived]);
   useEffect(() => () => client?.dispose(), [client]);
-  const connect = (next: DaemonClient) => {
+  const launch = useRef<DaemonClient | null>(null);
+  const connect = (next: DaemonClient, restored = false) => {
+    launch.current = restored ? next : null;
     client?.dispose();
     setClient(next);
   };
@@ -236,14 +240,17 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="light" />
       <DeviceSwitchContext.Provider value={deviceSwitch}>
+      <MainLaunchContext.Provider value={launch}>
       <DaemonContext.Provider value={client}>
         <NavigationContainer
           key={client?.connection.id ?? "no-device"}
+          onStateChange={state => { if (state && state.index > 0) launch.current = null; }}
           theme={theme}
         >
           <Stack.Navigator
             layout={({ children, state, descriptors }) => (
-              <View style={{ flex: 1, backgroundColor: colors.background, overflow: "hidden" }}>
+              <View style={{ flex: 1, backgroundColor: colors.background, overflow: "hidden" }}
+                onStartShouldSetResponderCapture={() => { launch.current = null; return false; }}>
                 <Animated.View
                   key="sidebar"
                   style={{
@@ -385,9 +392,17 @@ export default function App() {
               // them out once, and long titles truncate against them. On iOS
               // they are native bar items, which UIKit sizes itself; a custom
               // React view in the bar was measured and resized on each switch.
-              options={({ route }) => ({
+              options={({ route, navigation }) => ({
                 title: route.params.title,
                 unstable_headerRightItems: () => [
+                  ...(!wide && route.params.main ? [{
+                    type: "button" as const,
+                    label: t("main.tasks"),
+                    icon: { type: "sfSymbol" as const, name: "checklist" as const },
+                    tintColor: colors.text,
+                    identifier: "main-tasks",
+                    onPress: () => navigation.navigate("MainTasks"),
+                  }] : []),
                   {
                     type: "button",
                     label: t("conversationFind.searchConversation"),
@@ -408,6 +423,8 @@ export default function App() {
                 // Web preview (and any platform without native items).
                 headerRight: () => (
                   <View style={{ flexDirection: "row" }}>
+                    {!wide && route.params.main && <IconButton icon={ListChecks} label={t("main.tasks")}
+                      onPress={() => navigation.navigate("MainTasks")} />}
                     <IconButton
                       icon={Search}
                       label={t("conversationFind.searchConversation")}
@@ -500,6 +517,9 @@ export default function App() {
               component={UsageScreen}
               options={{ title: t("usage.title") }}
             />
+            <Stack.Screen name="MainSettings" component={MainSettingsScreen} options={{ title: t("main.name") }} />
+            <Stack.Screen name="MainTasks" component={MainTasksScreen} options={{ title: t("main.tasks") }} />
+            <Stack.Screen name="MainUsage" component={MainUsageScreen} options={{ title: t("main.usage") }} />
             <Stack.Screen name="Archives" component={ArchiveScreen} options={{ title: t("archives.title") }} />
             <Stack.Screen
               name="DaemonUpdates"
@@ -509,6 +529,7 @@ export default function App() {
           </Stack.Navigator>
         </NavigationContainer>
       </DaemonContext.Provider>
+      </MainLaunchContext.Provider>
       </DeviceSwitchContext.Provider>
     </SafeAreaProvider>
   );

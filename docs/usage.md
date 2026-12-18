@@ -62,6 +62,103 @@ authentication are separate.
 Older clients ignore the saved-host fields and leave `hosts.json` in place; they
 cannot use remote profiles.
 
+## Main Agent preview
+
+Open **Settings → Main Agent** on a compatible host. Main Agent, automatic summaries and automatic review all default to off. Choose a global profile or keep the global default. The first launch creates one dedicated project, workspace and native conversation.
+Change its profile in the composer afterwards. Ordinary session completion
+does not trigger review. Tracked results appear on the board without a model
+call by default. Opt into automatic review for newly registered tasks only.
+Choose a separate review profile or follow the main conversation. Switching
+off Main Agent also disables summaries and reviews. Changes persist on this host without
+a restart. History and previously dispatched work remain.
+
+When you send a new local message, Main Agent can see recent excerpts from
+other active workspaces on this daemon, including sessions you started
+yourself. The daemon uses the latest completed, failed or interrupted turn.
+Channel sessions, archived sessions and internal reviews are excluded.
+This lookup starts no new turn and creates no task. Excerpts can contain
+private text and count toward the main model's input.
+
+**Update session summaries automatically** is optional. After 30 seconds of
+inactivity, the summary profile receives the previous summary and a bounded
+selection of new dialogue. It defaults to the main profile. No historical
+batch is started on opt-in. Stopping summaries preserves existing summaries.
+Daily usage shows summary calls separately and estimates injected context
+at four bytes per token once per turn. Repeated requests can include it again.
+After a crash, unfinished summaries appear on their start day as interrupted
+with unknown charges. The daemon does not retry them automatically.
+
+The dedicated project and workspace are protected from deletion, even while
+Main Agent is off. Already queued or admitted delegations continue after
+permission checks. Unreadable tasks fail individually. If a source session
+is archived or deleted, the shared review is excluded from automatic context.
+When generation details are available, managed subagent tokens appear
+separately. Otherwise the parent turn total already includes them.
+
+On startup, a client that restores a host with Main Agent enabled opens the
+main conversation. The first open can create it without sending a prompt.
+Turn off **Settings → Main Agent → Open Main Agent on launch** to restore
+the previous Desktop or Web view, or to start on Home on iOS. The preference
+applies to this client and host. Switching hosts, reconnecting or returning
+from another screen does not trigger automatic navigation.
+
+On iPhone and compact iPad windows, tap Back from the main conversation to
+reach the project list. The checklist in the conversation header opens tasks.
+On Home or in the wide iPad sidebar, tap **Main Agent** above search to
+return to chat. The checklist and chart alongside it open tasks and daily
+usage. Choose a single day, the seven days ending on that day, or tasks
+needing attention across all dates. Expand a task to see its result and open
+its session. Expand a usage stage to see token details.
+
+On Desktop and Web, select the first icon in the left toolbar to open
+**Main Agent**. Use the title bar to switch between chat, **Task board**
+and **Usage**. Select a session directly in the project tree to continue
+working there. On narrow Web screens, open the sidebar from the title bar.
+The following report controls apply to Desktop and Web.
+
+Switching between conversation, board and usage preserves the selected dates, board filters and expanded details while the host stays open.
+
+The board opens on the last seven days of registrations and revisions.
+Use the period menu for 30 days or **Single day**. Single day reveals the
+calendar, previous and next day buttons, and **Today**. Switch between
+**By status** and **By day** without changing the date or status filter.
+Each card shows current status. Its date follows the last registration or
+revision within the selected period, even if the task changed later.
+Expand a task to see its full goal, criteria and individual session results.
+**All alerts** temporarily ignores both filters. Select it again to restore them. A reviewed task still needs verification. Select a linked
+task to inspect its session or handle approvals. Queue-mode results appear here without taking
+over the conversation. A review can draw on the handoff, callback and recent
+dialogue sent to the selected review profile. Verify outcomes in the
+original session before accepting the work.
+
+A card groups deliveries for one goal. Ask the assistant to review related
+work together and specify the evidence you need. Correct a goal in chat to
+start a new version. Earlier results stay in **History and usage** along
+with instruction excerpts, callbacks, execution IDs and linked token counts.
+While expanded, history refreshes with the board, including work that finishes
+after a revision. A ≥ sign marks partial token counts.
+A revision alone sends no new work. Cancelling tracking leaves accepted work
+running. The task host stores instruction excerpts. Reviews can send goals
+and acceptance criteria to the selected profile.
+
+The badge counts tasks needing attention, including requested completion
+alerts. **All alerts** looks across dates. A session can be waiting for
+approval or a reply on another input. Open it to check. Ask the assistant
+to close the task after verification. A shared turn can appear on more than
+one card. Use daily totals to avoid counting it twice.
+
+Open **Usage** in Main Agent or **Settings → Main Agent**. Select a date
+or step between days in the displayed client time zone. Each foreground turn,
+delegated turn and review is attributed to its own completion day. Older
+execution receipts fall back to the time their watch fired.
+Compare foreground inference, delegation, review, approval classification
+and compaction. Expand a turn to see model, first-text latency (including
+approval waits), queue delay and batch references. Execution turns and
+review batches count once. Reasoning tokens are included in output when
+reported. A dash means unknown or unavailable. ≥ indicates a partial value.
+These counts overlap host usage. External runtimes and transport retries
+can limit coverage. The page does not estimate currency amounts.
+
 ## Workspace session order
 
 Drag a session onto another row to reorder it, or onto its workspace title to move it to the top. The sidebar shows the new order as soon as you drop it.

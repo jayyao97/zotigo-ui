@@ -46,6 +46,8 @@ Tokens use SecureStore; device metadata and drafts use AsyncStorage. Drafts are 
 
 ## Features and limits
 
+On supported hosts, enable [Main Agent](../docs/usage.md#main-agent-preview) in Settings. The remembered host opens the main conversation on launch unless you turn off **Open Main Agent on launch**. Tap Back on iPhone to reach Home. Home and the iPad sidebar provide conversation, task board and daily usage shortcuts.
+
 Tap the bell beside the device name on iPhone Home or in the iPad sidebar to see unread sessions and the last seven days of activity across projects. Tap the bell again to return to projects. **Search all sessions** opens the full catalog search. The Channel filter defaults to pinned sessions and is saved locally for each device connection.
 
 The app supports project and workspace management, source registration, session search, streaming conversations, image/file attachments, inline skills, approvals, interactive questions, session controls, and remote text-file editing. Settings expose daemon health, runtimes, model favorites, translation language/profile, and the default Queue/Steer send mode. Channels support browsing, navigation to associated sessions, and connection/conversation approval policies. Sessions share daemon read state across clients and show user-message timestamps. These server-backed controls require a daemon version supporting the corresponding fields and endpoints.

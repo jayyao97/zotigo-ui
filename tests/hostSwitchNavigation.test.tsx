@@ -247,6 +247,7 @@ function installDom() {
   const replacements = {
     window: dom.window,
     Window: dom.window.Window,
+    CSS: { escape: (id: string) => id },
     document: dom.window.document,
     Node: dom.window.Node,
     Event: dom.window.Event,
@@ -1332,5 +1333,146 @@ test("a short transcript can load deferred history without scrolling", async () 
     assert.deepEqual(pages, [3]);
     assert.match(document.body.textContent!, /Earlier answer[\s\S]*Latest answer/);
     assert.equal(document.querySelector(".history-pagination"), null);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+function mainStartFixture() {
+  const created_at = "2026-01-01T00:00:00Z";
+  const ids = ["work", "sess_main_agent"];
+  const client = hostClient(false, { ...emptyState, selectedConversationId: "work",
+    conversations: ids.map(id => ({ id, title: id, project_id: null, workspace_id: null, created_at, updated_at: created_at })),
+    bindings: ids.map(id => ({ conversation_id: id, daemon_session_id: id, state: "running" as const, created_at })),
+  });
+  let opened = 0;
+  client.api.getDaemonFeatures = async () => ["main_agent", "main_agent_settings"];
+  client.api.mainSettings = async () => ({ enabled: true, initial_profile: "", current_profile: "default", review_enabled: false, review_profile: "" });
+  client.api.mainOverview = async () => ({ events: [], turns: [] });
+  client.api.openMainAgent = async () => { opened++; return ids[1]; };
+  client.api.listSessionItems = async () => ({ items: [], next_cursor: "", prev_cursor: "", has_more: false });
+  client.api.listQueuedInputs = async () => [];
+  return { ...client, opened: () => opened };
+}
+
+test("Main Agent starts in the existing workbench and Home restores the prior conversation", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  const root = await mountHostShell(client.api);
+  try {
+    assert.equal(client.opened(), 1);
+    assert.ok(document.querySelector(".main-mode"));
+    assert.equal(document.querySelector(".utility-nav button")?.getAttribute("aria-label"), "Main Agent");
+    assert.ok(document.querySelector(".sidebar-lower-stack"));
+    await act(async () => click(document.querySelector('.main-navigation button[aria-label="Task board"]')!));
+    assert.ok(document.querySelector(".main-board"));
+    assert.ok(document.querySelector(".sidebar-new-session"));
+    await act(async () => click(document.querySelector('.utility-nav [aria-label="Home"]')!));
+    assert.equal(document.querySelector(".main-mode"), null);
+    assert.equal((await client.api.getDesktopState()).selectedConversationId, "work");
+    await act(async () => window.dispatchEvent(new window.Event("focus")));
+    assert.equal(client.opened(), 1);
+    await act(async () => click(document.querySelector('[aria-label="Main Agent"]')!));
+    assert.ok(document.querySelector(".main-mode"));
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("opening Main Agent keeps the user's recent sessions sidebar and saved preference", async () => {
+  const restore = installDom();
+  localStorage.setItem("zotigo:sidebar-recent", "true");
+  const client = mainStartFixture();
+  const root = await mountHostShell(client.api);
+  try {
+    assert.ok(document.querySelector(".main-mode"));
+    assert.equal(document.querySelector(".recent-sessions-toggle")?.getAttribute("aria-pressed"), "true");
+    assert.equal(localStorage.getItem("zotigo:sidebar-recent"), "true");
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("a late feature response cannot take over after the user starts typing", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  let ready!: (features: string[]) => void;
+  client.api.getDaemonFeatures = () => new Promise(resolve => { ready = resolve; });
+  const root = await mountHostShell(client.api);
+  try {
+    await act(async () => {
+      document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "a", bubbles: true }));
+      ready(["main_agent", "main_agent_settings"]);
+    });
+    assert.equal(client.opened(), 0);
+    assert.ok(document.querySelector('.utility-nav [aria-label="Main Agent"]'));
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("the local launch preference preserves the restored selection without disabling Main Agent", async () => {
+  const restore = installDom();
+  localStorage.setItem("zotigo:main-launch:local", "restore");
+  const client = mainStartFixture();
+  const root = await mountHostShell(client.api);
+  try {
+    assert.equal(client.opened(), 0);
+    assert.equal((await client.api.getDesktopState()).selectedConversationId, "work");
+    assert.ok(document.querySelector('.utility-nav [aria-label="Main Agent"]'));
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("a late main open cannot replace an active workbench after input", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  let finish!: (id: string) => void;
+  client.api.openMainAgent = () => new Promise(resolve => { finish = resolve; });
+  const root = await mountHostShell(client.api);
+  try {
+    await act(async () => {
+      document.dispatchEvent(new window.Event("input", { bubbles: true }));
+      finish("sess_main_agent");
+    });
+    assert.equal((await client.api.getDesktopState()).selectedConversationId, "work");
+    assert.equal(document.querySelector(".main-mode"), null);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("an unavailable Main Agent keeps the original workbench usable", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  let attempts = 0;
+  client.api.openMainAgent = async () => { attempts++; throw new Error("Profile unavailable"); };
+  const root = await mountHostShell(client.api);
+  try {
+    assert.equal(attempts, 1);
+    assert.equal((await client.api.getDesktopState()).selectedConversationId, "work");
+    assert.ok(document.querySelector(".utility-nav"));
+    await act(async () => window.dispatchEvent(new window.Event("focus")));
+    assert.equal(attempts, 1);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("failed host activation cannot replay startup over the previous host's work", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  const activate = client.api.setActiveHost;
+  client.api.setActiveHost = async id => {
+    if (id === "dev") throw new Error("activation failed");
+    return activate(id);
+  };
+  const root = await mountHostShell(client.api);
+  try {
+    await act(async () => click(document.querySelector('.utility-nav [aria-label="Home"]')!));
+    await chooseDevHost();
+    assert.equal(client.activeHost(), "local");
+    assert.equal(client.opened(), 1);
+    assert.equal((await client.api.getDesktopState()).selectedConversationId, "work");
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("switching to a capable host does not open its Main Agent automatically", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  client.api.getDaemonFeatures = async () => client.activeHost() === "local" ? [] : ["main_agent", "main_agent_settings"];
+  const root = await mountHostShell(client.api);
+  try {
+    assert.equal(document.querySelector('.utility-nav [aria-label="Main Agent"]'), null);
+    await chooseDevHost();
+    assert.ok(document.querySelector('.utility-nav [aria-label="Main Agent"]'));
+    assert.equal(client.opened(), 0);
   } finally { await act(async () => root.unmount()); restore(); }
 });

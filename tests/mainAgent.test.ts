@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseMainSettings, parseMainOverview } from "../backend/daemon/mainAgent";
+import { taskStatusKey, boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, type MainEvent } from "../shared/mainAgent";
+
+test("board dates stay in the selected window while later revisions own the status", () => {
+  const first = "2026-12-14T09:00:00Z";
+  const revision = "2026-12-14T17:00:00Z";
+  const later = "2026-12-15T09:00:00Z";
+  const range = { view: "board" as const, since: "2026-12-14T00:00:00Z", until: "2026-12-15T00:00:00Z" };
+  const data = parseMainOverview({
+    tasks: { task_x: [{ id: "task_x", source_turn: "edit", version: 3, goal: "Updated", state: "active", created_at: later, board_at: revision }] },
+    events: [later, first].map((date, i) => ({
+      id: String(i), title: "Task", review: { task_id: "task_x", version: i ? 1 : 3, state: i ? "failed" : "waiting", created_at: date, calls: 0, retries: 0 },
+    })),
+  });
+  const [card] = taskCards(data, range);
+  assert.equal(card.created, revision, "a revision without a receipt still anchors the date");
+  assert.equal(card.column, "progress");
+  assert.equal(card.current?.version, 3);
+  delete data.tasks!.task_x[0].boardAt;
+  assert.equal(taskCards(data, range)[0].created, first, "older hosts can use an in-range receipt");
+});
+
+test("current task revision owns the board while all revisions retain their costs", () => {
+  const time = "2026-12-14T10:00:00Z";
+  const task = { id: "task_x", version: 2, goal: "corrected", state: "active", created_at: time, source_turn: "edit" };
+  const review = { task_id: task.id, state: "reviewed", created_at: time, calls: 1, retries: 0, started_at: time, finished_at: time };
+  const data = parseMainOverview({
+    tasks: { task_x: [task] },
+    events: [
+      { id: "old", title: "first", review: { ...review, version: 1, session_id: "r1", source_turn: "create", verdict: "blocked" } },
+      { id: "new", title: "second", review: { ...review, version: 2, session_id: "r2", source_turn: "edit", verdict: "verified" } },
+    ],
+  });
+  const [card] = taskCards(data);
+  assert.deepEqual(card.events.map(e => e.id), ["new"]);
+  assert.equal(card.column, "results");
+  assert.deepEqual(mainUsageRows(data).map(r => r.source), ["create", "edit"]);
+  data.events[1].verdict = "needs_user";
+  assert.equal(taskCards(data)[0].column, "attention");
+  data.events.pop();
+  assert.equal(taskCards(data)[0].column, "attention");
+  data.tasks!.task_x[0].state = "cancelled";
+  assert.equal(taskCards(data)[0].column, "closed");
+});
+
+test("a manual compact does not fabricate a foreground request", () => {
+  const data = parseMainOverview({ events: [], turns: [{ id: "compact", status: "completed",
+    generations: [{ stage: "compactor", model: "x", calls: 1, failures: 0, missing: 0, duration_ms: 2 }] }] });
+  assert.deepEqual(mainUsageRows(data).map(r => r.stage), ["compaction"]);
+});
+
+test("Main Agent settings keep review opt-in separate from chat", () => {
+  const settings = { enabled: true, review_enabled: false, current_profile: "", initial_profile: "fast", review_profile: "cheap" };
+  assert.deepEqual(parseMainSettings(settings), settings);
+  assert.throws(() => parseMainSettings({ ...settings, review_enabled: "false" }));
+});
+
+test("summary runs have their own costs even without a foreground turn", () => {
+  const data = parseMainOverview({ events: [], context_runs: [{
+    session_id: "other", sequence: 24, finished_at: "2026-12-14T16:00:00Z", model: "small",
+    calls: 1, duration_ms: 101, usage: { input_tokens: 80, output_tokens: 12, total_tokens: 92 },
+  }] });
+  const rows = mainUsageRows(data);
+  assert.deepEqual(rows.map(r => [r.stage, r.target, r.cost.usage?.total_tokens]), [["context", "other", 92]]);
+  assert.equal(mainUsageRows(data, { view: "usage", since: "2026-12-13T16:00:00Z", until: "2026-12-14T16:00:00Z" }).length, 0);
+  const settings = { enabled: true, review_enabled: false, current_profile: "fast", initial_profile: "", review_profile: "", context_enabled: true, context_profile: "small" };
+  assert.deepEqual(parseMainSettings(settings), settings);
+});
+
+test("local date ranges use calendar boundaries and include the selected day", () => {
+  const query = mainQuery("board", "2026-03-10", 7);
+  assert.equal(query.since, new Date(2026, 2, 4).toISOString());
+  assert.equal(query.until, new Date(2026, 2, 11).toISOString());
+  assert.equal(mainQuery("usage", "2026-03-08").until, new Date(2026, 2, 9).toISOString());
+});
+
+test("daily usage includes work from earlier turns but charges each stage on its own day", () => {
+  const query = { view: "usage" as const, since: "2026-12-14T00:00:00Z", until: "2026-12-15T00:00:00Z" };
+  const receipt: MainEvent = {
+    id: "one", task: "previous", title: "Check", state: "reviewed", target: "s", targetTurn: "t",
+    created: "2026-12-13T19:00:00Z", executionFinished: query.since, execution: { calls: 2 },
+    fired: "2026-12-14T23:59:57Z", batch: "batch", started: "2026-12-14T23:59:59Z",
+    finished: query.until, review: { calls: 1 }, retries: 0,
+  };
+  const data = { events: [receipt], turns: [] };
+  assert.deepEqual(mainUsageRows(data, query).map(row => row.stage), ["execution"]);
+  assert.deepEqual(mainUsageRows(data, { ...query, since: query.until, until: "2026-12-16T00:00:00Z" }).map(row => row.stage), ["review"]);
+  assert.equal(boardColumn(receipt), "results");
+  const recorded = { ...receipt, state: "recorded" as const, batch: undefined, started: undefined };
+  assert.equal(boardColumn(recorded), "results");
+  assert.deepEqual(mainUsageRows({ turns: [], events: [recorded] }, query).map(r => r.stage), ["execution"]);
+  assert.equal(boardColumn({ ...receipt, outcome: "turn_failed" }), "attention");
+  assert.equal(boardColumn({ ...receipt, state: "waiting", activity: "paused" }), "attention");
+  assert.equal(boardColumn({ ...receipt, state: "queued" }), "progress");
+  assert.equal(boardColumn({ ...receipt, state: "waiting", activity: "approval" }), "attention");
+  assert.equal(boardColumn({ ...receipt, state: "waiting", activity: "input" }), "attention");
+  assert.equal(boardColumn({ ...receipt, state: "expired" }), "closed");
+});
+
+test("charge a batch once and keep unreported usage distinct from zero", () => {
+  const review = {
+    task_id: "a", state: "reviewed", created_at: "2026-12-14T10:00:00Z", calls: 1, retries: 0,
+    session_id: "batch", usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 },
+  };
+  const { events, turns } = parseMainOverview({
+    events: [
+      { id: "one", title: "API", review },
+      { id: "two", title: "UI", review },
+      { id: "three", title: "Pending", handoff: "Run tests", activity: "paused", review: { ...review, state: "waiting", session_id: undefined, usage: undefined, calls: 0 } },
+    ],
+    turns: [{ id: "a", status: "completed", generations: [{ stage: "classifier", model: "m", calls: 1, failures: 1, missing: 1, duration_ms: 5 }] }],
+  });
+  const groups = reviewGroups(events);
+  assert.deepEqual(groups.map(group => group.length), [2, 1]);
+  assert.equal(groups[0][0].review.usage?.total_tokens, 12);
+  assert.equal(groups[1][0].review.usage, undefined);
+  assert.equal(groups[1][0].activity, "paused");
+  assert.equal(groups[1][0].handoff, "Run tests");
+  assert.equal(turns[0].generations?.[0].usage, undefined);
+  assert.throws(() => parseMainOverview({ events: [{ id: "one", title: "API", review: { ...review, state: "unknown" } }] }));
+});
+
+test("stage usage counts a shared execution and review once and preserves reasoning as output", () => {
+  const usage = { input_tokens: 6, output_tokens: 4, total_tokens: 10, reasoning_tokens: 2 };
+  const review = {
+    task_id: "turn", state: "reviewed", created_at: "2026-12-14T10:00:00Z", calls: 1, retries: 0,
+    session_id: "batch", usage, delegated: true, target_turn: "child", execution: usage,
+    started_at: "2026-12-14T10:00:03Z", finished_at: "2026-12-14T10:00:05Z",
+  };
+  const rows = mainUsageRows(parseMainOverview({
+    events: [
+      { id: "one", target: "s", title: "API", review },
+      { id: "two", target: "s", title: "UI", review },
+      { id: "old", target: "s2", title: "Older", review: { ...review, task_id: "old", session_id: "old-batch" } },
+    ],
+    turns: [{ id: "turn", status: "completed", usage, generations: ["main", "classifier"].map(stage => ({
+      stage, model: "m", calls: 1, failures: 0, missing: 0, duration_ms: 5,
+      usage: stage === "main" ? usage : { ...usage, reasoning_tokens: 0 },
+    })) }],
+  }));
+  assert.deepEqual(rows.map(row => row.stage), ["inference", "classifier", "execution", "review"]);
+  assert.deepEqual(rows.map(row => row.cost.usage?.reasoning_tokens), [2, 0, 2, 2]);
+  assert.equal(rows.reduce((sum, row) => sum + (row.cost.usage?.total_tokens ?? 0), 0), 40);
+  assert.equal(rows[3].cost.duration, 2000);
+});
+
+test("an interrupted summary reports unknown charges on its original day", () => {
+  const data = parseMainOverview({ events: [], context_runs: [{
+    session_id: "other", sequence: 32, finished_at: "2026-12-14T16:00:00Z",
+    model: "", calls: 0, duration_ms: 0, error: "interrupted",
+  }] });
+  const [row] = mainUsageRows(data);
+  assert.equal(row.stage, "context");
+  assert.equal(row.cost.calls, undefined);
+  assert.equal(row.cost.duration, undefined);
+  assert.equal(row.cost.usage, undefined);
+  assert.equal(row.failures, 1);
+});
+
+test("managed child costs supplement measured generations but never duplicate terminal totals", () => {
+  const turn = { id: "parent", status: "completed", usage: { input_tokens: 450, output_tokens: 50, total_tokens: 500 },
+    child_usage: { input_tokens: 360, output_tokens: 40, total_tokens: 400 } };
+  const main = { stage: "main", model: "parent", calls: 1, missing: 0, failures: 0, duration_ms: 5,
+    usage: { input_tokens: 90, output_tokens: 10, total_tokens: 100 } };
+  const data = parseMainOverview({ events: [], turns: [{ ...turn, generations: [main] }, { ...turn, id: "legacy" }] });
+  const rows = mainUsageRows(data);
+  assert.deepEqual(rows.map(r => [r.stage, r.cost.usage?.total_tokens]), [["inference", 100], ["subagent", 400], ["inference", 500]]);
+});
+
+test("a receipt recorded without review still reports execution failure or interruption", () => {
+  const event: MainEvent = { id: "event", title: "Publish", task: "task", created: "2026-12-17T09:00:00Z",
+    review: {}, retries: 0, state: "recorded", outcome: "turn_failed" };
+  assert.equal(taskStatusKey(event), "main.executionFailed");
+  assert.equal(taskStatusKey({ ...event, outcome: "turn_interrupted" }), "main.executionInterrupted");
+  assert.equal(taskStatusKey({ ...event, outcome: "turn_completed" }), "main.state.recorded");
+});

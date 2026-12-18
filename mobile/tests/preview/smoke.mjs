@@ -84,12 +84,34 @@ async function bodyIncludes(text) { await wait(`document.body.innerText.includes
 try {
   await call('Runtime.enable'); await call('Page.enable');
   await call('Emulation.setDeviceMetricsOverride', { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
+  const home = new URL(address);
+  home.searchParams.set("home", "");
+  await call('Page.navigate', { url: home.href });
+  await bodyIncludes('Home: Multi-host mobile architecture');
+  await bodyIncludes('Main Agent');
+  await delay(500);
+  assert.equal(await evaluate("document.body.innerText.includes('The iPad split view needs one more check')"), false);
+  await click('Main Agent'); await bodyIncludes('The iPad split view needs one more check');
+  checks.push('With automatic launch off, Home still offers manual access to Main Agent');
   await call('Page.navigate', { url: address });
   await call('Page.bringToFront');
   await wait(`typeof __ZOTIGO_PREVIEW__ !== 'undefined'`);
-  // The fixture remembers Home as the last device, so launch connects directly.
+  // The remembered host advertises Main Agent. Compact screens keep Home under chat.
+  await bodyIncludes('The iPad split view needs one more check'); await shot('main-start-phone');
+  await click('Task board'); await bodyIncludes('Execution failed'); await back();
+  await bodyIncludes('The iPad split view needs one more check'); await back();
+  checks.push('Phone opens Main Agent once, links to tasks and returns to Home');
   await bodyIncludes('Home: Multi-host mobile architecture'); await shot('01-home');
   checks.push('Last-used device connects on launch and Home renders populated data');
+  await click('Task board'); await bodyIncludes('Execution failed'); await click('Check release evidence');
+  await bodyIncludes('The iPad test log is missing'); await shot('main-board');
+  await click('Open session for Check release evidence'); await back();
+  await bodyIncludes('The iPad test log is missing'); await back();
+  await click('Main Agent usage'); await bodyIncludes('2,880'); await click('Foreground inference'); await shot('main-usage');
+  await click('Previous day'); await bodyIncludes('No usage recorded'); await click('Today'); await bodyIncludes('2,880'); await back();
+  await click('Settings'); await click('Main Agent'); await bodyIncludes('Review results automatically');
+  await shot('main-settings'); await back(); await back();
+  checks.push('Main Agent keeps board details across session navigation and switches usage days');
   await click('Activity view'); await bodyIncludes('Unread'); await bodyIncludes('Search all sessions');
   await wait(`!document.body.innerText.includes('Fix keyboard safe-area handling · 4')`, 'unpinned Channel hidden by default');
   await click('Channel sessions in activity view'); await click('All sessions');
@@ -706,6 +728,7 @@ try {
   // navigation and conversation scrolling keep their original list sizes.
   await evaluate(`__ZOTIGO_PREVIEW__.reset(); __ZOTIGO_PREVIEW__.resetStorage(); true`);
   await call('Page.navigate', { url: address });
+  await bodyIncludes('The iPad split view needs one more check'); await back();
   await bodyIncludes('Home: Multi-host mobile architecture');
   await click('Home: Multi-host mobile architecture'); await bodyIncludes('Approval required');
   await click('Conversation details'); await click('Notifications');
@@ -741,11 +764,17 @@ try {
   await call('Page.navigate', { url: address });
   await wait(`typeof __ZOTIGO_PREVIEW__ !== 'undefined'`);
   await bodyIncludes('Home: Multi-host mobile architecture'); await delay(1000);
+  await bodyIncludes('The iPad split view needs one more check'); await shot('main-start-ipad');
+  checks.push('iPad opens the same conversation with the project list still visible');
   await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/catalog/navigation')`);
   await click('Implement persistent drafts'); await delay(800); await back(); await delay(500);
   await click('Settings'); await bodyIncludes('Model profiles'); await back(); await delay(500);
   assert.equal(await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/catalog/navigation')`), 0, 'navigating on iPad does not reload the sidebar');
   await shot('13-ipad-sidebar');
+  await click('Task board'); await click('Check release evidence');
+  await bodyIncludes('The iPad test log is missing'); await shot('main-ipad');
+  await click('Main Agent usage'); await bodyIncludes('2,880'); await back();
+  checks.push('iPad sidebar opens the task board and usage in the detail pane');
   await click('Settings'); await click('Files'); await click('README.md'); await bodyIncludes('Zotigo mobile');
   await shot('13-ipad-file'); await click('Edit'); await wait(`${editor}?.value.startsWith('# Zotigo mobile')`, 'iPad source');
   await shot('13-ipad-edit'); await click('Cancel'); await back(); await back();

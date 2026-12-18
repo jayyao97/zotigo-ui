@@ -2,7 +2,7 @@ export type Routes = {
   Home: undefined;
   Project: { id: string; title: string };
   Workspace: { id: string; title: string };
-  Conversation: { id: string; title: string };
+  Conversation: { id: string; title: string; main?: boolean };
   NewSession: { workspaceId?: string; directory?: string };
   Files: { path?: string; baseFile?: string; sessionId?: string; open?: boolean };
   Settings: undefined;
@@ -15,6 +15,9 @@ export type Routes = {
   Devices: { add?: boolean } | undefined;
   Channels: undefined;
   Schedules: { scheduleId: string } | undefined;
+  MainSettings: undefined;
+  MainTasks: undefined;
+  MainUsage: undefined;
   Usage: undefined;
   Archives: undefined;
   DaemonUpdates: undefined;

@@ -4,8 +4,39 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useSessionPages } from "../src/useSessionPages";
+import { navigateToSession } from "../src/app/sessionNavigation";
 import { loadSessionIntoState, mergeCatalogStructure, mergeSessionPage } from "../shared/sessionPages";
 import type { ClientApi, DesktopState, SessionQuery } from "../shared/clientTypes";
+
+test("the most recent session link wins over an earlier result or error", async () => {
+  const catalog: DesktopState = { sessionQueryVersion: 1, projects: [], repositories: [], folders: [], workspaces: [],
+    conversations: [], bindings: [], selectedProjectId: null, selectedWorkspaceId: null, selectedConversationId: null };
+  const navigation = { current: 0 };
+  const opened: string[] = [];
+  const client = {
+    openMainAgent: async () => "main",
+    getDesktopState: async () => catalog,
+    async querySessions(query: SessionQuery) {
+      const id = query.ids![0];
+      if (id === "gone") throw new Error("gone");
+      return {
+        conversations: [{ id, title: id, project_id: null, workspace_id: null, created_at: "", updated_at: "" }],
+        bindings: [{ conversation_id: id, daemon_session_id: id, state: "running" as const, created_at: "" }],
+        sessions: [],
+      };
+    },
+  };
+  const open = (id: string) => navigateToSession(navigation, client, id === "main" ? "main" : { id, catalog }, result => opened.push(result));
+  await Promise.all([open("A"), open("B")]);
+  assert.deepEqual(opened, ["B"]);
+  await Promise.all([open("gone"), open("main")]);
+  assert.deepEqual(opened, ["B", "main"]);
+  const pending = open("main");
+  navigation.current++;
+  await pending;
+  assert.deepEqual(opened, ["B", "main"]);
+  await assert.rejects(open("gone"), /gone/);
+});
 
 test("loaded pages survive polling beyond 200 rows and viewport changes", async () => {
   const dom = new JSDOM("<div id='root'></div>");

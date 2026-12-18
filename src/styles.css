@@ -1,3 +1,4 @@
+@import "./mainTasks.css";
 @import "./archives.css";
 
 .web-navigation-toggle { display: none; }
@@ -5201,6 +5202,24 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
   padding: 15px 17px;
 }
 
+.settings-section + .usage-settings { margin-top: 32px; }
+.main-switch {
+  appearance: none;
+  min-height: 0;
+  border: 0;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  padding: 3px;
+  background: var(--text-muted);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.main-switch::before { content: ""; display: block; width: 14px; height: 14px; border-radius: 50%; background: white; }
+.main-switch:checked { background: var(--blue); }
+.main-switch:checked::before { transform: translateX(14px); }
+.main-switch:disabled { opacity: .45; cursor: default; }
 .settings-row > span { min-width: 0; }
 .settings-row strong,
 .settings-row small { display: block; }

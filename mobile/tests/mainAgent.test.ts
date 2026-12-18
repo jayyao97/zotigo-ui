@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mainQuery, mainUsageRows, mainUsageSum } from "@zotigo/shared/mainAgent";
+import { DaemonClient } from "../src/core/client";
+
+const connection = { id: "a", name: "Home", baseUrl: "https://home.test", token: "t" };
+const ok = (data: unknown) => Response.json({ code: "ok", data });
+
+test("reading settings and reports never provisions a conversation", async () => {
+  const requests: string[] = [];
+  const client = new DaemonClient(connection, async (address, init) => {
+    const url = new URL(address);
+    assert.equal(url.origin, connection.baseUrl);
+    requests.push(init?.method + " " + url.pathname);
+    if (url.pathname.endsWith("/settings")) {
+      if (init?.method === "PATCH") assert.deepEqual(JSON.parse(String(init.body)), { enabled: true });
+      return ok({ enabled: init?.method === "PATCH", initial_profile: "", current_profile: "",
+        review_enabled: false, review_profile: "" });
+    }
+    if (init?.method === "POST") return ok({ session_id: "main" });
+    assert.equal(url.searchParams.get("view"), "usage");
+    assert.equal(url.searchParams.get("since"), mainQuery("usage", "2026-12-17").since);
+    return ok({ view: "usage", events: [], turns: [{ id: "turn", status: "completed",
+      generations: [{ stage: "main", model: "sample", calls: 2, failures: 0, missing: 1, duration_ms: 30,
+        usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15, reasoning_tokens: 3 } }] }] });
+  });
+  assert.equal((await client.mainSettings()).enabled, false);
+  assert.equal((await client.changeMainSettings({ enabled: true })).review_enabled, false);
+  const rows = mainUsageRows(await client.mainOverview(mainQuery("usage", "2026-12-17")));
+  assert.equal(mainUsageSum(rows, r => r.cost.usage?.total_tokens), "≥ 15");
+  assert.equal(mainUsageSum(rows, r => r.cost.usage?.reasoning_tokens), "≥ 3");
+  assert.equal(mainUsageSum(rows, r => r.cost.usage?.cache_read_input_tokens), "—");
+  assert.deepEqual(requests, ["GET /main-agent/settings", "PATCH /main-agent/settings", "GET /main-agent"]);
+  assert.equal(await client.openMainAgent(), "main");
+  assert.equal(requests.at(-1), "POST /main-agent");
+  client.dispose();
+});
+
+test("reject mismatched report windows and never replay a failed write", async () => {
+  let attempts = 0;
+  const client = new DaemonClient(connection, async (_, init) => {
+    if (init?.method === "GET") return ok({ view: "board", events: [] });
+    attempts++;
+    throw new Error("offline");
+  });
+  await assert.rejects(client.mainOverview({ view: "attention" }));
+  await assert.rejects(client.changeMainSettings({ review_enabled: true }));
+  assert.equal(attempts, 1);
+  client.dispose();
+});

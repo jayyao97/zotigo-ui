@@ -235,6 +235,7 @@ export function ListGroup({
  */
 export function ListRow({
   title,
+  titleLines = 1,
   subtitle,
   subtitleLines = 2,
   caption,
@@ -250,6 +251,7 @@ export function ListRow({
   accessibilityLabel,
 }: {
   title: string;
+  titleLines?: number;
   subtitle?: string;
   subtitleLines?: number;
   caption?: string;
@@ -295,7 +297,7 @@ export function ListRow({
       )}
       <View style={{ flex: 1, gap: 2 }}>
         <Text
-          numberOfLines={1}
+          numberOfLines={titleLines}
           style={{ color: danger ? colors.danger : colors.text, ...type.body }}
         >
           {title}

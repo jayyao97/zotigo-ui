@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { Blocks, CalendarClock, GitBranch, House } from "lucide-react";
+import { Bot, Blocks, CalendarClock, GitBranch, House } from "lucide-react";
 import { t } from "../../shared/i18n/index";
 
 export function SidebarUtilityNav({
@@ -8,6 +8,8 @@ export function SidebarUtilityNav({
   scheduledOpen,
   channelsEntryButton,
   onHome,
+  onMainAgent,
+  mainSelected,
   onScheduled,
   onChannels,
   onRepositories,
@@ -17,13 +19,19 @@ export function SidebarUtilityNav({
   scheduledOpen: boolean;
   channelsEntryButton: RefObject<HTMLButtonElement | null>;
   onHome: () => void;
+  onMainAgent?: () => void;
+  mainSelected?: boolean;
   onScheduled: () => void;
   onChannels: () => void;
   onRepositories: () => void;
 }) {
-  const home = !channelsOpen && !repositoriesOpen && !scheduledOpen;
+  const home = !mainSelected && !channelsOpen && !repositoriesOpen && !scheduledOpen;
   return (
         <nav className="utility-nav" aria-label={t("app.navigation")}>
+          {onMainAgent && <button type="button" aria-label={t("main.name")} aria-pressed={mainSelected} className={mainSelected ? "selected" : ""} onClick={onMainAgent}>
+            <Bot size={18} strokeWidth={1.8} />
+            <span className="utility-nav-label">{t("main.name")}</span>
+          </button>}
           <button type="button" aria-label={t("app.home")} aria-pressed={home} className={home ? "selected" : ""} onClick={onHome}>
             <House size={18} strokeWidth={1.8} />
             <span className="utility-nav-label">{t("app.home")}</span>

@@ -1,3 +1,6 @@
+import type { MainQuery, MainSettingsChange } from "@zotigo/shared/mainAgent";
+import { parseMainOverview, parseMainSettings } from "@zotigo/shared/mainAgentWire";
+import { expectRecord, expectString } from "@zotigo/shared/daemonValidation";
 import { readArchives, restorePath, type ArchivePage, type RestoreStep } from "@zotigo/shared/archives";
 import { t } from "@zotigo/shared/i18n/index";
 import { validateAttachments, type DiskVideo, type DraftFile } from "./attachments";
@@ -149,7 +152,7 @@ export class DaemonClient {
     if (method === "GET") return;
     // Read-state and title suggestions change nothing in the list; files,
     // channels and settings are not part of it.
-    if (!/^\/(sessions|projects|workspaces|catalog|repositories)(\/|$|\?)/.test(path)) return;
+    if (!/^\/(sessions|projects|workspaces|catalog|repositories|main-agent)(\/|$|\?)/.test(path)) return;
     if (/\/(title-suggestion|approvals|interactions|images)\b/.test(path)) return;
     for (const listener of [...this.catalogListeners]) listener();
   }
@@ -434,7 +437,21 @@ export class DaemonClient {
     if (!Array.isArray(branches) || branches.some(branch => !branch || typeof branch.name !== "string" || typeof branch.ref !== "string" || !["remote", "imported", "local"].includes(branch.kind))) throw new Error("Invalid repository branches");
     return branches;
   };
-  health = () => this.request<D.HealthResponse>("/health");
+  health = (signal?: AbortSignal) => this.request<D.HealthResponse>("/health", "GET", undefined, signal);
+  mainSettings = async (signal?: AbortSignal) =>
+    parseMainSettings(await this.request("/main-agent/settings", "GET", undefined, signal));
+  changeMainSettings = async (change: MainSettingsChange) =>
+    parseMainSettings(await this.request("/main-agent/settings", "PATCH", change));
+  openMainAgent = async () => {
+    const data = expectRecord(await this.request("/main-agent", "POST"), "main agent");
+    return expectString(data.session_id, "main session");
+  };
+  mainOverview = async (query: MainQuery | { view: "attention" }, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ ...query });
+    const data = expectRecord(await this.request("/main-agent?" + params.toString(), "GET", undefined, signal), "main agent");
+    if (data.view !== query.view) throw new Error(t("mobile.mainUnsupported"));
+    return parseMainOverview(data);
+  };
   /** The daemon's own update job (`/updates`); the owner token is required. */
   updates = async (
     action: "status" | "check" | "channel" | "prepare" | "apply" | "cancel",

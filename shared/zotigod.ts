@@ -152,6 +152,7 @@ export interface DisplayTurn {
 }
 
 export interface TokenUsage {
+  reasoning_tokens?: number;
   input_tokens: number;
   output_tokens: number;
   total_tokens: number;
