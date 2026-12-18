@@ -1,3 +1,4 @@
+import { mainLaunchKey, prefersMainLaunch } from "./app/mainLaunch";
 import { useEffect, useState } from "react";
 import type { MainSettings, MainSettingsChange } from "../shared/mainAgent";
 import type { RuntimeProfile } from "../shared/zotigod";
@@ -7,12 +8,13 @@ import { useClient } from "./ClientContext";
 import { SettingsPageHeader } from "./SettingsPageHeader";
 import { MainUsage } from "./usage/MainUsage";
 
-export function MainAgentSettings({ hostName, onOpenSession }: { hostName: string; onOpenSession?: (id: string) => void }) {
+export function MainAgentSettings({ hostId, hostName, onOpenSession }: { hostId: string; hostName: string; onOpenSession?: (id: string) => void }) {
   const { api } = useClient();
   const [settings, setSettings] = useState<MainSettings>();
   const [profiles, setProfiles] = useState<RuntimeProfile[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [launch, setLaunch] = useState(() => prefersMainLaunch(hostId));
   useEffect(() => {
     let live = true;
     const fail = (e: unknown) => { if (live) setError(errorMessage(e)); };
@@ -49,6 +51,18 @@ export function MainAgentSettings({ hostName, onOpenSession }: { hostName: strin
           <input className="main-switch" type="checkbox" role="switch" checked={settings.enabled} disabled={busy}
             onChange={e => void save({ enabled: e.target.checked })} />
         </label>
+        {settings.enabled && <label className="settings-row">
+          <span><strong>{t("main.launch")}</strong><small>{t("main.launchHelp")}</small></span>
+          <input className="main-switch" type="checkbox" role="switch" checked={launch}
+            onChange={e => {
+              const checked = e.target.checked;
+              try {
+                localStorage.setItem(mainLaunchKey(hostId), checked ? "main" : "restore");
+                setLaunch(checked);
+                setError("");
+              } catch (cause) { setError(errorMessage(cause)); }
+            }} />
+        </label>}
         {settings.current_profile ? <div className="settings-row">
           <span><strong>{t("main.profile")}</strong><small>{t("main.profileChange")}</small></span>
           <span>{settings.current_profile}</span>

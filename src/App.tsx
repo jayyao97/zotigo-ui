@@ -1,3 +1,4 @@
+import { useMainLaunch } from "./app/mainLaunch";
 import { MainTasks, TaskAlerts } from "./MainTasks";
 import { MainUsage } from "./usage/MainUsage";
 import { SessionStreamPool } from "./sessionStreamPool";
@@ -300,7 +301,7 @@ function stickyHeaderHeight(element: Element, scroller: Element): number {
   return covered;
 }
 
-export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, onOpenArchives, defaultSendMode = "steering", surfaceActive = true, activityChannelMode = "pinned", onSessionQuerySupport, clientScope, hostName, thinkingDisplay, translationLanguage, translationProfile, refreshedCodex, catalogSyncRevision = 0, openNewSessionOnMount = false, openSessionRequest }: { openSessionRequest?: { id: string; nonce: number; kind?: import("../shared/archives").ArchiveKind }; onOpenArchives?: () => void; onConfigureModels?: () => void; onOpenSettings?: () => void; onOpenUsage?: () => void; defaultSendMode?: SendMode; surfaceActive?: boolean; activityChannelMode?: ChannelActivityMode; onSessionQuerySupport?: (supported: boolean) => void; catalogSyncRevision?: number; refreshedCodex?: AgentCatalogEntry; clientScope: string; hostName: string; thinkingDisplay: ThinkingDisplayMode; translationLanguage: "zh-CN" | "en"; translationProfile: string; openNewSessionOnMount?: boolean }) {
+export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, onOpenArchives, defaultSendMode = "steering", surfaceActive = true, activityChannelMode = "pinned", onSessionQuerySupport, clientScope, hostName, thinkingDisplay, translationLanguage, translationProfile, refreshedCodex, catalogSyncRevision = 0, launchMode, openSessionRequest }: { openSessionRequest?: { id: string; nonce: number; kind?: import("../shared/archives").ArchiveKind }; onOpenArchives?: () => void; onConfigureModels?: () => void; onOpenSettings?: () => void; onOpenUsage?: () => void; defaultSendMode?: SendMode; surfaceActive?: boolean; activityChannelMode?: ChannelActivityMode; onSessionQuerySupport?: (supported: boolean) => void; catalogSyncRevision?: number; refreshedCodex?: AgentCatalogEntry; clientScope: string; hostName: string; thinkingDisplay: ThinkingDisplayMode; translationLanguage: "zh-CN" | "en"; translationProfile: string; launchMode: "initial" | "new" | "restore" }) {
   useLocale();
   const [queueRefresh, setQueueRefresh] = useState(0);
   const submitModeRef = useRef<SendMode | null>(null);
@@ -326,6 +327,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const volatileStateGenerationRef = useRef(volatileStateGeneration);
   const { api: client, kind, remote, signOut } = useClient();
   const navigationRevision = useRef(0);
+  const launchMain = useMainLaunch(clientScope, navigationRevision, openMainAgent);
   useEffect(() => () => { navigationRevision.current++; }, []);
   const [searchTarget, setSearchTarget] = useState<{ kind: "session" | "workspace"; id: string } | null>(null);
   const { searchOpen, setSearchOpen } = useSearchPaletteShortcut();
@@ -356,7 +358,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const [sessions, setSessions] = useState<ZotigoSession[]>(restoredHostState?.sessions ?? []);
   const [desktopState, setDesktopState] = useState<DesktopState>(() => {
     const cached = restoredHostState?.desktopState ?? emptyDesktopState;
-    return openNewSessionOnMount ? { ...cached, selectedProjectId: null, selectedWorkspaceId: null, selectedConversationId: null } : cached;
+    return launchMode === "new" ? { ...cached, selectedProjectId: null, selectedWorkspaceId: null, selectedConversationId: null } : cached;
   });
   const [message, setMessage] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<DesktopConversation | null>(null);
@@ -762,8 +764,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         : null,
     [desktopState.bindings, selectedConversation],
   );
-  const isMainSession = selectedBinding?.daemon_session_id === "sess_main_agent";
   const mainSessionId = "sess_main_agent";
+  const isMainSession = selectedBinding?.daemon_session_id === mainSessionId;
   useEffect(() => {
     if (mainEnabled === false && isMainSession && surfaceActive) leaveMain();
   }, [mainEnabled, isMainSession, surfaceActive]);
@@ -776,6 +778,18 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     setWebNavigationOpen(false);
     setDetailsOpen(false);
   }
+  const mainNavigation = mainMode && <nav className="main-navigation" aria-label={t("main.name")}>
+    {([
+      ["chat", t("main.name"), MessageSquare],
+      ["board", t("main.tasks"), ListChecks],
+      ["usage", t("usage.title"), ChartColumn],
+    ] as const).map(([page, title, Icon]) => <button key={page} type="button"
+      aria-current={page === mainPage ? "page" : undefined} aria-label={title} title={title}
+      onClick={() => selectMainPage(page)}>
+      <Icon size={16} strokeWidth={1.8} /><span className="main-tab-label">{title}</span>
+      {page === "board" && <TaskAlerts client={client} active={surfaceActive} />}
+    </button>)}
+  </nav>;
   const lastConversation = useRef<string | null>(null);
   useEffect(() => {
     // On restore, the binding can arrive before daemon feature discovery.
@@ -1037,7 +1051,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     workingSessionIds: hostActivity?.keys() ?? sessions.filter(session => session.working && sessionAllowsActiveTurn(session.state)).map(session => session.id),
     activity: recentSessionsOpen && !channelsOpen && !pageOpen, channel: activityChannelMode,
     workspaces: desktopState.workspaces.filter(workspace => visibleWorkspaces.has(workspace.id) && (!collapsedWorkspaceIds.has(workspace.id) || revealWorkspaceId === workspace.id) && (!collapsedProjectIds.has(workspace.project_id) || revealProjectId === workspace.project_id || isNavigationPinned("workspace", workspace.id))).map(workspace => workspace.id),
-    active: surfaceActive && !channelsOpen && !pageOpen && !mainMode,
+    active: surfaceActive && !channelsOpen && !pageOpen,
     onConnection: online => setConnectionState(online ? "online" : "offline"),
     onPage: page => {
       setDesktopState(current => mergeSessionPage(current, page));
@@ -1146,7 +1160,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
 
     Promise.all([
       client.getDaemonConfig(),
-      openNewSessionOnMount ? client.selectProject(null) : client.getDesktopState(),
+      launchMode === "new" ? client.selectProject(null) : client.getDesktopState(),
     ])
       .then(([config, state]) => {
         if (!isMounted) {
@@ -1155,7 +1169,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         setDaemonUrl(config.baseUrl);
         // Cached rows are interactive before this request returns. A delayed
         // initial snapshot must not undo a newer selection or catalog mutation.
-        if (catalogSnapshotIsCurrent(initialDesktopGeneration, desktopStateGenerationRef.current)) setDesktopState(current => mergeCatalogStructure(current, state));
+        const snapshotCurrent = catalogSnapshotIsCurrent(initialDesktopGeneration, desktopStateGenerationRef.current);
+        if (snapshotCurrent) setDesktopState(current => mergeCatalogStructure(current, state));
         sessionQueryVersionRef.current = state.sessionQueryVersion;
         onSessionQuerySupport?.(state.sessionQueryVersion === 1);
         lastCatalogRefreshAttemptAtRef.current = Date.now();
@@ -1164,6 +1179,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           state.workspaces.map((workspace) => workspace.id),
         );
         desktopStateLoadedRef.current = true;
+        const restored = state.bindings.find(row => row.conversation_id === state.selectedConversationId);
+        // React can batch the restored selection and the main session into one
+        // render. Capture the return target before the first navigation.
+        if (snapshotCurrent && restored && restored.daemon_session_id !== mainSessionId) lastConversation.current = restored.daemon_session_id;
+        launchMain("catalog", snapshotCurrent && launchMode === "initial" && surfaceActive && restored?.daemon_session_id !== mainSessionId);
         codexCatalogSyncNotBeforeRef.current = Date.now() + initialCodexCatalogSyncDelayMs;
         void refreshSessions({ quiet: true });
       })
@@ -1235,15 +1255,17 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       const lookup = ++featureLookup;
       setDaemonNamesSessions(null);
       setMainConfigurable(false);
-      if (!client.getDaemonFeatures) { setDaemonNamesSessions(false); return; }
+      if (!client.getDaemonFeatures) { setDaemonNamesSessions(false); launchMain("features", false); return; }
       void client.getDaemonFeatures().then(
         features => {
           if (!live || lookup !== featureLookup) return;
           setDaemonNamesSessions(features.includes("session_titles"));
           setMainConfigurable(features.includes("main_agent_settings"));
           setMainEnabled(features.includes("main_agent"));
+          launchMain("features", features.includes("main_agent"));
         },
         (error: unknown) => {
+          if (live && lookup === featureLookup) launchMain("features", false);
           // A backend that predates the operation also predates daemon naming.
           if (live && lookup === featureLookup && error instanceof Error && error.message === "Unknown application operation") setDaemonNamesSessions(false);
         },
@@ -2036,7 +2058,12 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     return navigateToSession(navigationRevision, client, "main", (conversation, state, page) => {
       applyDesktopState(state);
       if (page) mergeLoadedSessions(page.sessions);
-      revealSession(conversation, state);
+      // Main Agent has its own shortcut. Opening it must not reset the
+      // recent sessions preference or try to reveal a hidden tree row.
+      setMainPage("chat");
+      setProjectOverviewId(null);
+      setSearchTarget(null);
+      selectConversation(conversation, state);
       setSidePanelOpen(false);
       setDetailsOpen(false);
       setWebNavigationOpen(false);
@@ -3528,15 +3555,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           onScheduled={() => openScheduled()}
         />
 
-        {mainMode && <nav className="main-navigation" aria-label={t("main.name")}>
-          <h2>{t("main.name")}</h2>
-          {([
-            ["chat", t("main.chat"), MessageSquare],
-            ["board", t("main.tasks"), ListChecks],
-            ["usage", t("usage.title"), ChartColumn],
-          ] as const).map(([page, title, Icon]) => <button key={page} type="button" aria-current={page === mainPage ? "page" : undefined}
-            onClick={() => selectMainPage(page)}><Icon size={16} strokeWidth={1.8} />{title}{page === "board" && <TaskAlerts client={client} active={surfaceActive} />}</button>)}
-        </nav>}
         <button className="sidebar-new-session" type="button" onClick={() => void openNewConversation()} disabled={isBusy}>
           <SquarePen size={16} strokeWidth={1.8} /><span>{t("app.newSession")}</span>
         </button>
@@ -3720,7 +3738,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         <section className="conversation main-report">
           <header className="conversation-titlebar">
             {kind === "web" && <button ref={pageNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
-            <strong>{t("main.name")}</strong>
+            {mainReport && mainNavigation}
           </header>
           <Activity mode={mainPage === "board" ? "visible" : "hidden"}>
             <div className="main-report-scroll">
@@ -3737,9 +3755,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       <section hidden={pageOpen || mainReport || (channelsOpen && !channelsSessionVisible)} className={`conversation ${selectedConversation ? "has-composer" : ""}`}>
         <header className="conversation-titlebar">
           {kind === "web" && <button ref={webNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
-          {mainMode ? <div className="main-heading">
-            <strong>{t("main.chat")}</strong>
-          </div> : selectedConversation ? (
+          {mainMode ? !mainReport && mainNavigation : selectedConversation ? (
             <ConversationTitle
               title={selectedConversation.title}
               isEditing={isEditingConversationTitle}

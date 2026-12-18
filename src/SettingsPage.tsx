@@ -150,7 +150,7 @@ export function SettingsPage({
             picker={<select className="settings-page-header-select" aria-label={t("settings.targetHost")} value={archiveTarget} onChange={e => setArchiveHost(e.target.value)}>{hostOptions}</select>}
             onChanged={archiveTarget === activeHost ? onArchiveChanged : undefined}
             onOpen={archiveTarget === activeHost && onOpenSession ? item => onOpenSession(item.id, item.kind) : undefined}
-          /> : page === "updates" ? <UpdateSettings api={updateApi} hosts={hosts} activeHost={activeHost}/> : page === "main-usage" && mainConfigurable ? <MainAgentSettings key={activeHost} hostName={hostName} onOpenSession={onOpenSession} /> : page === "main-usage" ? <MainUsage hostName={hostName} onOpenSession={onOpenSession} /> : page === "usage" ? <UsageSettings
+          /> : page === "updates" ? <UpdateSettings api={updateApi} hosts={hosts} activeHost={activeHost}/> : page === "main-usage" && mainConfigurable ? <MainAgentSettings key={activeHost} hostId={activeHost} hostName={hostName} onOpenSession={onOpenSession} /> : page === "main-usage" ? <MainUsage hostName={hostName} onOpenSession={onOpenSession} /> : page === "usage" ? <UsageSettings
             hostId={usageHost}
             hostName={hostLabel(usageHost)}
             hostPicker={<select className="settings-page-header-select" aria-label={t("usage.host")} title={hosts.find(host => host.id === usageHost)?.baseUrl} value={usageHost} onChange={event => setUsageHost(event.target.value)}>{hostOptions}</select>}
