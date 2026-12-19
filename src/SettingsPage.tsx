@@ -80,7 +80,7 @@ export function SettingsPage({
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return;
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || document.querySelector("dialog[open]")) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || document.querySelector("dialog[open], .runtime-settings-menu")) return;
       event.preventDefault();
       onBack();
     };

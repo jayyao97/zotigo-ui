@@ -5221,6 +5221,8 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
 .main-switch:checked::before { transform: translateX(14px); }
 .main-switch:disabled { opacity: .45; cursor: default; }
 .settings-row > span { min-width: 0; }
+.settings-row .runtime-settings-wrap { min-width: 0; max-width: 100%; }
+.settings-row .runtime-settings-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-row strong,
 .settings-row small { display: block; }
 .settings-row strong { margin-bottom: 4px; font-size: 13px; }

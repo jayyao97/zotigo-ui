@@ -8,6 +8,7 @@ import type { ClientApi } from "../shared/clientTypes";
 import type { HostProfile } from "../shared/hosts";
 import { ClientContext } from "../src/ClientContext";
 import { ModelFavoritesProvider } from "../src/modelFavorites";
+import type { MainSettings, MainSettingsChange } from "../shared/mainAgent";
 import { SettingsPage } from "../src/SettingsPage";
 import { UpdateSettings } from "../src/UpdateSettings";
 import type { UsageActivity } from "../shared/usage";
@@ -30,7 +31,7 @@ const updateStatus = (component: string) => ({ component, version: "1.0.0", comm
 
 function installDom() {
   const dom = new JSDOM("<!doctype html><html><body><div id=root></div></body></html>", { pretendToBeVisual: true, url: "http://localhost/" });
-  const replacements = { window: dom.window, document: dom.window.document, Node: dom.window.Node, Event: dom.window.Event, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, navigator: dom.window.navigator, localStorage: dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT: true };
+  const replacements = { window: dom.window, document: dom.window.document, Node: dom.window.Node, Event: dom.window.Event, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), navigator: dom.window.navigator, localStorage: dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT: true };
   const previous = Object.fromEntries(Object.keys(replacements).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(replacements)) Object.defineProperty(globalThis, key, { configurable: true, value, writable: true });
   return { dom, restore() {
@@ -181,4 +182,79 @@ test("settings fall back to the default connection and map it to its update mach
     await act(async () => root.unmount());
     restore();
   }
+});
+
+test("before first open Main Agent uses the conversation picker without switching a session", async () => {
+  const { dom, restore } = installDom();
+  let exits = 0;
+  let finishSave!: () => void;
+  const pendingSave = new Promise<void>(resolve => { finishSave = resolve; });
+  const root = createRoot(document.querySelector("#root")!);
+  const changes: MainSettingsChange[] = [];
+  let settings: MainSettings = { enabled: false, current_profile: "", initial_profile: "", runtime_selection: true,
+    review_enabled: false, review_profile: "" };
+  const api = {
+    getDaemonFeatures: async () => ["main_agent_settings"],
+    modelFavorites: async () => [{ agent: "codex", model: "astra", reasoningEffort: "high" }],
+    mainSettings: async (change?: MainSettingsChange) => {
+      if (change) {
+        changes.push(change);
+        if ("initial_profile" in change && change.initial_profile === "") await pendingSave;
+        settings = { ...settings, initial_codex: undefined, ...change };
+      }
+      return settings;
+    },
+    getProfiles: async (_directory: unknown, scope: string) => {
+      assert.equal(scope, "global");
+      return { default_profile: "work", profiles: [{ name: "work", model: "example" }] };
+    },
+    getAgents: async () => ({ agents: [{ id: "codex", models: [
+      { id: "astra", display_name: "Astra", is_default: true, supported_reasoning_efforts: ["medium", "high"] },
+    ] }] }),
+  } as unknown as ClientApi;
+  const click = async (selector: string) => {
+    const button = document.querySelector<HTMLButtonElement>(selector);
+    assert.ok(button, selector);
+    await act(async () => button.click());
+  };
+  try {
+    await act(async () => root.render(<ClientContext.Provider value={{ api, kind: "desktop" }}>
+      <ModelFavoritesProvider host="local">
+        <SettingsPage activeHost="local" updateApi={api} hosts={hosts} hostName="Local" onSync={() => {}} syncing={false}
+          syncStatus="" syncError="" translationLanguage="en" onTranslationLanguageChange={() => {}} translationProfile=""
+          onTranslationProfileChange={() => {}} thinkingDisplay="expanded" onThinkingDisplayChange={() => {}}
+          onManageHosts={() => {}} onBack={() => exits++} />
+      </ModelFavoritesProvider>
+    </ClientContext.Provider>));
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(b => b.textContent === "Main Agent")!.click());
+    const trigger = ".settings-row .runtime-settings-trigger";
+    assert.equal(document.querySelector(trigger)?.textContent, "Global default");
+    await click(trigger);
+    await click(".runtime-favorite button");
+    assert.deepEqual(changes, [{ initial_codex: { model: "astra", reasoning_effort: "high" } }]);
+    await click(trigger);
+    await click(".runtime-settings-row");
+    await click('[data-runtime-section="thinking"]');
+    await click('.runtime-settings-submenu button[aria-checked="false"]');
+    assert.deepEqual(changes.at(-1), { initial_codex: { model: "astra", reasoning_effort: "medium" } });
+    await click('[data-runtime-section="agent"]');
+    await click('.runtime-settings-submenu button[aria-checked="false"]');
+    assert.deepEqual(changes.at(-1), { initial_profile: "" });
+    await act(async () => finishSave());
+    assert.ok(document.activeElement?.closest(".runtime-settings-menu"), "the picker regains focus after saving");
+    await click('[data-runtime-section="profile"]');
+    await click('.runtime-settings-submenu button[aria-checked="false"]');
+    assert.deepEqual(changes.at(-1), { initial_profile: "work" });
+    const escape = () => act(async () => {
+      window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    });
+    await escape();
+    assert.equal(document.querySelector(".runtime-settings-submenu"), null);
+    await escape();
+    await escape();
+    assert.equal(document.activeElement, document.querySelector(trigger));
+    assert.equal(exits, 0);
+    await escape();
+    assert.equal(exits, 1);
+  } finally { await act(async () => root.unmount()); restore(); }
 });

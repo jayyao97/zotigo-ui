@@ -64,8 +64,7 @@ cannot use remote profiles.
 
 ## Main Agent preview
 
-Open **Settings → Main Agent** on a compatible host. Main Agent, automatic summaries and automatic review all default to off. Choose a global Zotigo profile or a Codex model and reasoning effort before
-first open. The first launch creates a dedicated project, workspace and
+Open **Settings → Main Agent** on a compatible host. Main Agent, automatic summaries and automatic review all default to off. Before opening the first conversation, use the regular model picker to choose a favorite, a global Zotigo profile, or a Codex model and reasoning effort. **Global default** follows the host’s default profile until first use. The first launch creates a dedicated project, workspace and
 conversation. Change models within the same runtime beside the message box.
 
 To move between Zotigo and Codex, choose **Switch runtime** in Main Agent

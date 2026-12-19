@@ -799,6 +799,8 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
         host.main.current_runtime = target;
         host.main.current_profile = target.agent === "zotigo" ? target.profile : "";
       } else {
+        if ("initial_profile" in body) delete host.main.initial_codex;
+        if ("initial_codex" in body) host.main.initial_profile = "";
         Object.assign(host.main, body);
       }
       if (!host.main.enabled) host.main.review_enabled = host.main.context_enabled = false;
@@ -1690,6 +1692,12 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
 };
 export const preview = {
   hosts: ["home", "work"],
+  beforeFirstMainOpen() {
+    const main = hosts.home.main;
+    main.enabled = false;
+    main.current_profile = "";
+    delete main.current_runtime;
+  },
   emptyMainConversation() {
     hosts.home.sessions.get("sess_main_agent")!.items = [];
   },

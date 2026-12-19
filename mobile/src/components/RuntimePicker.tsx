@@ -98,6 +98,7 @@ export function RuntimePicker({
   disabled,
   onConfirm,
   confirmLabel,
+  defaultProfileLabel,
   confirmSwitch = false,
   addingFavorite = false,
   profilesLoading = false,
@@ -113,6 +114,7 @@ export function RuntimePicker({
   disabled: boolean;
   onConfirm: (value: ModelFavorite) => void;
   confirmLabel?: string;
+  defaultProfileLabel?: string;
   confirmSwitch?: boolean;
   addingFavorite?: boolean;
 }) {
@@ -127,21 +129,23 @@ export function RuntimePicker({
     (m) => picked.agent === "codex" && m.id === picked.model,
   );
   const valid = (choice: ModelFavorite) =>
+    (choice.agent === "zotigo" && !choice.profile && !!defaultProfileLabel) ||
     availableModelChoice(choice, agents, profiles, fixedAgent);
   useEffect(() => {
     // Data can arrive after opening the sheet. Only initialize an empty selection.
     if (
       (picked.agent === "codex" && !picked.model) ||
-      (picked.agent === "zotigo" && !picked.profile)
+      (picked.agent === "zotigo" && !picked.profile && !defaultProfileLabel)
     ) {
       const next = defaultModelChoice(picked.agent, agents, profiles);
       if (availableModelChoice(next, agents, profiles, fixedAgent))
         setPicked(next);
     }
-  }, [agents, profiles, picked, fixedAgent]);
+  }, [agents, profiles, picked, fixedAgent, defaultProfileLabel]);
   const saved = favorites.items.filter(valid);
   // Only default to compatible favorites until the user makes a choice.
-  const tab = chosenTab ?? (!addingFavorite && saved.length ? "favorites" : value.agent);
+  const initialTab = defaultProfileLabel && !agents.some(a => a.id === value.agent) ? "zotigo" : value.agent;
+  const tab = chosenTab ?? (!addingFavorite && saved.length ? "favorites" : initialTab);
   const alreadyAdded = addingFavorite && saved.some(item => favoriteKey(item) === favoriteKey(picked));
   const nextStep = confirmSwitch && picked.agent !== value.agent;
   const canConfirm = !disabled && valid(picked) && !alreadyAdded;
@@ -152,7 +156,7 @@ export function RuntimePicker({
   function selectTab(next: typeof tab) {
     setChosenTab(next);
     if (next === "favorites" || next === picked.agent) return;
-    setPicked(defaultModelChoice(next, agents, profiles));
+    setPicked(next === "zotigo" && defaultProfileLabel ? { agent: next, profile: "" } : defaultModelChoice(next, agents, profiles));
   }
   const tabs = [
     ...(addingFavorite ? [] : ["favorites" as const]),
@@ -252,6 +256,9 @@ export function RuntimePicker({
         {tab === "zotigo" && (
           <>
             {onConfigureModels && <Action secondary label={t("models.title")} onPress={onConfigureModels} />}
+            {defaultProfileLabel && <ChoiceRow title={defaultProfileLabel} subtitle={profiles?.default_profile}
+              selected={picked.agent === "zotigo" && !picked.profile} disabled={disabled}
+              onPress={() => pick({ agent: "zotigo", profile: "" })} />}
             {profilesLoading && <Loading />}
             {profiles?.profiles.length === 0 && (
               <Notice text={t("mobile.noProfilesConfigured")} />
@@ -345,7 +352,7 @@ export function RuntimePicker({
           {alreadyAdded ? t("favoriteModelSettings.alreadyAdded") : confirmLabel ??
             (nextStep
               ? t("mobile.continueWithModel", { model: picked.agent === "codex" ? picked.model : picked.profile })
-              : t("mobile.useValue", {p0: picked.agent === "codex" ? picked.model : picked.profile}))}
+              : t("mobile.useValue", { p0: picked.agent === "codex" ? picked.model : picked.profile || defaultProfileLabel || "" }))}
         </Text>
       </Pressable>
     </View>
