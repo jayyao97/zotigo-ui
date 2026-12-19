@@ -79,6 +79,34 @@ function waitFor(
   });
 }
 
+test("an empty Main Agent opens without a cursor and resumes after its first durable item", async () => {
+  const first = streamBody(), second = streamBody();
+  const queries: string[] = [];
+  const client = new DaemonClient(connection, async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/items")) return json(page([]));
+    if (parsed.pathname.endsWith("/events")) {
+      queries.push(parsed.search);
+      return queries.length === 1 ? first.response() : second.response();
+    }
+    return json({ ...session, id: "sess_main_agent" });
+  });
+  const timeline = new Timeline(client, "sess_main_agent");
+  const running = timeline.start();
+  try {
+    await waitFor(timeline, s => s.status === "connected");
+    assert.deepEqual(queries, [""]);
+    first.emit("item", item(1));
+    await waitFor(timeline, s => s.items.length === 1);
+    first.close();
+    await waitFor(timeline, s => s.status === "connected" && queries.length === 2);
+    assert.deepEqual(queries, ["", "?after=1"]);
+  } finally {
+    timeline.stop();
+    await running;
+  }
+});
+
 test("Timeline.start resumes from durable cursor and clears uncommitted preview on reconnect", async () => {
   const first = streamBody(),
     second = streamBody();

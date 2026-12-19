@@ -22,6 +22,16 @@ function item(id: string, at: number, unread = false, working = false): CatalogS
   };
 }
 
+test("activity excludes only the reserved Main Agent ID even when working or unread", () => {
+  const normal = item("ordinary", now);
+  normal.runtime!.last_prompt = "Main Agent";
+  for (const unread of [false, true]) {
+    const rows = activityRows([], [], [item("sess_main_agent", now, unread, true), normal],
+      new Set(), new Set(), "en", now);
+    assert.deepEqual(rows.map(row => row.key), ["activity:2026-05-10", "activity:session:ordinary"]);
+  }
+});
+
 test("activity uses seven local dates, keeps older unread sessions and sorts working sessions first within each group", () => {
   const today = item("today", now);
   const rows = activityRows([], [], [
@@ -85,7 +95,7 @@ test("only eligible session IDs are queried in batches, respecting daemon Channe
     calls.push(ids);
     return Response.json({ code: "ok", data: { query_version: 1, sessions: [sessions[Number(ids[0])]] } });
   });
-  const catalog = [...sessions, item("excluded", 0)];
+  const catalog = [item("sess_main_agent", Date.now(), true), ...sessions, item("excluded", 0)];
   assert.deepEqual((await client.activitySessions(catalog, "all")).sessions, sessions);
   assert.equal(calls.length, 0);
   const filtered = await client.activitySessions(catalog, "pinned");

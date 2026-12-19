@@ -830,8 +830,11 @@ export class DaemonClient {
     after: number,
     signal: AbortSignal,
   ): Promise<Response> {
+    // An empty history has no cursor. The daemon accepts only positive
+    // display sequences for "after", including on a reconnect.
+    const cursor = after === 0 ? "" : `?after=${after}`;
     return this.fetcher(
-      this.connection.baseUrl + `/sessions/${enc(id)}/events?after=${after}`,
+      this.connection.baseUrl + `/sessions/${enc(id)}/events${cursor}`,
       {
         headers: hostRequestHeaders(this.connection, {
           Accept: "text/event-stream",
