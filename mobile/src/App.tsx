@@ -32,7 +32,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import type { DaemonClient } from "./core/client";
 import type { Routes } from "./navigation";
-import { DaemonContext, MainLaunchContext } from "./platform/context";
+import { DaemonContext, DetailPaneInsetContext, MainLaunchContext } from "./platform/context";
 import { AlwaysVisibleContext } from "./platform/visibility";
 import { DeviceSwitchContext, useDeviceSwitchRoot } from "./platform/useDeviceSwitch";
 import { IconButton, Action, EmptyState, colors } from "./components/ui";
@@ -288,7 +288,9 @@ export default function App() {
                   }}
                 >
                   <ArchiveNoticeContext.Provider value={setArchived}>
-                    {children}
+                    <DetailPaneInsetContext.Provider value={wide ? sidebarWidth : 0}>
+                      {children}
+                    </DetailPaneInsetContext.Provider>
                   </ArchiveNoticeContext.Provider>
                   {archived && archived.client === client && <ArchiveNotice name={archived.name} onView={() => {
                     setArchived(undefined);

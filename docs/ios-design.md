@@ -43,7 +43,10 @@ and the [mobile interaction model](mobile-architecture.md#interaction).
   in its conversation after the sheet closes.
 - Start with one vertical list on compact widths. Use the available window
   width to choose a sidebar or a second pane on iPad. Preserve selection during
-  rotation, resizing and keyboard changes. Respect the safe area once at the
+  rotation, resizing and keyboard changes. Align model sheets in the detail
+  pane to their source column, using the composer for conversations and
+  the settings list for Main Agent. Keep global sheets centered in the
+  window. Respect the safe area once at the
   owning container. Check the final row above the home indicator and composer.
 - Use a segmented control for a small set of mutually exclusive views of the
   same content. Give the segments comparable widths and short labels. Show

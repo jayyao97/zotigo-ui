@@ -1,7 +1,8 @@
 import { t } from "@zotigo/shared/i18n/index";
+import { DetailPaneInsetContext } from "../platform/context";
 import { useLocale } from "../platform/i18n";
 import type { LucideIcon } from "lucide-react-native";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   AccessibilityInfo,
   Keyboard,
@@ -72,7 +73,8 @@ export function BottomSheet({
     return () => cancelAnimationFrame(frame);
   }, [inStep, visible]);
   const goBack = step?.onBack ?? onClose;
-  const wide = width >= 768;
+  const detailInset = useContext(DetailPaneInsetContext);
+  const wide = anchorRef ? detailInset > 0 : width >= 768;
   const [positioned, setPositioned] = useState(false);
   const [anchor, setAnchor] = useState<{
     x: number;
@@ -85,6 +87,8 @@ export function BottomSheet({
       return;
     }
     if (!wide || !anchorRef) {
+      // Keep an already open Modal mounted when resizing into two panes.
+      setPositioned(true);
       setAnchor(undefined);
       return;
     }
@@ -103,11 +107,18 @@ export function BottomSheet({
       cancelAnimationFrame(frame);
       keyboard.remove();
     };
-  }, [visible, wide, width, height, anchorRef]);
-  const anchored = wide && anchor && (!visible || anchorRef);
+  }, [visible, wide, width, height, detailInset, anchorRef]);
+  // A resize can reach React before measureInWindow returns. Clamp even
+  // the previous measurement to the current pane and center the first
+  // frame of a compact-to-split transition within that pane.
+  const anchored = wide && !!anchorRef;
+  const detailWidth = width - detailInset;
   const panelWidth = anchored
-    ? Math.min(anchor.width, width - 24)
+    ? Math.min(anchor?.width ?? 560, detailWidth - 2 * space.md)
     : undefined;
+  const left = panelWidth === undefined ? undefined : anchor
+    ? Math.max(detailInset + space.md, Math.min(width - panelWidth - space.md, anchor.x + anchor.width - panelWidth))
+    : detailInset + (detailWidth - panelWidth) / 2;
   // Keep the header controls fixed and move the title into scrollable
   // content if the model panel is narrow or the user prefers larger text.
   const separateTitle = inStep && (fontScale > 1.2 || (panelWidth ?? width) / fontScale < 350);
@@ -140,19 +151,12 @@ export function BottomSheet({
           }}
         />
         <View
+          testID="bottom-sheet"
           accessibilityViewIsModal
           onAccessibilityEscape={disabled ? undefined : goBack}
           style={{
             position: anchored ? "absolute" : undefined,
-            left: anchored
-              ? Math.max(
-                  12,
-                  Math.min(
-                    width - panelWidth! - 12,
-                    anchor.x + anchor.width - panelWidth!,
-                  ),
-                )
-              : undefined,
+            left,
             bottom: anchored ? 0 : undefined,
             width: panelWidth ?? "100%",
             maxWidth: wide && !anchored ? 560 : undefined,

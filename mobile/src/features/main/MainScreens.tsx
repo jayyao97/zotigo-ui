@@ -1,5 +1,5 @@
 import { mainSessionId, runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
-import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Switch, View } from "react-native";
 import { useNavigation, useNavigationState, type NavigationState } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -75,6 +75,7 @@ export function MainSettingsScreen() {
   const switching = handoff?.phase === "running";
   // Refresh on completion even if this screen was reopened during the switch.
   const settings = useCatalogLoad(useCallback((signal: AbortSignal) => client.mainSettings(signal), [client, switching]));
+  const settingsColumn = useRef<View>(null);
   const [picker, choose] = useState<MainSlot>();
   const [pending, setPending] = useState<{ label: string; target: MainRuntime }>();
   const closePicker = () => {
@@ -127,28 +128,30 @@ export function MainSettingsScreen() {
       void models.refresh();
       void settings.refresh();
     }} />}
-    <Section title={client.connection.name} footer={[t("main.enableHelp"), catalogHint].filter(Boolean).join(" ")}>
-      <ListGroup>
-        {toggle("enabled", t("main.enable"))}
-        {current.switching || data.current_profile ? <ListRow title={labels.initial} subtitle={current.label} /> : profile("initial")}
-        {switching
-          ? <ListRow title={t("runtime.switchingTo", { model: handoff.label })} titleLines={0}
-              right={<ActivityIndicator color={colors.muted} />} />
-          : data.enabled && current.switching && current.options.length > 0 &&
-            <ListRow title={t("main.switchRuntime")} titleLines={0} disabled={action.busy} onPress={() => choose("initial")} />}
-      </ListGroup>
-    </Section>
-    {data.enabled && <Section footer={t("mobile.mainLaunchHelp")}>
-      <ListGroup><ListRow title={t("main.launch")} titleLines={0} accessory={<Switch
-        accessibilityLabel={t("main.launch")} disabled={!pref.ready} value={pref.enabled} onValueChange={pref.setEnabled} />} /></ListGroup>
-    </Section>}
-    {data.context_enabled !== undefined && <Section footer={t("main.contextHelp") + " " + t("main.contextProfileHelp")}>
-      <ListGroup>{toggle("context_enabled", t("main.contextEnable"))}{profile("context")}</ListGroup>
-    </Section>}
-    <Section footer={t("main.reviewHelp") + " " + t("main.reviewProfileHelp")}>
-      <ListGroup>{toggle("review_enabled", t("main.reviewEnable"))}{profile("review")}</ListGroup>
-    </Section>
-    {picker && <BottomSheet visible title={picker === "initial" && current.switching ? t("main.switchRuntime") : labels[picker]}
+    <View ref={settingsColumn} collapsable={false} style={{ gap: space.md }}>
+      <Section title={client.connection.name} footer={[t("main.enableHelp"), catalogHint].filter(Boolean).join(" ")}>
+        <ListGroup>
+          {toggle("enabled", t("main.enable"))}
+          {current.switching || data.current_profile ? <ListRow title={labels.initial} subtitle={current.label} /> : profile("initial")}
+          {switching
+            ? <ListRow title={t("runtime.switchingTo", { model: handoff.label })} titleLines={0}
+                right={<ActivityIndicator color={colors.muted} />} />
+            : data.enabled && current.switching && current.options.length > 0 &&
+              <ListRow title={t("main.switchRuntime")} titleLines={0} disabled={action.busy} onPress={() => choose("initial")} />}
+        </ListGroup>
+      </Section>
+      {data.enabled && <Section footer={t("mobile.mainLaunchHelp")}>
+        <ListGroup><ListRow title={t("main.launch")} titleLines={0} accessory={<Switch
+          accessibilityLabel={t("main.launch")} disabled={!pref.ready} value={pref.enabled} onValueChange={pref.setEnabled} />} /></ListGroup>
+      </Section>}
+      {data.context_enabled !== undefined && <Section footer={t("main.contextHelp") + " " + t("main.contextProfileHelp")}>
+        <ListGroup>{toggle("context_enabled", t("main.contextEnable"))}{profile("context")}</ListGroup>
+      </Section>}
+      <Section footer={t("main.reviewHelp") + " " + t("main.reviewProfileHelp")}>
+        <ListGroup>{toggle("review_enabled", t("main.reviewEnable"))}{profile("review")}</ListGroup>
+      </Section>
+    </View>
+    {picker && <BottomSheet visible anchorRef={settingsColumn} title={picker === "initial" && current.switching ? t("main.switchRuntime") : labels[picker]}
       onClose={closePicker}
       navigation={{ step: pending && runtimeSwitchStep({
         current: current.label, label: pending.label,

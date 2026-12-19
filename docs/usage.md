@@ -78,6 +78,8 @@ schedules cannot switch.
 
 On mobile, compare the current and new models before tapping **Switch**.
 Use the back arrow to revise your choice or close the picker to leave without switching.
+In the two-pane iPad layout, the picker and confirmation align with the
+settings list or conversation composer in the right pane.
 
 Confirm to start the handoff. Progress appears at the end of the conversation.
 You can keep drafting or send messages in other conversations. Return to the

@@ -117,18 +117,39 @@ try {
   await bodyIncludes('Codex · gpt-5.3-codex · high');
   assert.equal(await evaluate("document.body.innerText.includes('Summaries and reviews that follow')"), false);
   await shot('main-runtime-confirm');
-  for (const [width, height] of [[320, 568], [852, 393], [1024, 768], [393, 852]]) {
+  // Compare actual screen coordinates with the row behind the sheet. The
+  // sidebar stays open down to 720pt, but does not reopen until 768pt.
+  const alignedSheet = split => `(() => {
+    const sheet = document.querySelector('[data-testid="bottom-sheet"]')?.getBoundingClientRect();
+    const row = ${visibleButtons}.find(e => !e.closest('[role="dialog"]') &&
+      e.textContent.trim() === 'Switch runtime')?.getBoundingClientRect();
+    if (!sheet || !row) return false;
+    if (!${split}) return sheet.left === 0 && sheet.right === innerWidth;
+    return row.left > innerWidth / 5 && Math.abs(row.left - sheet.left) < 1 && Math.abs(row.right - sheet.right) < 1;
+  })()`;
+  for (const [width, height, split] of [[320, 568, false], [852, 393, true], [1024, 768, true],
+    [740, 900, true], [700, 900, false], [740, 900, false], [768, 1024, true]]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
+    await wait(alignedSheet(split), 'runtime confirmation aligns with ' + (split ? 'settings' : 'window') + ' at ' + width);
     await delay(250);
     const buttons = await evaluate(`${visibleButtons}.filter(e => e.closest('[role="dialog"]') &&
       (e.getAttribute('aria-label') === 'Back to model selection' || e.textContent === 'Switch'))
       .map(e => { const r = e.getBoundingClientRect(); return r.width >= 44 && r.height >= 44 &&
         r.left >= 0 && r.right <= innerWidth && e.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2)) })`);
     assert.deepEqual(buttons, [true, true], 'reachable Back and Switch controls at width ' + width);
-    if (width !== 393) await shot('main-runtime-confirm-' + width);
+    if (width !== 740 && width !== 700) await shot('main-runtime-confirm-' + width);
   }
   await tapSheet('Back to model selection'); await bodyIncludes('Codex · gpt-5.3-codex · medium');
+  await wait(alignedSheet(true), 'Back restores the settings-aligned picker');
+  await shot('main-runtime-picker-ipad');
+  await tapSheet('Close sheet');
+  await wait(`!document.querySelector('[role="dialog"]')`, 'picker closed before direct tablet open');
+  await click('Switch runtime');
+  await wait(alignedSheet(true), 'picker opens aligned on iPad');
+  await call('Emulation.setDeviceMetricsOverride', { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
+  await wait(alignedSheet(false), 'picker returns to full phone width');
   checks.push('Main Agent keeps Back and Switch reachable on small, landscape and tablet screens');
+  checks.push('Picker and confirmation follow the settings list through split view resizing and reopening');
   await evaluate(`window.finishMainSwitch = __ZOTIGO_PREVIEW__.holdRuntimeSwitch('home'); true`);
   await tapSheet('Codex · gpt-5.3-codex · high');
   await bodyIncludes('Long chats use extra tokens');
