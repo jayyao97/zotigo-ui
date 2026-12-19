@@ -1,4 +1,5 @@
 import type { CatalogProject, CatalogSessionProjection, CatalogWorkspace } from "@zotigo/shared/zotigod";
+import { mainSessionId } from "@zotigo/shared/runtimeSwitches";
 import { activityCutoff, groupByActivity, localDateKey } from "@zotigo/shared/recentConversations";
 import { t } from "@zotigo/shared/i18n/index";
 import { sessionId, type CatalogRow } from "./catalog";
@@ -14,6 +15,7 @@ function activityTime(item: CatalogSessionProjection) {
 
 export function inActivity(item: CatalogSessionProjection, cutoff: number) {
   const { runtime, organization } = item;
+  if (sessionId(item) === mainSessionId) return false;
   if (!runtime?.id || organization?.self_archived_at || organization?.workspace_archived_at ||
       item.availability === "archived") return false;
   // Daemon "since" filters by session time. Renaming an old session must

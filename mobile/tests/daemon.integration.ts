@@ -28,7 +28,12 @@ test(
     );
     const home = path.join(root, "home");
     const source = path.join(root, "source");
-    await mkdir(home);
+    const config = path.join(home, ".zotigo");
+    await mkdir(config, { recursive: true });
+    await writeFile(path.join(config, "config.yaml"), JSON.stringify({
+      default_profile: "local",
+      profiles: { local: { provider: "openai", model: "fixture", api_key: "fixture", base_url: "http://127.0.0.1:1/v1" } },
+    }));
     await mkdir(source);
     await writeFile(path.join(source, "sample.txt"), "original\n");
     const token = randomBytes(32).toString("hex");
@@ -229,6 +234,23 @@ test(
       await client.archiveWorkspace(workspace.id);
       await client.removeSource(project.id, registered.id);
       assert.equal((await client.project(project.id)).sources.length, 0);
+
+      // Opening Main Agent provisions a session with no display items.
+      // The daemon rejects after=0 even though a fresh subscription is valid.
+      await client.changeMainSettings({ enabled: true });
+      const main = await client.openMainAgent();
+      assert.equal(main, "sess_main_agent");
+      assert.deepEqual((await client.items(main)).items, []);
+      const catalog = await client.catalog();
+      assert.ok(catalog.some(entry => entry.runtime?.id === main));
+      assert.deepEqual((await client.activitySessions(catalog, "all")).sessions, []);
+      const stream = await client.stream(main, 0, client.signal);
+      try {
+        assert.equal(stream.status, 200);
+        assert.match(stream.headers.get("content-type") ?? "", /text\/event-stream/);
+      } finally {
+        await stream.body?.cancel();
+      }
     } finally {
       client.dispose();
       if (child.exitCode === null) {

@@ -382,7 +382,7 @@ function makeHost(work: boolean): HostState {
   const ages = [0, 5, 25, 3 * 60, 26 * 60, 3 * 24 * 60];
   const homes = ["workspace-main", "workspace-main", "workspace-review", "workspace-main", undefined, "workspace-review"];
   for (let i = 0; i < 14; i++) {
-    const id = i ? `session-${i}` : "session-shared";
+    const id = !work && i === 13 ? "sess_main_agent" : i ? `session-${i}` : "session-shared";
     const activityAt = new Date(Date.now() - (ages[i] ?? (i + 3) * 24 * 60) * 60_000).toISOString();
     sessions.set(id, {
       runtime: {
@@ -516,9 +516,9 @@ function makeHost(work: boolean): HostState {
     });
   }
   if (!work) {
-    const assistant = sessions.get("session-13")!;
+    const assistant = sessions.get("sess_main_agent")!;
     assistant.title = "Main Agent";
-    assistant.runtime = { ...assistant.runtime, agent: "zotigo", state: "running", model: "preview" };
+    assistant.runtime = { ...assistant.runtime, updated_at: new Date().toISOString(), agent: "zotigo", state: "running", model: "preview" };
     assistant.items = [
       display(1, "user_message", { content: [{ type: "text", text: "What is left for this release?" }] }),
       display(2, "assistant_message", { content: [{ type: "text", text: "The iPad split view needs one more check. I’ll track the test log and follow up when it arrives." }] }),
@@ -802,7 +802,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     return envelope(host.main);
   }
   if (key === "home" && path === "/main-agent" && host.main.enabled) {
-    if (method === "POST") return envelope({ session_id: "session-13" });
+    if (method === "POST") return envelope({ session_id: "sess_main_agent" });
     const view = url.searchParams.get("view");
     const stamp = new Date().toISOString();
     if ((url.searchParams.get("until") ?? stamp) < stamp) return envelope({ view, events: [], turns: [] });
@@ -1492,6 +1492,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       });
     }
     if (action === "events") {
+      if (url.searchParams.get("after") === "0") return failure("invalid after cursor", 400);
       const subscribers = host.streams.get(id) ?? new Set();
       host.streams.set(id, subscribers);
       let controller: ReadableStreamDefaultController<Uint8Array>;
@@ -1685,6 +1686,9 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
 };
 export const preview = {
   hosts: ["home", "work"],
+  emptyMainConversation() {
+    hosts.home.sessions.get("sess_main_agent")!.items = [];
+  },
   completeTurn(key: "home" | "work") {
     const host = hosts[key];
     const session = host.sessions.get("session-shared")!;

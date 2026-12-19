@@ -197,6 +197,8 @@ Drag a session onto another row to reorder it, or onto its workspace title to mo
 
 ## Activity view
 
+The main conversation stays out of Activity, even when unread. Use the **Main Agent** shortcut to open it.
+
 Select the bell to see unread sessions and the last seven calendar days of activity across projects on the current host. On iPhone the bell is beside the device name on Home. On iPad it is in the sidebar. Tap it again to return to projects, or use **Search all sessions** to find an older conversation.
 
 The Channel filter defaults to pinned sessions, including those in a pinned workspace or project. Choose all or none to change which Channel sessions appear. Each client remembers the filter separately for each host.

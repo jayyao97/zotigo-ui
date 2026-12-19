@@ -91,8 +91,11 @@ try {
   await bodyIncludes('Main Agent');
   await delay(500);
   assert.equal(await evaluate("document.body.innerText.includes('The iPad split view needs one more check')"), false);
-  await click('Main Agent'); await bodyIncludes('The iPad split view needs one more check');
-  checks.push('With automatic launch off, Home still offers manual access to Main Agent');
+  await evaluate('__ZOTIGO_PREVIEW__.emptyMainConversation()');
+  await click('Main Agent'); await bodyIncludes('Start a conversation in this workspace.');
+  await wait(`__ZOTIGO_PREVIEW__.snapshot('home').activeStreams === 1`, 'empty main session connects');
+  await shot('main-empty-phone');
+  checks.push('With automatic launch off, Home opens an empty Main Agent with a live event stream');
   await call('Page.navigate', { url: address });
   await call('Page.bringToFront');
   await wait(`typeof __ZOTIGO_PREVIEW__ !== 'undefined'`);
@@ -169,6 +172,9 @@ try {
   await wait(`!document.body.innerText.includes('Fix keyboard safe-area handling · 4')`, 'unpinned Channel hidden by default');
   await click('Channel sessions in activity view'); await click('All sessions');
   await bodyIncludes('Fix keyboard safe-area handling · 4');
+  assert.equal(await evaluate(`document.body.innerText.includes("Main Agent")`), false,
+    'the active main conversation stays out of Activity');
+  checks.push('Activity omits the dedicated Main Agent session even with all channels shown');
   await shot('01-activity');
   await click('Channel sessions in activity view'); await click('Pinned only');
   await bodyIncludes('Implement persistent drafts');
