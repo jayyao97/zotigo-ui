@@ -1,4 +1,4 @@
-import { reviewStates, type MainEvent, type MainSettings, type MainOverview } from "./mainAgent";
+import { reviewStates, type MainEvent, type MainSettings, type MainRuntime, type MainOverview } from "./mainAgent";
 import { expectBoolean, expectArray, expectNumber, expectOptionalBoolean, expectOptionalNumber, expectOptionalString, expectRecord, expectString } from "./daemonValidation";
 
 function usage(value: unknown) {
@@ -125,9 +125,31 @@ export function parseMainOverview(value: unknown): MainOverview {
   };
 }
 
+function codexModel(value: unknown) {
+  const model = expectRecord(value, "Codex model");
+  return {
+    model: expectString(model.model, "model"),
+    reasoning_effort: expectString(model.reasoning_effort, "reasoning effort"),
+  };
+}
+
+export function parseSessionRuntime(value: unknown): MainRuntime {
+  const row = expectRecord(value, "main runtime");
+  if (row.agent === "codex") return { agent: "codex", ...codexModel(row) };
+  if (row.agent === "zotigo") return { agent: "zotigo", profile: expectString(row.profile, "profile") };
+  throw new Error("Unknown session runtime");
+}
+
 export function parseMainSettings(value: unknown): MainSettings {
   const data = expectRecord(value, "main agent settings");
   return {
+    ...(data.runtime_selection === undefined ? {} : {
+      runtime_selection: expectBoolean(data.runtime_selection, "runtime selection"),
+      ...(data.current_runtime ? { current_runtime: parseSessionRuntime(data.current_runtime) } : {}),
+      ...(data.initial_codex ? { initial_codex: codexModel(data.initial_codex) } : {}),
+      ...(data.review_codex ? { review_codex: codexModel(data.review_codex) } : {}),
+      ...(data.context_codex ? { context_codex: codexModel(data.context_codex) } : {}),
+    }),
     enabled: expectBoolean(data.enabled, "enabled"),
     ...(data.context_enabled === undefined ? {} : {
       context_enabled: expectBoolean(data.context_enabled, "context enabled"),

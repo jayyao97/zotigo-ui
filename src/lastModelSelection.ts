@@ -1,5 +1,10 @@
 import { parseModelFavorites, type ModelFavorite } from "./modelFavorites";
 
+// Main Agent has an independent, persistent model selection.
+export function updatesDraftModel(sessionId: string): boolean {
+  return sessionId !== "sess_main_agent";
+}
+
 export function loadLastModelSelection(host: string): ModelFavorite | null {
   try {
     const raw = localStorage.getItem(`zotigo.last-model.v1:${host}`);

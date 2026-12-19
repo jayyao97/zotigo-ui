@@ -1,4 +1,6 @@
 import { formatCompactTokenCount } from "@zotigo/shared/turnDuration";
+import { runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
+import { canSwitchSession, runtimeTarget } from "@zotigo/shared/mainRuntime";
 import { t } from "@zotigo/shared/i18n/index";
 import type {
   AgentCatalogResponse,
@@ -11,7 +13,7 @@ import { BottomSheet } from "../../components/BottomSheet";
 import { CompletionNotifications } from "../../components/CompletionNotifications";
 import { PolicyChoices } from "../../components/ComposerFrame";
 import { ConversationActions } from "../../components/ConversationActions";
-import { RuntimePicker } from "../../components/RuntimePicker";
+import { RuntimePicker, RuntimeSwitchConfirmation } from "../../components/RuntimePicker";
 import { SubagentStack, SubagentTranscript, type SubagentContentProps } from "../../components/SubagentSheet";
 import { Action, Loading, Notice, errorText, space, styles } from "../../components/ui";
 import type { DaemonClient } from "../../core/client";
@@ -105,6 +107,9 @@ export function ConversationOptions({
   const [pinned, setPinned] = useState<boolean | null>(null);
   const [agents, setAgents] = useState<AgentCatalogResponse>();
   const [profiles, setProfiles] = useState<ProfilesResponse>();
+  const [pending, setPending] = useState<ReturnType<typeof runtimeTarget>>();
+  const [switchReady, setSwitchReady] = useState(false);
+  const eligible = canSwitchSession(session) && !running;
   const [modelRevision, setModelRevision] = useState(0);
   useEffect(() => {
     if (!pane) return;
@@ -136,6 +141,31 @@ export function ConversationOptions({
       active = false;
     };
   }, [client, id, modelRevision, pane, session?.agent, session?.working_directory]);
+  useEffect(() => {
+    setPending(undefined);
+    setSwitchReady(false);
+    if (pane !== "model" || !eligible) return;
+    let active = true;
+    // A slow or unavailable second runtime must not block the current picker.
+    const controller = new AbortController();
+    void client.supportsRuntimeSwitch(id, controller.signal).then(async supported => {
+      if (!active || !supported) return;
+      if (session?.agent === "codex") {
+        const other = await client.profiles(session.working_directory);
+        if (!active || !other.profiles.length) return;
+        setProfiles(other);
+      } else {
+        const other = await client.modelCatalog();
+        if (!active || !other.agents.some(agent => agent.id === "codex" && agent.models?.length)) return;
+        setAgents(other);
+      }
+      setSwitchReady(true);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [client, id, pane, modelRevision, eligible, session?.agent, session?.working_directory]);
   const usage = session?.context_usage;
   const modelValue = [
     session?.model || session?.profile || t("directoryBrowser.unavailable"),
@@ -262,14 +292,20 @@ export function ConversationOptions({
           <Notice
             text={running ? t("mobile.stopTheCurrentResponseBeforeChangingModels") : ""}
           />
-          <RuntimePicker
+          {pending ? <RuntimeSwitchConfirmation label={pending.label} disabled={busy || !eligible || !switchReady}
+            onCancel={() => { setPending(undefined); onError(""); }}
+            onConfirm={() => {
+              onClose();
+              void runtimeSwitches(client).run(id, pending.label, pending.target,
+                () => client.switchSessionRuntime(id, pending.target), () => client.session(id));
+            }} /> : <RuntimePicker
             unavailableAgents={agents?.unavailable_agents}
             onConfigureModels={onOpenProfiles}
             key={`${session.agent}:${session.model}:${session.profile}:${session.reasoning_effort}`}
             agents={agents?.agents ?? [{ id: "zotigo", label: t("app.zotigo"), models: [] }]}
             profiles={profiles}
             profilesLoading={!error && (session.agent === "codex" ? !agents : !profiles)}
-            fixedAgent={session.agent}
+            fixedAgent={eligible && switchReady ? undefined : session.agent ?? "zotigo"}
             value={
               session.agent === "codex"
                 ? {
@@ -280,16 +316,20 @@ export function ConversationOptions({
                 : { agent: "zotigo", profile: session.profile ?? "" }
             }
             disabled={busy || running}
-            onConfirm={(choice) =>
+            onConfirm={(choice) => {
+              if (choice.agent !== (session.agent ?? "zotigo")) {
+                if (eligible && switchReady) setPending(runtimeTarget(choice));
+                return;
+              }
               void run(
                 () =>
                   choice.agent === "codex"
                     ? client.changeModel(id, choice.model, choice.reasoningEffort)
                     : client.changeProfile(id, choice.profile),
                 onClose,
-              )
-            }
-          />
+              );
+            }}
+          />}
         </>
       )}
       {current === "policy" && (

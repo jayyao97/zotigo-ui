@@ -10,7 +10,8 @@ import type { ChannelActivityMode } from "./activitySettings";
 import { loadSessionIntoState, mergeSessionPage, mergeCatalogStructure } from "../shared/sessionPages";
 import { discardUsageCache } from "./usage/useUsageData";
 import { observeLongTasks, traceInteraction, traceNextPaint } from "./performanceDiagnostics";
-import { CalendarClock, LayoutGrid } from "lucide-react";
+import { runtimeSwitches, mainSessionId } from "../shared/runtimeSwitches";
+import { CalendarClock, LayoutGrid, LoaderCircle } from "lucide-react";
 import { WorkspacePanelHome } from "./WorkspacePanelHome";
 import { PendingInteractionNotice } from "./conversation/PendingInteractionNotice";
 import { useLocale } from "./i18n";
@@ -43,7 +44,8 @@ import { useRenameProjectDialog } from "./project/useRenameProjectDialog";
 import { useRenameWorkspaceDialog } from "./workspace/useRenameWorkspaceDialog";
 import { useTimelineActions } from "./conversation/useTimelineActions";
 import type { NavigationItem } from "../shared/clientTypes";
-import { loadLastModelSelection, saveLastModelSelection } from "./lastModelSelection";
+import { loadLastModelSelection, saveLastModelSelection, updatesDraftModel } from "./lastModelSelection";
+import { canSwitchSession, runtimeTarget } from "../shared/mainRuntime";
 import { useSavedModelFavorites, type ModelFavorite } from "./modelFavorites";
 import { WorkspaceSessionList } from "./WorkspaceSessionList";
 import { SidebarCollapse } from "./SidebarCollapse";
@@ -74,6 +76,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
   useState,
 } from "react";
 import {
@@ -141,7 +144,7 @@ import {
   workingConversationIds as workingConversationIdsForSessions,
   type EphemeralDisplayBlock,
 } from "../shared/sessionDisplay";
-import type { ActiveSessionState, AgentCatalogEntry, AgentKind, ApprovalDecisionInput, DisplayDelta, DisplayItem, RuntimeProfile, SkillSummary, ZotigoSession } from "../shared/zotigod";
+import type { ActiveSessionState, AgentCatalogEntry, AgentKind, ApprovalDecisionInput, DisplayDelta, DisplayItem, ProfilesResponse, SkillSummary, ZotigoSession } from "../shared/zotigod";
 import type { DaemonSessionBinding, DesktopActionResult, DesktopConversation, DesktopProject, DesktopState, DesktopWorkspace, SessionPage, WorkspaceFileOpenResult } from "../shared/clientTypes";
 import { workspaceHasRepository } from "../shared/workspaceSourceSelection";
 import { attachmentSizeError, modelImageTypes } from "../shared/messageFiles";
@@ -458,8 +461,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const [conversationContextMenu, setConversationContextMenu] = useState<ConversationContextMenu | null>(null);
   const [previewAttachmentId, setPreviewAttachmentId] = useState<string | null>(null);
   const [isConversationAtBottom, setIsConversationAtBottom] = useState(true);
-  const [profiles, setProfiles] = useState<RuntimeProfile[]>([]);
-  const [defaultProfile, setDefaultProfile] = useState("");
+  const [profileCatalog, setProfileCatalog] = useState<{ directory?: string; data: ProfilesResponse }>();
   const [initialModelSelection] = useState(() => loadLastModelSelection(clientScope));
   const [draftProfile, setDraftProfile] = useState(initialModelSelection?.agent === "zotigo" ? initialModelSelection.profile : "");
   const { profileOverrides, setProfileOverrides, selectProfile } = useProfileOverrides({ client, setMessage, setIsBusy, setSessions, rememberModelSelection, refreshSessionItems });
@@ -468,7 +470,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const submittingInteractionIdsRef = useRef(new Set<string>());
   const [submittingApprovalIds, setSubmittingApprovalIds] = useState<ReadonlySet<string>>(() => new Set());
   const [submittingInteractionIds, setSubmittingInteractionIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [profilesLoading, setProfilesLoading] = useState(false);
+  const [refreshingProfiles, setProfilesLoading] = useState(false);
   const [runtimeAgents, setRuntimeAgents] = useState<AgentCatalogEntry[]>([]);
   const [runtimeAgentsLoading, setRuntimeAgentsLoading] = useState(false);
   const [draftAgent, setDraftAgent] = useState<AgentKind>(initialModelSelection?.agent ?? "zotigo");
@@ -573,21 +575,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const [hostActivity, setHostActivity] = useState<ReadonlyMap<string, ActiveSessionState> | null>(null);
   // Null until known; Desktop only suggests titles itself for daemons that do not name sessions.
   const [mainEnabled, setMainEnabled] = useState<boolean | null>(null);
+  const [supportsSwitch, setSupportsSwitch] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<{ id: string; choice: ModelFavorite }>();
+  const switches = runtimeSwitches(client);
+  const handoffs = useSyncExternalStore(switches.subscribe, switches.snapshot);
   const [mainConfigurable, setMainConfigurable] = useState(false);
-  useEffect(() => {
-    if (!surfaceActive || !mainConfigurable) return;
-    let live = true;
-    let revision = 0;
-    const refresh = () => {
-      const request = ++revision;
-      void client.mainSettings().then(value => {
-        if (live && request === revision) setMainEnabled(value.enabled);
-      }).catch(() => {});
-    };
-    refresh();
-    window.addEventListener("focus", refresh);
-    return () => { live = false; window.removeEventListener("focus", refresh); };
-  }, [client, surfaceActive, mainConfigurable]);
   const [daemonNamesSessions, setDaemonNamesSessions] = useState<boolean | null>(null);
   const sidebarActionMenuRef = useRef<HTMLDivElement | null>(null);
   const navigationScrollRef = useRef<HTMLDivElement | null>(null);
@@ -764,7 +756,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         : null,
     [desktopState.bindings, selectedConversation],
   );
-  const mainSessionId = "sess_main_agent";
   const isMainSession = selectedBinding?.daemon_session_id === mainSessionId;
   useEffect(() => {
     if (mainEnabled === false && isMainSession && surfaceActive) leaveMain();
@@ -812,6 +803,26 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       sessionFromBinding(selectedBinding)
     );
   }, [selectedBinding, sessions]);
+  const switchingMain = handoffs.get(mainSessionId)?.phase === "running";
+  const activeMainAgent = isMainSession ? selectedSession?.agent ?? "zotigo" : undefined;
+  useEffect(() => {
+    if (!surfaceActive || !mainConfigurable) return;
+    let live = true;
+    let revision = 0;
+    const refresh = () => {
+      const request = ++revision;
+      void client.mainSettings().then(value => {
+        if (!live || request !== revision) return;
+        setMainEnabled(value.enabled);
+        if (value.current_runtime && activeMainAgent && value.current_runtime.agent !== activeMainAgent) {
+          void refreshSessionsRef.current({ quiet: true });
+        }
+      }).catch(() => {});
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { live = false; window.removeEventListener("focus", refresh); };
+  }, [client, surfaceActive, mainConfigurable, activeMainAgent, switchingMain]);
   const forkSourceBinding = desktopState.bindings.find((binding) => binding.daemon_session_id === selectedSession?.forked_from?.session_id);
   // Watched sessions outside the loaded catalog fall back to their ID.
   const watchedSessionTitle = (id: string) => {
@@ -825,7 +836,12 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const modelFavorites = { ...savedModelFavorites, select: selectModelFavorite };
   function selectModelFavorite(favorite: ModelFavorite) {
     if (selectedSession) {
-      if (favorite.agent !== selectedAgent) return;
+      if (favorite.agent !== selectedAgent) {
+        if (allowSwitch) {
+          setPendingSwitch({ id: selectedSession.id, choice: favorite });
+        }
+        return;
+      }
       if (favorite.agent === "codex") void selectSessionCodexSettings(favorite.model, favorite.reasoningEffort);
       else void selectProfile(selectedSession, selectedBinding, favorite.profile);
     } else {
@@ -836,6 +852,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     ? desktopState.workspaces.find((workspace) => workspace.id === selectedConversation.workspace_id) ?? null
     : selectedWorkspace;
   const profileWorkingDirectory = selectedSession?.working_directory || profileWorkspace?.root_path;
+  const currentProfiles = profileCatalog?.directory === profileWorkingDirectory ? profileCatalog?.data : undefined;
+  const profiles = currentProfiles?.profiles ?? [];
+  const defaultProfile = currentProfiles?.default_profile ?? "";
+  const profilesLoading = refreshingProfiles || !currentProfiles;
+  const profilesUnavailable = profilesLoading || !profiles.length;
   const selectedProfile = selectedSession
     ? profileOverrides[selectedSession.id] ?? selectedSession.profile ?? defaultProfile
     : draftProfile || defaultProfile;
@@ -942,8 +963,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     ],
   );
   const workingConversationIds = useMemo(
-    () => workingConversationIdsForSessions(desktopState.bindings, sessions, selectedActivity, hostActivity),
-    [desktopState.bindings, selectedActivity, sessions, hostActivity],
+    () => {
+      const ids = workingConversationIdsForSessions(desktopState.bindings, sessions, selectedActivity, hostActivity);
+      for (const binding of desktopState.bindings) {
+        if (handoffs.get(binding.daemon_session_id)?.phase === "running") ids.add(binding.conversation_id);
+      }
+      return ids;
+    },
+    [desktopState.bindings, selectedActivity, sessions, hostActivity, handoffs],
   );
   const composerDraftKey = draftKeyForSelection({
     conversationId: selectedConversation?.id ?? null,
@@ -1064,6 +1091,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   );
   const selectedActiveTurnId = selectedActiveTurn?.turn?.id ?? null;
   const hasActiveTurn = sessionAllowsActiveTurn(selectedSession?.state) && selectedActiveTurn !== null;
+  const handoff = selectedBinding && handoffs.get(selectedBinding.daemon_session_id);
+  const switching = handoff?.phase === "running" || !!selectedSession?.runtime_switching;
+  const allowSwitch = !switching && supportsSwitch && !!selectedConversation?.workspace_id && !hasActiveTurn &&
+    canSwitchSession(selectedSession) && (selectedAgent === "codex" ? !profilesUnavailable : !!codexModels.length);
+  useEffect(() => { setPendingSwitch(undefined); }, [clientScope, selectedSession?.id]);
   const timelineItems = useMemo(
     () => orderDisplayInputs(anchorPromptTimeline([
       ...sessionItems,
@@ -1097,7 +1129,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const hasComposerDraft = activePrompt.trim() !== "" || composerAttachments.length > 0 || Boolean(activeComposerDraft.references?.length);
   const runtimeOccupied = selectedSession?.error_code === "runtime_occupied";
   const attachmentsBlocked = composerAttachments.some(file => file.upload?.state === "uploading" || file.upload?.state === "failed");
-  const canSubmitSelectedPrompt = Boolean(selectedConversation && !runtimeOccupied && !isBusy && !attachmentsBlocked && hasComposerDraft);
+  const canSubmitSelectedPrompt = Boolean(selectedConversation && !runtimeOccupied && !switching && !isBusy && !attachmentsBlocked && hasComposerDraft);
   const showStopControl = Boolean(
     selectedSession?.state === "running" && selectedActiveTurnId && !hasComposerDraft && !isBusy,
   );
@@ -1254,12 +1286,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const loadFeatures = () => {
       const lookup = ++featureLookup;
       setDaemonNamesSessions(null);
+      setSupportsSwitch(false);
       setMainConfigurable(false);
       if (!client.getDaemonFeatures) { setDaemonNamesSessions(false); launchMain("features", false); return; }
       void client.getDaemonFeatures().then(
         features => {
           if (!live || lookup !== featureLookup) return;
           setDaemonNamesSessions(features.includes("session_titles"));
+          setSupportsSwitch(features.includes("session_runtime_switch"));
           setMainConfigurable(features.includes("main_agent_settings"));
           setMainEnabled(features.includes("main_agent"));
           launchMain("features", features.includes("main_agent"));
@@ -1378,16 +1412,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       .getProfiles(profileWorkingDirectory, profileWorkingDirectory ? undefined : "global")
       .then((response) => {
         if (!active) return;
-        setProfiles(response.profiles);
-        setDefaultProfile(response.default_profile);
+        setProfileCatalog({ directory: profileWorkingDirectory, data: response });
         setDraftProfile((current) =>
           response.profiles.some((profile) => profile.name === current) ? current : response.default_profile,
         );
       })
       .catch((error: unknown) => {
         if (active) {
-          setProfiles([]);
-          setDefaultProfile("");
+          setProfileCatalog({ directory: profileWorkingDirectory, data: { profiles: [], default_profile: "" } });
           setMessage(errorMessage(error));
         }
       })
@@ -2375,13 +2407,38 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     rememberModelSelection({ agent: "codex", model: modelId, reasoningEffort: compatibleReasoningEffort(model?.supported_reasoning_efforts ?? [], draftCodexReasoningEffort) });
   }
 
+  async function confirmRuntimeSwitch() {
+    setPendingSwitch(undefined);
+    if (!pendingSwitch || pendingSwitch.id !== selectedSession?.id || !allowSwitch) return;
+    const { id, choice } = pendingSwitch;
+    const { target, label } = runtimeTarget(choice);
+    if (searchWindow) closeSearchWindow();
+    setStickToBottom(true);
+    scheduleConversationScrollToBottom();
+    await switches.run(id, label, target, async () => {
+      const updated = await client.switchSessionRuntime(id, target);
+      setSessions(current => upsertSession(current, updated));
+    }, async () => {
+      const fresh = await client.getSession(id);
+      setSessions(current => upsertSession(current, fresh));
+      return fresh;
+    });
+    setProfileOverrides(current => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    // The initiating view might now show a different conversation.
+    void refreshSessionsRef.current({ quiet: true });
+  }
+
   async function selectSessionCodexSettings(model: string, reasoningEffort: string) {
     if (!selectedSession || selectedAgent !== "codex") return;
     setIsBusy(true);
     setMessage(null);
     try {
       const session = await client.changeSessionCodexSettings(selectedSession.id, { model, reasoningEffort });
-      rememberModelSelection({ agent: "codex", model, reasoningEffort });
+      if (updatesDraftModel(selectedSession.id)) rememberModelSelection({ agent: "codex", model, reasoningEffort });
       setSessions((current) => upsertSession(current, session));
     } catch (error) {
       setMessage(errorMessage(error));
@@ -2395,7 +2452,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const mode = submitModeRef.current ?? defaultSendMode;
     submitModeRef.current = null;
     const text = referencePrompt(skillPromptText(activePrompt, activeComposerDraft.selectedSkillNames).trim(), activeComposerDraft.references);
-    if (!selectedConversation || runtimeOccupied || isBusy || attachmentsBlocked || (!text && composerAttachments.length === 0)) {
+    if (!selectedConversation || runtimeOccupied || switching || isBusy || attachmentsBlocked || (!text && composerAttachments.length === 0)) {
       return;
     }
     // A later message must not overtake the session's first message, which the backend is still delivering.
@@ -3853,7 +3910,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                 onDismissPrompt={(id) => { if (!isBusy) promptRecovery.current.get(id)?.discard(); }}
                 hasPendingPrompt={showNewPromptPreview}
                 onFork={timelineActions.onFork}
-                forkBusy={isBusy}
+                forkBusy={isBusy || switching}
                 forkSourceTitle={forkSourceConversation?.title}
                 onOpenForkSource={timelineActions.onOpenForkSource}
                 binding={selectedBinding}
@@ -3938,6 +3995,17 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                 runtimeAvailable={true}
               />
             )}
+            {selectedBinding && !searchWindow && (switching ? (
+              <div className="timeline-divider" role="status">
+                <LoaderCircle className="attachment-spinner" size={15} aria-hidden />
+                <span>{handoff ? t("runtime.switchingTo", { model: handoff.label }) : t("runtime.switching")}</span>
+              </div>
+            ) : handoff?.phase === "failed" && (
+              <div className="message-delivery" role="alert">
+                <span>{t("runtime.switchFailed", { model: handoff.label, error: handoff.error })}</span>
+                <button type="button" onClick={() => switches.dismiss(selectedBinding.daemon_session_id)}>{t("app.dismiss")}</button>
+              </div>
+            ))}
           </article>
         </div>
 
@@ -4020,17 +4088,17 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                   <ApprovalPolicyPicker
                     value={selectedApprovalPolicy}
                     onChange={(approvalPolicy) => void selectApprovalPolicy(selectedSession, selectedBinding, approvalPolicy)}
-                    disabled={isBusy || hasActiveTurn || selectedApprovalPolicy === null}
+                    disabled={isBusy || switching || hasActiveTurn || selectedApprovalPolicy === null}
                   />
                 </div>
                 <div className="composer-actions-right">
                   {selectedAgent === "codex" ? (
                     <RuntimeSettingsPicker
                       favorites={modelFavorites}
-                      agents={codexAgent ? [codexAgent] : []}
+                      agents={runtimeAgents}
                       selectedAgent="codex"
                       onSelectAgent={selectAgent}
-                      profiles={[]}
+                      profiles={profiles}
                       selectedProfile=""
                       onSelectProfile={() => {}}
                       codexModels={codexModels}
@@ -4047,8 +4115,10 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                       }}
                       selectedCodexReasoningEffort={selectedCodexReasoningEffort}
                       onSelectCodexReasoningEffort={(effort) => void selectSessionCodexSettings(selectedCodexModel, effort)}
-                      agentLocked
-                      disabled={isBusy || hasActiveTurn || codexModels.length === 0}
+                      profileDisabled={profilesUnavailable}
+                      agentLocked={!allowSwitch}
+                      switchRuntime={allowSwitch}
+                      disabled={isBusy || switching || hasActiveTurn || (!allowSwitch && codexModels.length === 0)}
                     />
                   ) : (
                     <RuntimeSettingsPicker
@@ -4059,13 +4129,15 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                       profiles={profiles}
                       selectedProfile={selectedProfile}
                       onSelectProfile={(profile) => void selectProfile(selectedSession, selectedBinding, profile)}
-                      codexModels={[]}
+                      codexModels={codexModels}
                       selectedCodexModel=""
                       onSelectCodexModel={() => {}}
                       selectedCodexReasoningEffort=""
                       onSelectCodexReasoningEffort={() => {}}
-                      agentLocked
-                      disabled={isBusy || profilesLoading || profiles.length === 0}
+                      profileDisabled={profilesUnavailable}
+                      agentLocked={!allowSwitch}
+                      switchRuntime={allowSwitch}
+                      disabled={isBusy || switching || (!allowSwitch && profilesUnavailable)}
                     />
                   )}
                   {selectedSession?.context_usage && (
@@ -4293,6 +4365,10 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         />
       )}
 
+      {pendingSwitch && pendingSwitch.id === selectedSession?.id && <ConfirmActionDialog destructive={false}
+        title={t("main.switchTitle", { model: runtimeTarget(pendingSwitch.choice).label })}
+        description={t("runtime.switchHelp")} action={t("main.switchAction")} busy={false}
+        onCancel={() => setPendingSwitch(undefined)} onConfirm={() => void confirmRuntimeSwitch()} />}
       {archiveTarget && <ConfirmActionDialog title={t("app.archive2", { p0: archiveTarget.title })} description={t("app.historyIsKeptAnyChannelBindingWillBe") + " " + t("archives.hint")} action={t("app.archiveSessionAction")} busy={archivingSession} error={sidebarActionError} onCancel={() => setArchiveTarget(null)} onConfirm={() => void confirmArchiveSession()} />}
 
       {removeSourceTarget && (

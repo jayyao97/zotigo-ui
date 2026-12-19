@@ -20,7 +20,25 @@ import {
 import { useDaemon } from "../platform/context";
 import { useModelFavorites } from "../platform/preferences";
 import { ChoiceRow } from "./BottomSheet";
-import { Action, colors, Loading, Notice, styles } from "./ui";
+import { Action, colors, Loading, Notice, space, styles } from "./ui";
+
+// Stay in the picker's sheet so iOS never has to present another modal during dismissal.
+export function RuntimeSwitchConfirmation({
+  label, main = false, disabled, onConfirm, onCancel,
+}: {
+  label: string;
+  main?: boolean;
+  disabled: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return <View style={{ gap: space.md }}>
+    <Text style={styles.title}>{t("main.switchTitle", { model: label })}</Text>
+    <Text style={styles.muted}>{t(main ? "main.switchHelp" : "runtime.switchHelp")}</Text>
+    <Action primary label={t("main.switchAction")} disabled={disabled} onPress={onConfirm} />
+    <Action secondary label={t("app.cancel")} onPress={onCancel} />
+  </View>;
+}
 
 export function RuntimePicker({
   agents,

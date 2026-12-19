@@ -52,6 +52,7 @@ import {
   changeSessionApprovalPolicy,
   submitSessionApproval,
   submitSessionInteraction,
+  switchSessionRuntime,
   changeSessionCodexSettings,
   changeSessionProfile,
   ZotigodRequestError,
@@ -303,6 +304,7 @@ addWorkspaceSourceToCatalog,
       assertInteractionAnswers(answers),
     ),
   );
+  handle("sessions:switch-runtime", (id, input) => switchSessionRuntime(assertNonEmptyString(id, "id"), input));
   handle("sessions:change-codex-settings", (id, input) => {
     const value = assertRecord(input, "Codex settings");
     return changeSessionCodexSettings(assertString(id, "id"), {

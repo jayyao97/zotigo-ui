@@ -5240,6 +5240,7 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
   font-size: 12px;
 }
 
+.settings-row select.main-model-select { max-width: min(48%, 360px); text-overflow: ellipsis; }
 .settings-row select, .settings-page-header-select { max-width: 190px; padding: 0 30px 0 10px; }
 .settings-secondary-button { display: inline-flex; align-items: center; gap: 7px; padding: 0 11px; cursor: pointer; }
 .settings-secondary-button:hover { background: var(--gray-600); }

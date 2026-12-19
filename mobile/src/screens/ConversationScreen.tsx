@@ -1,3 +1,4 @@
+import { runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
 import { interactionState } from "@zotigo/shared/interactionState";
 import { t } from "@zotigo/shared/i18n/index";
 import { maxMessageImageCount } from "@zotigo/shared/messageImages";
@@ -19,7 +20,7 @@ import Square from "lucide-react-native/icons/square";
 import Terminal from "lucide-react-native/icons/terminal";
 import X from "lucide-react-native/icons/x";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, AppState, FlatList, Keyboard, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, FlatList, Keyboard, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderHeight } from "@react-navigation/elements";
 import {
@@ -51,6 +52,7 @@ import {
   Action,
   IconButton,
   colors,
+  space,
   errorText,
   Notice,
   Loading,
@@ -104,6 +106,26 @@ function ConversationContent() {
   const lock = useRef(false);
   const alive = useRef(true);
   const focused = useRef(false);
+  const switches = runtimeSwitches(client);
+  const handoff = useSyncExternalStore(switches.subscribe, switches.snapshot).get(id);
+  const localSwitch = handoff?.phase === "running";
+  const switching = localSwitch || !!state.session?.runtime_switching;
+  // A route can be popped during handoff. On return the initial session
+  // read recovers status even if another client initiated the operation.
+  const wasSwitching = useRef(false);
+  useEffect(() => {
+    if (wasSwitching.current && !localSwitch && focused.current && AppState.currentState === "active") {
+      void timeline.refreshSession({ force: true }).catch(e => { if (alive.current) setError(errorText(e)); });
+    }
+    wasSwitching.current = localSwitch;
+  }, [localSwitch, timeline]);
+  useFocusEffect(useCallback(() => {
+    if (!state.session?.runtime_switching || localSwitch) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void timeline.refreshSession().catch(() => {});
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [timeline, state.session?.runtime_switching, localSwitch]));
   usePreventRemove(busy && !sendCanLeave, ({ data }) => {
     if (!lock.current) nav.dispatch(data.action);
     else
@@ -447,7 +469,7 @@ function ConversationContent() {
           live={previewIds.has(item.id)}
           turnAction={turnActions.get(item.id)}
           onFork={forkFrom}
-          forkDisabled={busy || !!turn}
+          forkDisabled={busy || switching || !!turn}
           projection={projection}
           onSubagent={setOptionPane}
           subagentDisabled={busy}
@@ -465,6 +487,7 @@ function ConversationContent() {
       turnActions,
       forkFrom,
       busy,
+      switching,
       turn,
       projection,
       ordered,
@@ -491,8 +514,8 @@ function ConversationContent() {
     [state.session?.model || state.session?.profile, state.session?.reasoning_effort]
       .filter(Boolean)
       .join(" · ") || t("mobile.modelAndReasoning");
-  const canSend =
-    composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
+  const canEdit = composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
+  const canSend = canEdit && !switching;
   const attachmentsDisabled = !canSend || !!saved.attempt ||
     draft.images.length + (draft.files?.length ?? 0) >= maxMessageImageCount;
   const skillReturn = useRef<(() => boolean) | undefined>(undefined);
@@ -511,8 +534,24 @@ function ConversationContent() {
       )}
     </View>
   );
+  useEffect(() => {
+    if (localSwitch && focused.current) scroll.scrollToLatest();
+  }, [localSwitch]);
   const requestsView = (
     <View style={{ gap: 12, padding: 16 }}>
+      {switching ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+          <ActivityIndicator color={colors.muted} />
+          <Text accessibilityLiveRegion="polite" style={[styles.muted, { flex: 1 }]}>
+            {handoff ? t("runtime.switchingTo", { model: handoff.label }) : t("runtime.switching")}
+          </Text>
+        </View>
+      ) : handoff?.phase === "failed" && (
+        <View>
+          <Notice error text={t("runtime.switchFailed", { model: handoff.label, error: handoff.error })} />
+          <Action secondary label={t("app.dismiss")} onPress={() => switches.dismiss(id)} />
+        </View>
+      )}
       {requests.map((item) => (
         <HumanRequest
           key={item.id}
@@ -733,7 +772,7 @@ function ConversationContent() {
             <SkillInput
               value={draft.text}
               skills={draft.skills}
-              editable={canSend && !saved.attempt}
+              editable={canEdit && !saved.attempt}
               caret={caret}
               onCaret={setCaret}
               onChange={(text) => update({ text })}
@@ -750,7 +789,7 @@ function ConversationContent() {
           }
           policy={state.session?.approval_policy}
           modelLabel={modelLabel}
-          disabled={{ attach: !canSend || !!saved.attempt }}
+          disabled={{ attach: !canSend || !!saved.attempt, model: switching, policy: switching }}
           onAttach={() => setAttachmentMenu(true)}
           onPolicy={() => {
             Keyboard.dismiss();
@@ -810,7 +849,7 @@ function ConversationContent() {
         onPane={setOptionPane}
         onClose={() => setOptionPane(undefined)}
         anchorRef={composerAnchor}
-        busy={busy}
+        busy={busy || switching}
         running={!!turn}
         error={error}
         onError={setError}

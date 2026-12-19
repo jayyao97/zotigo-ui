@@ -493,6 +493,7 @@ export function RuntimeSettingsPicker({
   profileDisabled = false,
   codexSettingsDisabled = false,
   agentLocked = false,
+  switchRuntime = false,
   disabled,
 }: {
   favorites: ModelFavoritesControl;
@@ -514,6 +515,7 @@ export function RuntimeSettingsPicker({
   profileDisabled?: boolean;
   codexSettingsDisabled?: boolean;
   agentLocked?: boolean;
+  switchRuntime?: boolean;
   disabled: boolean;
 }) {
   useLocale();
@@ -547,12 +549,16 @@ export function RuntimeSettingsPicker({
   }, [open, custom]);
 
   useLayoutEffect(() => {
+    if (section === "agent" && agentLocked) {
+      setSection(null);
+      return;
+    }
     if (open) {
       const activeMenu = section ? submenuRef.current : menuRef.current;
       const selected = activeMenu?.querySelector<HTMLButtonElement>('[aria-checked="true"]:not(:disabled)');
       (selected ?? activeMenu?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus();
     }
-  }, [open, section, custom]);
+  }, [open, section, custom, agentLocked]);
 
   function focusSectionTrigger(target: NonNullable<typeof section>) {
     requestAnimationFrame(() => {
@@ -594,6 +600,10 @@ export function RuntimeSettingsPicker({
   const currentFavorite: ModelFavorite = selectedAgent === "codex"
     ? { agent: "codex", model: selectedCodexModel, reasoningEffort: selectedCodexReasoningEffort }
     : { agent: "zotigo", profile: selectedProfile };
+  const otherRuntime: ModelFavorite[] = !switchRuntime ? [] : selectedAgent === "codex"
+    ? profiles.map(({ name }) => ({ agent: "zotigo", profile: name }))
+    : codexModels.flatMap(model => model.supported_reasoning_efforts.map(reasoningEffort =>
+        ({ agent: "codex" as const, model: model.id, reasoningEffort })));
   function favoriteUnavailable(item: ModelFavorite): boolean {
     if (disabled || (agentLocked && item.agent !== selectedAgent)) return true;
     if (!agents.some((agent) => agent.id === item.agent)) return true;
@@ -685,7 +695,7 @@ export function RuntimeSettingsPicker({
             onClick={() => setSection("agent")}
             onPointerEnter={(event) => { if (event.pointerType === "mouse" && !disabled && !agentLocked) setSection("agent"); }}
           >
-            <strong>{t("app.agent")}</strong>
+            <strong>{t(switchRuntime ? "main.switchRuntime" : "app.agent")}</strong>
             <span>{selectedAgentLabel}</span>
             {!agentLocked && <ChevronRight size={15} strokeWidth={1.8} />}
           </button>
@@ -744,7 +754,13 @@ export function RuntimeSettingsPicker({
           {section && (
             <div className="runtime-settings-submenu" style={{ maxHeight: `min(360px, calc(100vh - ${position.bottom + 8}px))` }} ref={submenuRef} role="menu" aria-label={t("conversationComposer.options", { p0: section })}>
               {position.side === "inline" && <button type="button" role="menuitem" onClick={() => { const previous = section; setSection(null); focusSectionTrigger(previous); }}><span><ChevronLeft size={14} /> {t("channelsPage.back")}</span></button>}
-              {section === "agent" && agents.map((agent) => (
+              {section === "agent" && otherRuntime.map(choice => (
+                <button type="button" role="menuitem" key={favoriteKey(choice)} disabled={favoriteUnavailable(choice)}
+                  onClick={() => { favorites.select(choice); setOpen(false); }}>
+                  <span>{favoriteLabel(choice)}</span>
+                </button>
+              ))}
+              {section === "agent" && !switchRuntime && agents.map((agent) => (
                 <button
                   type="button"
                   role="menuitemradio"

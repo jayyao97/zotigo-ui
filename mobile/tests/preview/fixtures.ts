@@ -29,6 +29,7 @@ type HostState = {
   main: import("@zotigo/shared/mainAgent").MainSettings;
   archives?: import("@zotigo/shared/archives").ArchiveItem[];
   favorites?: ModelFavorite[];
+  runtimeSwitch?: Promise<void>;
   favoriteRead?: Promise<void>;
   forkHold?: Promise<void>;
   /** The daemon's update job; each status read advances an applying job one step. */
@@ -393,6 +394,7 @@ function makeHost(work: boolean): HostState {
         id,
         state: i ? "paused" : "running",
         live: true,
+        session_tools_version: homes[i] ? 1 : undefined,
         working: !i,
         working_directory: root,
         agent: "codex",
@@ -522,7 +524,8 @@ function makeHost(work: boolean): HostState {
     ];
   }
   return {
-    main: { enabled: !work, initial_profile: "", current_profile: "", review_enabled: false,
+    main: { enabled: !work, initial_profile: "", current_profile: "balanced", review_enabled: false,
+      runtime_selection: true, current_runtime: { agent: "zotigo", profile: "balanced" },
       review_profile: "", context_enabled: false, context_profile: "" },
     fault: "none",
     pins: [],
@@ -782,7 +785,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     return failure("Fixture: daemon token is invalid.", 401, "unauthorized");
   if (path === "/health")
     return envelope({ status: "ok", protocol_version: "1", features: key === "work" ? [] :
-      ["main_agent_settings", ...(host.main.enabled ? ["main_agent"] : [])] });
+      ["main_agent_settings", "session_runtime_switch", ...(host.main.enabled ? ["main_agent"] : [])] });
   if (key === "home" && path === "/main-agent/settings") {
     if (method === "PATCH") {
       Object.assign(host.main, body);
@@ -1522,6 +1525,16 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       session.runtime.live = true;
       session.runtime.state = "running";
     }
+    if (action === "runtime" && method === "POST" && body.agent === "zotigo") {
+      session.runtime.runtime_switching = true;
+      await host.runtimeSwitch;
+      const profile = String(body.profile);
+      session.runtime = { ...session.runtime, agent: "zotigo", model: undefined, reasoning_effort: undefined,
+        profile, runtime_switching: false, context_usage: undefined };
+      publish(host, id, { type: "item", item: display(session.items.length + 1, "profile_changed",
+        { profile: { from: "Codex", to: profile } }) });
+      return envelope(session.runtime);
+    }
     if (action === "codex-settings") {
       session.runtime.model = String(body.model);
       session.runtime.reasoning_effort = String(body.reasoning_effort);
@@ -1700,6 +1713,15 @@ export const preview = {
     const calls = hosts[key].updateCalls ?? [];
     hosts[key].updateCalls = [];
     return calls;
+  },
+  holdRuntimeSwitch(key: "home" | "work") {
+    const host = hosts[key];
+    let release!: () => void;
+    host.runtimeSwitch = new Promise<void>(resolve => { release = resolve; });
+    return () => {
+      host.runtimeSwitch = undefined;
+      release();
+    };
   },
   holdFavoriteRead(key: "home" | "work") {
     const host = hosts[key];

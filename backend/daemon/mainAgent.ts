@@ -8,7 +8,7 @@ export async function mainSettings(input?: unknown): Promise<MainSettings> {
   const path = "/main-agent/settings";
   if (input == null) return parseMainSettings(await requestJSON(path));
   const change = expectRecord(input, "main agent settings change");
-  const data = await requestJSON(path, jsonRequest("PATCH", change));
+  const data = await requestJSON(path, { ...jsonRequest("PATCH", change), signal: AbortSignal.timeout(105000) });
   forgetDaemonFeatures();
   return parseMainSettings(data);
 }

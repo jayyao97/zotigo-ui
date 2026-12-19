@@ -1,3 +1,4 @@
+import { parseSessionRuntime } from "../../shared/mainAgentWire";
 import type { SessionReadState, ApprovalPolicy, ApprovalDecisionInput, ApprovalDecisionResponse, InteractionResponse, ChangeApprovalPolicyResponse, CodexSettingsInput, ChangeProfileResponse, MessageImageInput, SessionCommandResponse, CreateSessionInput, SessionItemsQuery, SessionItemsResponse, TitleSuggestionResponse, ZotigoSession } from "../../shared/zotigod";
 import { expectRecord, expectNumber, expectBoolean, expectString, expectOptionalNumber } from "./validation";
 import { ZotigodRequestError, jsonRequest, requestJSON } from "./http";
@@ -90,6 +91,15 @@ export function submitSessionInteraction(
       headers: { "Content-Type": "application/json" },
     },
   ).then((value) => parseInteractionResponse(value, "interaction response"));
+}
+
+export function switchSessionRuntime(id: string, input: unknown): Promise<ZotigoSession> {
+  return requestJSON(`/sessions/${encodeURIComponent(id)}/runtime`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(parseSessionRuntime(input)),
+    signal: AbortSignal.timeout(105000),
+  }).then(value => parseSession(value, "runtime switch"));
 }
 
 export function changeSessionCodexSettings(id: string, input: CodexSettingsInput): Promise<ZotigoSession> {

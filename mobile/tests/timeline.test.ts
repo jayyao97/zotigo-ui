@@ -822,3 +822,37 @@ test("old synced tools wait for manual pagination without pulling in history on 
     await running;
   }
 });
+
+test("a profile change and a completed handoff both supersede an older session read", async () => {
+  const stream = streamBody();
+  let release: (() => void) | undefined;
+  let model = "original";
+  const client = new DaemonClient(connection, async url => {
+    if (url.includes("/items?")) return json(page([item(10)]));
+    if (url.includes("/events?")) return stream.response();
+    const snapshot = { ...session, model };
+    if (model === "stale") await new Promise<void>(resolve => { release = resolve; });
+    return json(snapshot);
+  });
+  const timeline = new Timeline(client, "s");
+  const running = timeline.start();
+  try {
+    await waitFor(timeline, s => s.status === "connected");
+    for (const source of ["profile_changed", "completion"]) {
+      model = "stale";
+      const pending = timeline.refreshSession();
+      model = source;
+      if (source === "profile_changed")
+        timeline.accept({ type: "item", item: item(11, "profile_changed") });
+      else await timeline.refreshSession({ force: true });
+      await waitFor(timeline, s => s.session?.model === source);
+      release!();
+      await pending;
+      assert.equal(timeline.snapshot().session?.model, source);
+    }
+  } finally {
+    release?.();
+    timeline.stop();
+    await running;
+  }
+});

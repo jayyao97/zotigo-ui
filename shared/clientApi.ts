@@ -75,6 +75,7 @@ export function createClientApi(transport: ClientTransport): ClientApi {
       invoke("sessions:submit-approval", id, approvalId, decisions),
     submitSessionInteraction: (id, interactionId, answers) =>
       invoke("sessions:submit-interaction", id, interactionId, answers),
+    switchSessionRuntime: (id, target) => invoke("sessions:switch-runtime", id, target),
     changeSessionCodexSettings: (id, input) => invoke("sessions:change-codex-settings", id, input),
     searchSession: (id, query) => invoke("sessions:search", id, query),
     getSessionItemWindow: (id, target) => invoke("sessions:item-window", id, target),

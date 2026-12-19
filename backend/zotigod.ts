@@ -32,6 +32,7 @@ export {
   changeSessionApprovalPolicy,
   submitSessionApproval,
   submitSessionInteraction,
+  switchSessionRuntime,
   changeSessionCodexSettings,
   getSession,
   forkSession,

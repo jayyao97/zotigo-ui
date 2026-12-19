@@ -64,11 +64,38 @@ cannot use remote profiles.
 
 ## Main Agent preview
 
-Open **Settings → Main Agent** on a compatible host. Main Agent, automatic summaries and automatic review all default to off. Choose a global profile or keep the global default. The first launch creates one dedicated project, workspace and native conversation.
-Change its profile in the composer afterwards. Ordinary session completion
+Open **Settings → Main Agent** on a compatible host. Main Agent, automatic summaries and automatic review all default to off. Choose a global Zotigo profile or a Codex model and reasoning effort before
+first open. The first launch creates a dedicated project, workspace and
+conversation. Change models within the same runtime beside the message box.
+
+To move between Zotigo and Codex, choose **Switch runtime** in Main Agent
+settings. For an ordinary workspace conversation, open the model picker
+beside the message box and choose a model from the other runtime. On desktop
+or Web, find **Switch runtime** under **Custom**. This works with Main Agent
+off. Finish active turns, approvals, queued inputs and terminal jobs first.
+Channel sessions and ordinary sessions with pending callbacks, watches or
+schedules cannot switch.
+
+Confirm to start the handoff. Progress appears at the end of the conversation.
+You can keep drafting or send messages in other conversations. Return to the
+same conversation to see the result. Sending resumes after the handoff, and
+drafts are never sent automatically.
+
+Up to eight visible messages
+(1,200 UTF-8 bytes each and 4,096 total) transfer directly. Otherwise the
+current model first summarizes a bounded selection of the conversation,
+which incurs usage. If that fails, the current runtime stays selected.
+The session ID, history, tasks and usage remain. The new runtime starts
+with a fresh model context. Its next local input includes dialogue and any
+summary as reference material. It can retrieve earlier text with
+`read_session`. Earlier fork points and provider caches do not transfer.
+Main Agent summaries and reviews can follow the main conversation or use
+a separate model.
+
+Ordinary session completion
 does not trigger review. Tracked results appear on the board without a model
 call by default. Opt into automatic review for newly registered tasks only.
-Choose a separate review profile or follow the main conversation. Switching
+Switching
 off Main Agent also disables summaries and reviews. Changes persist on this host without
 a restart. History and previously dispatched work remain.
 
@@ -80,8 +107,8 @@ This lookup starts no new turn and creates no task. Excerpts can contain
 private text and count toward the main model's input.
 
 **Update session summaries automatically** is optional. After 30 seconds of
-inactivity, the summary profile receives the previous summary and a bounded
-selection of new dialogue. It defaults to the main profile. No historical
+inactivity, the summary model receives the previous summary and a bounded
+selection of new dialogue. It defaults to the main model. No historical
 batch is started on opt-in. Stopping summaries preserves existing summaries.
 Daily usage shows summary calls separately and estimates injected context
 at four bytes per token once per turn. Repeated requests can include it again.
@@ -128,7 +155,7 @@ Expand a task to see its full goal, criteria and individual session results.
 **All alerts** temporarily ignores both filters. Select it again to restore them. A reviewed task still needs verification. Select a linked
 task to inspect its session or handle approvals. Queue-mode results appear here without taking
 over the conversation. A review can draw on the handoff, callback and recent
-dialogue sent to the selected review profile. Verify outcomes in the
+dialogue sent to the selected review model. Verify outcomes in the
 original session before accepting the work.
 
 A card groups deliveries for one goal. Ask the assistant to review related
