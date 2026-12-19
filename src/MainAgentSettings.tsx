@@ -3,7 +3,10 @@ import { mainSessionId, runtimeSwitches } from "../shared/runtimeSwitches";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { MainSettings, MainSettingsChange } from "../shared/mainAgent";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
-import { mainRuntimePicker, type MainSlot, type RuntimeOption } from "../shared/mainRuntime";
+import { RuntimeSettingsPicker } from "./conversation/ConversationComposer";
+import { useSavedModelFavorites, type ModelFavorite } from "./modelFavorites";
+import { compatibleReasoningEffort } from "../shared/modelSelection";
+import { initialMainChange, initialMainPicker, mainRuntimePicker, type MainSlot, type RuntimeOption } from "../shared/mainRuntime";
 import type { AgentCatalogEntry, AgentModel, RuntimeProfile } from "../shared/zotigod";
 import { t } from "../shared/i18n/index";
 import { errorMessage } from "./app/appHelpers";
@@ -13,6 +16,7 @@ import { MainUsage } from "./usage/MainUsage";
 
 export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefresh }: { onCodexRefresh?: (catalog: AgentCatalogEntry) => void; hostId: string; hostName: string; onOpenSession?: (id: string) => void }) {
   const { api } = useClient();
+  const favorites = useSavedModelFavorites();
   const [settings, setSettings] = useState<MainSettings>();
   const [catalogReady, setCatalogReady] = useState(false);
   const [models, setModels] = useState<AgentModel[]>([]);
@@ -72,6 +76,31 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
       () => api.mainSettings(option.change), async () => (await api.mainSettings()).current_runtime);
   }
 
+  function initialPicker(data: MainSettings) {
+    const { agents, value, models: available } = initialMainPicker(data, models);
+    const codex = data.initial_codex;
+    const select = (choice: ModelFavorite) => void save(initialMainChange(choice));
+    const selectModel = (model?: AgentModel) => {
+      if (model) select({ agent: "codex", model: model.id,
+        reasoningEffort: compatibleReasoningEffort(model.supported_reasoning_efforts, codex?.reasoning_effort ?? "medium") });
+    };
+    return <RuntimeSettingsPicker
+      favorites={{ ...favorites, select }} agents={agents} disabled={busy}
+      selectedAgent={value.agent} agentLocked={!available.length && value.agent === "zotigo"}
+      onSelectAgent={agent => {
+        if (agent === value.agent) return;
+        if (agent === "zotigo") select({ agent, profile: "" });
+        else selectModel(available.find(model => model.is_default) ?? available[0]);
+      }}
+      profiles={profiles} selectedProfile={data.initial_profile} allowDefaultProfile defaultProfileLabel={t("main.defaultProfile")}
+      onSelectProfile={profile => select({ agent: "zotigo", profile })}
+      codexModels={available} selectedCodexModel={codex?.model ?? ""} codexSettingsDisabled={!available.length}
+      onSelectCodexModel={id => selectModel(available.find(model => model.id === id))}
+      selectedCodexReasoningEffort={codex?.reasoning_effort ?? ""}
+      onSelectCodexReasoningEffort={reasoningEffort => codex && select({ agent: "codex", model: codex.model, reasoningEffort })}
+    />;
+  }
+
   function profile(slot: MainSlot, title: string) {
     if (!settings) return null;
     const { options, label, switching } = mainRuntimePicker(settings, slot, profiles, models);
@@ -124,10 +153,10 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
         {current ? <div className="settings-row">
           <span><strong>{t("main.profile")}</strong><small>{t(current.switching ? "main.sameRuntime" : "main.profileChange")} {catalogHint}</small></span>
           <span>{current.label}</span>
-        </div> : <label className="settings-row">
+        </div> : <div className="settings-row">
           <span><strong>{t("main.profile")}</strong><small>{t("main.profileHelp")} {catalogHint}</small></span>
-          {profile("initial", t("main.profile"))}
-        </label>}
+          {initialPicker(settings)}
+        </div>}
         {settings.enabled && current?.switching && current.options.length > 0 && <label className="settings-row">
           <span><strong>{t("main.switchRuntime")}</strong><small>{t("main.switchHelp")}</small></span>
           {switching ? <span role="status">{t("runtime.switchingTo", { model: handoff.label })}</span>

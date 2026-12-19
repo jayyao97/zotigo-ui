@@ -497,7 +497,7 @@ export function RuntimeSettingsPicker({
   disabled,
 }: {
   favorites: ModelFavoritesControl;
-  agents: AgentCatalogEntry[];
+  agents: Pick<AgentCatalogEntry, "id" | "label">[];
   selectedAgent: AgentKind;
   onSelectAgent: (agent: AgentKind) => void;
   profiles: RuntimeProfile[];
@@ -548,17 +548,22 @@ export function RuntimeSettingsPicker({
     return () => { observer?.disconnect(); window.removeEventListener("resize", update); window.removeEventListener("scroll", update, true); };
   }, [open, custom]);
 
+  const wasDisabled = useRef(disabled);
   useLayoutEffect(() => {
+    const resuming = wasDisabled.current && !disabled;
+    wasDisabled.current = disabled;
     if (section === "agent" && agentLocked) {
       setSection(null);
       return;
     }
-    if (open) {
+    if (open && !disabled) {
+      // Saving can blur a disabled item. Respect focus moved elsewhere during the request.
+      if (resuming && document.activeElement !== document.body) return;
       const activeMenu = section ? submenuRef.current : menuRef.current;
       const selected = activeMenu?.querySelector<HTMLButtonElement>('[aria-checked="true"]:not(:disabled)');
       (selected ?? activeMenu?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus();
     }
-  }, [open, section, custom, agentLocked]);
+  }, [open, section, custom, agentLocked, disabled]);
 
   function focusSectionTrigger(target: NonNullable<typeof section>) {
     requestAnimationFrame(() => {
@@ -636,7 +641,7 @@ export function RuntimeSettingsPicker({
           setOpen((current) => !current);
         }}
       >
-        {label}
+        <span>{label}</span>
         <ChevronDown size={14} strokeWidth={1.8} />
       </button>
       {open && createPortal(

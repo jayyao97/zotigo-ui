@@ -194,12 +194,12 @@ export function NewSessionScreen() {
     void (explicit ? Promise.resolve(explicit) : storage.get(lastWorkspaceKey))
       .then(async (workspaceId) => {
         if (!workspaceId || !active) return;
-        const value = await client.workspace(workspaceId).catch((e) => {
+        const value = await client.selectableWorkspace(workspaceId).catch((e) => {
           if (explicit) throw e;
           return undefined;
         });
-        if (!active || !value) return;
-        if (value.status !== "ready") {
+        if (!active) return;
+        if (value?.status !== "ready") {
           if (explicit)
             throw new Error(t("mobile.thisWorkspaceIsNotReadyChooseAnotherWorkspace"));
           return;
@@ -225,7 +225,7 @@ export function NewSessionScreen() {
     if (projectId) {
       setWorkspaces([]);
       client
-        .workspaces(projectId)
+        .selectableWorkspaces(projectId)
         .then((values) => {
           if (active)
             setWorkspaces(values.filter((value) => value.status === "ready"));
@@ -238,7 +238,7 @@ export function NewSessionScreen() {
         });
     } else {
       client
-        .projects()
+        .selectableProjects()
         .then((values) => {
           if (active) setProjects(values);
         })

@@ -1,3 +1,4 @@
+import { DaemonClient } from "../src/core/client";
 import { stickyCatalogRows } from "../src/core/catalog";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -86,6 +87,44 @@ const workspace: CatalogWorkspace = {
   created_at: "",
   updated_at: "",
 };
+test("Main Agent uses its shortcut even when the protected tree is pinned or searched", () => {
+  const main = item("sess_main_agent", { pinned_at: "today" });
+  const pins = [{ kind: "project", id: "p" }, { kind: "workspace", id: "w" }];
+  for (const query of ["", "Mobile", "iOS", "sess_main_agent"]) {
+    assert.deepEqual(catalogRows([project], [workspace], [main], query, new Set(), {}, new Set(), pins), []);
+  }
+  assert.deepEqual(catalogRows([project], [], [item("sess_main_agent", { workspace_archived_at: "today" })], "", new Set()), []);
+  const failed = catalogRows([project], [], [main], "", new Set(), { p: "Failed to load" });
+  assert.ok(failed.some(row => row.kind === "notice" && row.title === "Failed to load"));
+  const fork = catalogRows([project], [workspace], [main, item("fork")], "", new Set());
+  assert.ok(fork.some(row => row.kind === "session" && sessionId(row.value) === "fork"));
+  const other = { ...workspace, id: "other", title: "Main Agent" };
+  const rows = catalogRows([project], [workspace, other], [main], "", new Set());
+  assert.deepEqual(rows.map(row => row.key), ["projects", "project:p", "workspace:other"]);
+});
+
+test("an archived Main Agent still reserves its workspace in the tree and session picker", async () => {
+  const main = item("sess_main_agent", { self_archived_at: "today" });
+  const workspaces = [workspace];
+  const client = new DaemonClient({ id: "test", name: "Test", baseUrl: "https://home.test", token: "test" }, async url => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === "/catalog/sessions") {
+      assert.equal(searchParams.get("ids"), "sess_main_agent");
+      assert.equal(searchParams.get("include_archived"), "true");
+      return Response.json({ code: "ok", data: { sessions: [main] } });
+    }
+    const data = pathname === "/projects" ? { projects: [project] } : pathname === "/workspaces/w" ? workspace : { workspaces };
+    return Response.json({ code: "ok", data });
+  });
+  const home = await client.mainHome([]);
+  assert.deepEqual(catalogRows([project], workspaces, [], "", new Set(), {}, new Set(), [], undefined, home), []);
+  assert.deepEqual(await client.selectableProjects(), []);
+  assert.equal(await client.selectableWorkspace("w"), undefined);
+  workspaces.push({ ...workspace, id: "other" });
+  assert.deepEqual(await client.selectableProjects(), [project]);
+  assert.deepEqual(await client.selectableWorkspaces("p"), [workspaces[1]]);
+});
+
 test("tree collapse hides descendants, keeps pinned shortcuts and restores nested collapse", () => {
   const sessions = [
     item("one"),
@@ -141,6 +180,7 @@ test("search reveals matching ancestry without changing stored collapse state", 
 test("empty and unavailable projects remain actionable while archived workspaces stay hidden", () => {
   const empty = catalogRows([project], [], [], "", new Set());
   assert.ok(empty.some((row) => row.key === "project:p:empty"));
+  assert.deepEqual(catalogRows([project], [], [item("sess_main_agent", { workspace_archived_at: "today" })], "", new Set()), []);
   const failed = catalogRows([project], [], [item("one")], "", new Set(), {
     p: "Offline",
   });

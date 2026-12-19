@@ -1499,7 +1499,6 @@ export const zhCN: Record<MessageKey, Message> = {
   "conversationTimeline.forkFromThisTurn": "从此轮分叉",
   "conversationTimeline.forkedFrom": "分叉自",
   "conversationTimeline.loadingDisplayHistory": "正在加载历史…",
-  "conversationTimeline.noDisplayItemsReturnedByZotigodYet": "zotigod 尚未返回展示条目。",
   "conversationTimeline.running": "正在运行 {p0}",
   "conversationTimeline.openSubagent": "查看子 Agent 记录",
   "conversationTimeline.thisConversationIsLocalUntilAZotigodSession": "创建 zotigod 会话前，此对话仅保存在本地。",
