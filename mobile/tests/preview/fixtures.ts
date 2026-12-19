@@ -22,6 +22,7 @@ type Fault =
   | "unauthorized"
   | "catalog"
   | "save-conflict"
+  | "runtime-rejected"
   | "send-rejected"
   // A daemon with no channel rows encodes its Go nil slices as null.
   | "channels-empty";
@@ -788,7 +789,14 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       ["main_agent_settings", "session_runtime_switch", ...(host.main.enabled ? ["main_agent"] : [])] });
   if (key === "home" && path === "/main-agent/settings") {
     if (method === "PATCH") {
-      Object.assign(host.main, body);
+      if (body.switch_runtime) {
+        await host.runtimeSwitch;
+        const target = body.switch_runtime as import("@zotigo/shared/mainAgent").MainRuntime;
+        host.main.current_runtime = target;
+        host.main.current_profile = target.agent === "zotigo" ? target.profile : "";
+      } else {
+        Object.assign(host.main, body);
+      }
       if (!host.main.enabled) host.main.review_enabled = host.main.context_enabled = false;
     }
     return envelope(host.main);
@@ -1526,6 +1534,8 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       session.runtime.state = "running";
     }
     if (action === "runtime" && method === "POST" && body.agent === "zotigo") {
+      if (host.fault === "runtime-rejected")
+        return failure("Summary failed. Codex is still active.", 409, "conflict");
       session.runtime.runtime_switching = true;
       await host.runtimeSwitch;
       const profile = String(body.profile);

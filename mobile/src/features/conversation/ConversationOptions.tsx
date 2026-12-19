@@ -13,7 +13,7 @@ import { BottomSheet } from "../../components/BottomSheet";
 import { CompletionNotifications } from "../../components/CompletionNotifications";
 import { PolicyChoices } from "../../components/ComposerFrame";
 import { ConversationActions } from "../../components/ConversationActions";
-import { RuntimePicker, RuntimeSwitchConfirmation } from "../../components/RuntimePicker";
+import { RuntimePicker, runtimeSwitchStep } from "../../components/RuntimePicker";
 import { SubagentStack, SubagentTranscript, type SubagentContentProps } from "../../components/SubagentSheet";
 import { Action, Loading, Notice, errorText, space, styles } from "../../components/ui";
 import type { DaemonClient } from "../../core/client";
@@ -33,7 +33,8 @@ export function ConversationOptions({
   onPane,
   onClose,
   anchorRef,
-  busy,
+  busy: saving,
+  switching,
   running,
   error,
   onError,
@@ -63,6 +64,7 @@ export function ConversationOptions({
   onClose: () => void;
   anchorRef: RefObject<View | null>;
   busy: boolean;
+  switching: boolean;
   /** A turn is running: model changes and forks wait for it. */
   running: boolean;
   error: string;
@@ -84,6 +86,8 @@ export function ConversationOptions({
   onArchived: () => void;
 }) {
   const visible = pane !== undefined;
+  // A handoff prevents mutations but never traps a user in a read-only sheet.
+  const busy = saving || switching;
   // The destination presents its own sheet. Wait for UIKit to dismiss this one.
   const afterDismiss = useRef<(() => void) | undefined>(undefined);
   function openAfterDismiss(action: () => void) {
@@ -142,7 +146,7 @@ export function ConversationOptions({
     };
   }, [client, id, modelRevision, pane, session?.agent, session?.working_directory]);
   useEffect(() => {
-    setPending(undefined);
+    if (pane) setPending(undefined);
     setSwitchReady(false);
     if (pane !== "model" || !eligible) return;
     let active = true;
@@ -219,10 +223,23 @@ export function ConversationOptions({
   return (
     <BottomSheet
       anchorRef={anchorRef}
+      navigation={current === "model" ? {
+        step: pending && runtimeSwitchStep({
+          current: session?.agent === "codex" ? "Codex · " + modelValue : "Zotigo · " + (session?.profile || modelValue),
+          label: pending.label,
+          disabled: busy || !eligible || !switchReady,
+          onBack: () => setPending(undefined),
+          onConfirm: () => {
+            onClose();
+            void runtimeSwitches(client).run(id, pending.label, pending.target,
+              () => client.switchSessionRuntime(id, pending.target), () => client.session(id));
+          },
+        }),
+      } : undefined}
       visible={visible}
       scroll={current !== "model" && typeof current !== "object"}
       stack={current === "session" && <SubagentStack {...subagentProps} actions={actions} />}
-      disabled={busy}
+      disabled={saving}
       title={
         typeof current === "object" ? threads?.get(current.id)?.[0]?.name ?? t("app.subagent")
         : current === "notifications"
@@ -237,6 +254,7 @@ export function ConversationOptions({
       }
       onClose={onClose}
       onDismiss={() => {
+        if (!visible) setPending(undefined);
         const action = afterDismiss.current;
         afterDismiss.current = undefined;
         action?.();
@@ -292,13 +310,8 @@ export function ConversationOptions({
           <Notice
             text={running ? t("mobile.stopTheCurrentResponseBeforeChangingModels") : ""}
           />
-          {pending ? <RuntimeSwitchConfirmation label={pending.label} disabled={busy || !eligible || !switchReady}
-            onCancel={() => { setPending(undefined); onError(""); }}
-            onConfirm={() => {
-              onClose();
-              void runtimeSwitches(client).run(id, pending.label, pending.target,
-                () => client.switchSessionRuntime(id, pending.target), () => client.session(id));
-            }} /> : <RuntimePicker
+          <RuntimePicker
+            confirmSwitch
             unavailableAgents={agents?.unavailable_agents}
             onConfigureModels={onOpenProfiles}
             key={`${session.agent}:${session.model}:${session.profile}:${session.reasoning_effort}`}
@@ -329,7 +342,7 @@ export function ConversationOptions({
                 onClose,
               );
             }}
-          />}
+          />
         </>
       )}
       {current === "policy" && (

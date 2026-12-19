@@ -76,6 +76,9 @@ off. Finish active turns, approvals, queued inputs and terminal jobs first.
 Channel sessions and ordinary sessions with pending callbacks, watches or
 schedules cannot switch.
 
+On mobile, compare the current and new models before tapping **Switch**.
+Use the back arrow to revise your choice or close the picker to leave without switching.
+
 Confirm to start the handoff. Progress appears at the end of the conversation.
 You can keep drafting or send messages in other conversations. Return to the
 same conversation to see the result. Sending resumes after the handoff, and

@@ -45,6 +45,7 @@ import { InputQueue } from "../components/InputQueue";
 import { KeyboardFrameView } from "../components/KeyboardFrameView";
 import { MessageCard } from "../components/MessageCard";
 import { ReferenceEditor } from "../components/ReferenceEditor";
+import { RuntimeSwitchError } from "../components/RuntimePicker";
 import { SelectionSheet } from "../components/SelectionSheet";
 import { SkillInput } from "../components/SkillInput";
 import { TurnStatus } from "../components/TurnStatus";
@@ -543,14 +544,11 @@ function ConversationContent() {
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
           <ActivityIndicator color={colors.muted} />
           <Text accessibilityLiveRegion="polite" style={[styles.muted, { flex: 1 }]}>
-            {handoff ? t("runtime.switchingTo", { model: handoff.label }) : t("runtime.switching")}
+            {localSwitch ? t("runtime.switchingTo", { model: handoff.label }) : t("runtime.switching")}
           </Text>
         </View>
       ) : handoff?.phase === "failed" && (
-        <View>
-          <Notice error text={t("runtime.switchFailed", { model: handoff.label, error: handoff.error })} />
-          <Action secondary label={t("app.dismiss")} onPress={() => switches.dismiss(id)} />
-        </View>
+        <RuntimeSwitchError label={handoff.label} error={handoff.error} onDismiss={() => switches.dismiss(id)} />
       )}
       {requests.map((item) => (
         <HumanRequest
@@ -849,7 +847,8 @@ function ConversationContent() {
         onPane={setOptionPane}
         onClose={() => setOptionPane(undefined)}
         anchorRef={composerAnchor}
-        busy={busy || switching}
+        busy={busy}
+        switching={switching}
         running={!!turn}
         error={error}
         onError={setError}

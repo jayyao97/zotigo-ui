@@ -1,6 +1,6 @@
 import { mainSessionId, runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
 import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { Switch, View } from "react-native";
+import { ActivityIndicator, Switch, View } from "react-native";
 import { useNavigation, useNavigationState, type NavigationState } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import ChartColumn from "lucide-react-native/icons/chart-column";
@@ -9,7 +9,7 @@ import Sparkles from "lucide-react-native/icons/sparkles";
 import { t } from "@zotigo/shared/i18n/index";
 import { mainRuntimePicker, type MainSlot, type RuntimeOption } from "@zotigo/shared/mainRuntime";
 import type { MainRuntime, MainSettingsChange } from "@zotigo/shared/mainAgent";
-import { RuntimeSwitchConfirmation } from "../../components/RuntimePicker";
+import { RuntimeSwitchError, runtimeSwitchStep } from "../../components/RuntimePicker";
 import { BottomSheet, ChoiceRow } from "../../components/BottomSheet";
 import { Action, IconButton, ListGroup, ListRow, Loading, Notice, Screen, Section, colors, space } from "../../components/ui";
 import type { Routes } from "../../navigation";
@@ -119,10 +119,9 @@ export function MainSettingsScreen() {
   const error = action.error || settings.error || profiles.error || models.error || pref.error;
   return <Screen>
     {!!error && <Notice error text={error} />}
-    {handoff?.phase === "failed" && <>
-      <Notice error text={t("runtime.switchFailed", { model: handoff.label, error: handoff.error })} />
-      <Action secondary label={t("app.dismiss")} onPress={() => switches.dismiss(mainSessionId)} />
-    </>}
+    {handoff?.phase === "failed" && (
+      <RuntimeSwitchError label={handoff.label} error={handoff.error} onDismiss={() => switches.dismiss(mainSessionId)} />
+    )}
     {!!(settings.error || profiles.error || models.error) && <Action label={t("app.retry2")} onPress={() => {
       void profiles.refresh();
       void models.refresh();
@@ -132,8 +131,11 @@ export function MainSettingsScreen() {
       <ListGroup>
         {toggle("enabled", t("main.enable"))}
         {current.switching || data.current_profile ? <ListRow title={labels.initial} subtitle={current.label} /> : profile("initial")}
-        {data.enabled && current.switching && current.options.length > 0 &&
-          <ListRow title={switching ? t("runtime.switchingTo", { model: handoff.label }) : t("main.switchRuntime")} titleLines={0} disabled={action.busy || switching} onPress={() => choose("initial")} />}
+        {switching
+          ? <ListRow title={t("runtime.switchingTo", { model: handoff.label })} titleLines={0}
+              right={<ActivityIndicator color={colors.muted} />} />
+          : data.enabled && current.switching && current.options.length > 0 &&
+            <ListRow title={t("main.switchRuntime")} titleLines={0} disabled={action.busy} onPress={() => choose("initial")} />}
       </ListGroup>
     </Section>
     {data.enabled && <Section footer={t("mobile.mainLaunchHelp")}>
@@ -147,17 +149,24 @@ export function MainSettingsScreen() {
       <ListGroup>{toggle("review_enabled", t("main.reviewEnable"))}{profile("review")}</ListGroup>
     </Section>
     {picker && <BottomSheet visible title={picker === "initial" && current.switching ? t("main.switchRuntime") : labels[picker]}
-      onClose={closePicker}>
-      {pending ? <RuntimeSwitchConfirmation main label={pending.label}
-        disabled={action.busy || switching || !data.enabled || !current.switching}
-        onCancel={() => setPending(undefined)}
-        onConfirm={() => {
+      onClose={closePicker}
+      navigation={{ step: pending && runtimeSwitchStep({
+        current: current.label, label: pending.label,
+        followers: (!!data.context_enabled && !data.context_profile && !data.context_codex)
+          || (data.review_enabled && !data.review_profile && !data.review_codex),
+        disabled: action.busy || switching || !data.enabled || !current.switching,
+        onBack: () => setPending(undefined),
+        onConfirm: () => {
           closePicker();
           void switches.run(mainSessionId, pending.label, pending.target,
             () => client.changeMainSettings({ switch_runtime: pending.target }),
             async () => (await client.mainSettings()).current_runtime);
-        }} /> : choices(picker).options.map((option, i) =>
-        <ChoiceRow key={i} title={option.label} selected={option.selected} onPress={() => select(option)} />)}
+        },
+      }) }}>
+      {choices(picker).options.map((option, i) =>
+        <ChoiceRow key={i} title={option.label}
+          selected={"switch_runtime" in option.change ? undefined : option.selected}
+          onPress={() => select(option)} />)}
     </BottomSheet>}
   </Screen>;
 }

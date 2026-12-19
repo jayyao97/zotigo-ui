@@ -35,6 +35,12 @@ and the [mobile interaction model](mobile-architecture.md#interaction).
 - Use the existing bottom sheet for a short choice. A longer creation flow can
   use a page sheet with a clear way to finish or cancel. Keep destructive
   actions separate and describe what will change.
+- Keep a picker and its confirmation in one sheet. Close dismisses the
+  picker. Back returns to the previous step with its selection intact.
+  On the final step, place Back at the leading edge and a specific action
+  like Switch at the trailing edge. Keep both reachable when text grows,
+  and let details scroll below. Long-running work should remain visible
+  in its conversation after the sheet closes.
 - Start with one vertical list on compact widths. Use the available window
   width to choose a sidebar or a second pane on iPad. Preserve selection during
   rotation, resizing and keyboard changes. Respect the safe area once at the
