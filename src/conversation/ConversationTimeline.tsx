@@ -203,10 +203,6 @@ export const SessionTimeline = memo(function SessionTimeline({
             <div className="assistant-note warning">
               <p>{itemsError}</p>
             </div>
-          ) : visibleItems.length === 0 ? (
-            <div className="assistant-note">
-              <p>{t("conversationTimeline.noDisplayItemsReturnedByZotigodYet")}</p>
-            </div>
           ) : (
             <>
               {timelineGroups.map((group) => {

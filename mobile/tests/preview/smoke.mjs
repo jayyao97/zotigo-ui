@@ -90,6 +90,7 @@ try {
   await bodyIncludes('Home: Multi-host mobile architecture');
   await bodyIncludes('Main Agent');
   await delay(500);
+  assert.equal(await evaluate("document.body.innerText.match(/Main Agent/g)?.length"), 1, 'Only the dedicated Main Agent shortcut is shown');
   assert.equal(await evaluate("document.body.innerText.includes('The iPad split view needs one more check')"), false);
   await evaluate('__ZOTIGO_PREVIEW__.emptyMainConversation()');
   await click('Main Agent'); await bodyIncludes('Start a conversation in this workspace.');

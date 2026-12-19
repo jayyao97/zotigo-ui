@@ -197,7 +197,7 @@ Drag a session onto another row to reorder it, or onto its workspace title to mo
 
 ## Activity view
 
-The main conversation stays out of Activity, even when unread. Use the **Main Agent** shortcut to open it.
+The project tree and pinned items omit the dedicated Main Agent workspace and its project when it has no other workspaces. Existing ordinary sessions in that workspace appear under Ungrouped. The main conversation stays out of Activity, even when unread. Use the **Main Agent** shortcut to open it.
 
 Select the bell to see unread sessions and the last seven calendar days of activity across projects on the current host. On iPhone the bell is beside the device name on Home. On iPad it is in the sidebar. Tap it again to return to projects, or use **Search all sessions** to find an older conversation.
 

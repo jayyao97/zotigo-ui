@@ -4,7 +4,7 @@ import { MainUsage } from "./usage/MainUsage";
 import { SessionStreamPool } from "./sessionStreamPool";
 import { readSessionHistoryTail } from "../shared/sessionHistoryTail";
 import { useVisibleWorkspaces } from "./useVisibleWorkspaces";
-import { applySidebarOrder } from "../shared/sidebarOrdering";
+import { applySidebarOrder, sidebarTree } from "../shared/sidebarOrdering";
 import { useSessionPages } from "./useSessionPages";
 import type { ChannelActivityMode } from "./activitySettings";
 import { loadSessionIntoState, mergeSessionPage, mergeCatalogStructure } from "../shared/sessionPages";
@@ -286,6 +286,16 @@ const emptyDesktopState: DesktopState = {
   selectedWorkspaceId: null,
   selectedConversationId: null,
 };
+
+function sidebarState(state: DesktopState) {
+  const mainHome = state.mainHome ?? state.conversations.find(item => item.id === mainSessionId);
+  return {
+    ...state,
+    mainHome,
+    ...sidebarTree(state.projects, state.workspaces, mainHome),
+    conversations: state.conversations.filter(item => item.id !== mainSessionId),
+  };
+}
 
 /**
  * Height covered at the top of a scroller by the sticky headers of the groups
@@ -868,12 +878,13 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const codexModels = codexAgent?.models ?? [];
   const selectedCodexModel = selectedSession?.model ?? draftCodexModel;
   const selectedCodexReasoningEffort = selectedSession?.reasoning_effort ?? draftCodexReasoningEffort;
-  const pinnedItems = useMemo(() => (desktopState.pinnedItems ?? desktopState.conversations
+  const sidebar = useMemo(() => sidebarState(desktopState), [desktopState]);
+  const mainWorkspaceId = desktopState.workspaces.find(item => item.id === sidebar.mainHome?.workspace_id)?.id;
+  const pinnedItems = useMemo(() => (sidebar.pinnedItems ?? sidebar.conversations
     .filter((conversation) => conversation.pinned_at)
     .sort((left, right) => (left.pinned_order ?? 0) - (right.pinned_order ?? 0))
     .map((conversation): NavigationItem => ({ kind: "session", id: conversation.id })))
-    .filter(item => item.kind !== "session" || item.id !== mainSessionId)
-    .filter((item) => (item.kind === "project" ? desktopState.projects : item.kind === "workspace" ? desktopState.workspaces : desktopState.conversations).some((candidate) => candidate.id === item.id)), [desktopState, mainSessionId]);
+    .filter((item) => (item.kind === "project" ? sidebar.projects : item.kind === "workspace" ? sidebar.workspaces : sidebar.conversations).some((candidate) => candidate.id === item.id)), [sidebar]);
   const navigationKey = (item: NavigationItem) => `${item.kind}:${item.id}`;
   const pinnedKeys = pinnedItems.map(navigationKey);
   const isNavigationPinned = (kind: NavigationItem["kind"], id: string) => pinnedItems.some((item) => item.kind === kind && item.id === id);
@@ -884,7 +895,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     ? selectedConversation?.id === searchTarget.id
     : !selectedConversation && selectedWorkspace?.id === searchTarget.id) ? searchTarget : null;
   const revealSessionPinned = reveal?.kind === "session" && isNavigationPinned("session", reveal.id);
-  const revealWorkspaceId = reveal && !revealSessionPinned ? selectedWorkspace?.id : undefined;
+  const revealWorkspaceId = reveal && !revealSessionPinned && selectedWorkspace?.id !== mainWorkspaceId ? selectedWorkspace?.id : undefined;
   const revealWorkspacePinned = !!revealWorkspaceId && isNavigationPinned("workspace", revealWorkspaceId);
   const revealProjectId = revealWorkspaceId && !revealWorkspacePinned ? selectedWorkspace?.project_id : undefined;
   const revealSection = !reveal ? undefined : revealSessionPinned || revealWorkspacePinned || (revealProjectId && isNavigationPinned("project", revealProjectId))
@@ -1073,11 +1084,13 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       applyDesktopState(await client.getDesktopState());
     }
   }
-  const visibleWorkspaces = useVisibleWorkspaces(navigationScrollRef, `${revealWorkspaceId ?? ""}:${recentSessionsOpen}:${desktopState.workspaces.map(item => item.id).join(",")}:${[...collapsedProjectIds].join(",")}:${[...collapsedWorkspaceIds].join(",")}`);
+  const visibleWorkspaces = useVisibleWorkspaces(navigationScrollRef, `${revealWorkspaceId ?? ""}:${recentSessionsOpen}:${sidebar.workspaces.map(item => item.id).join(",")}:${[...collapsedProjectIds].join(",")}:${[...collapsedWorkspaceIds].join(",")}`);
   const pagedNavigation = useSessionPages({ client, enabled: desktopState.sessionQueryVersion === 1,
     workingSessionIds: hostActivity?.keys() ?? sessions.filter(session => session.working && sessionAllowsActiveTurn(session.state)).map(session => session.id),
     activity: recentSessionsOpen && !channelsOpen && !pageOpen, channel: activityChannelMode,
-    workspaces: desktopState.workspaces.filter(workspace => visibleWorkspaces.has(workspace.id) && (!collapsedWorkspaceIds.has(workspace.id) || revealWorkspaceId === workspace.id) && (!collapsedProjectIds.has(workspace.project_id) || revealProjectId === workspace.project_id || isNavigationPinned("workspace", workspace.id))).map(workspace => workspace.id),
+    // Older clients could create regular sessions in the Main Agent workspace.
+    workspaces: desktopState.workspaces.filter(workspace => workspace.id === mainWorkspaceId ||
+      visibleWorkspaces.has(workspace.id) && (!collapsedWorkspaceIds.has(workspace.id) || revealWorkspaceId === workspace.id) && (!collapsedProjectIds.has(workspace.project_id) || revealProjectId === workspace.project_id || isNavigationPinned("workspace", workspace.id))).map(workspace => workspace.id),
     active: surfaceActive && !channelsOpen && !pageOpen,
     onConnection: online => setConnectionState(online ? "online" : "offline"),
     onPage: page => {
@@ -1085,10 +1098,13 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       mergeLoadedSessions(page.sessions);
     },
   });
-  const ungroupedConversations = useMemo(
-    () => desktopState.conversations.filter((conversation) => conversation.workspace_id === null && !conversation.pinned_at && (desktopState.sessionQueryVersion !== 1 || !pagedNavigation.ids("ungrouped") || pagedNavigation.ids("ungrouped")!.includes(conversation.id) || conversation.id === desktopState.selectedConversationId)),
-    [desktopState, pagedNavigation],
-  );
+  const ungroupedConversations = sidebar.conversations.filter(conversation => {
+    if (conversation.pinned_at || (conversation.workspace_id && conversation.workspace_id !== mainWorkspaceId)) return false;
+    const ids = pagedNavigation.ids(conversation.workspace_id ?? "ungrouped");
+    return sidebar.sessionQueryVersion !== 1 || !ids || ids.includes(conversation.id) || conversation.id === sidebar.selectedConversationId;
+  });
+  const ungroupedNext = pagedNavigation.hasMore("ungrouped") ? "ungrouped"
+    : mainWorkspaceId && pagedNavigation.hasMore(mainWorkspaceId) ? mainWorkspaceId : null;
   const selectedActiveTurnId = selectedActiveTurn?.turn?.id ?? null;
   const hasActiveTurn = sessionAllowsActiveTurn(selectedSession?.state) && selectedActiveTurn !== null;
   const handoff = selectedBinding && handoffs.get(selectedBinding.daemon_session_id);
@@ -1910,7 +1926,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     });
   }
 
-  async function selectWorkspace(id: string, workspaces = desktopState.workspaces) {
+  async function selectWorkspace(id: string, workspaces = sidebar.workspaces) {
     closePages();
     setWebNavigationOpen(false);
     setProjectOverviewId(null);
@@ -2022,7 +2038,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     await selectProject(null);
   }
 
-  function revealWorkspace(workspace: DesktopWorkspace, workspaces = desktopState.workspaces) {
+  function revealWorkspace(workspace: DesktopWorkspace, workspaces = sidebar.workspaces) {
     showRecentSessions(false);
     setSearchTarget({ kind: "workspace", id: workspace.id });
     void selectWorkspace(workspace.id, workspaces);
@@ -2067,13 +2083,16 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       void client.getDesktopState().then(state => {
         if (!current()) return;
         applyDesktopState(state);
+        const tree = sidebarState(state);
         if (openSessionRequest.kind === "workspace") {
-          const workspace = state.workspaces.find(w => w.id === id);
-          if (workspace) revealWorkspace(workspace, state.workspaces);
+          const workspace = tree.workspaces.find(w => w.id === id);
+          if (workspace) return revealWorkspace(workspace, tree.workspaces);
+          if (tree.mainHome?.workspace_id === id) return openMainAgent();
           return;
         }
-        const project = state.projects.find(p => p.id === id);
+        const project = tree.projects.find(p => p.id === id);
         if (project) return openProjectOverview(project);
+        if (tree.mainHome?.project_id === id) return openMainAgent();
       }).catch(error => { if (current()) setMessage(errorMessage(error)); });
       return;
     }
@@ -2090,6 +2109,9 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     return navigateToSession(navigationRevision, client, "main", (conversation, state, page) => {
       applyDesktopState(state);
       if (page) mergeLoadedSessions(page.sessions);
+      // A successful open confirms the daemon's current setting even if the
+      // workbench is still refreshing after a change in Settings.
+      setMainEnabled(true);
       // Main Agent has its own shortcut. Opening it must not reset the
       // recent sessions preference or try to reveal a hidden tree row.
       setMainPage("chat");
@@ -3201,8 +3223,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   }
 
   function renderWorkspaceNavigation(workspace: DesktopWorkspace, pinned = false) {
-    const rows = desktopState.conversations.filter(
-      (conversation) => conversation.id !== mainSessionId && conversation.workspace_id === workspace.id && !conversation.pinned_at && (desktopState.sessionQueryVersion !== 1 || !pagedNavigation.ids(workspace.id) || pagedNavigation.ids(workspace.id)!.includes(conversation.id) || conversation.id === selectedConversation?.id),
+    const rows = sidebar.conversations.filter(
+      (conversation) => conversation.workspace_id === workspace.id && !conversation.pinned_at && (desktopState.sessionQueryVersion !== 1 || !pagedNavigation.ids(workspace.id) || pagedNavigation.ids(workspace.id)!.includes(conversation.id) || conversation.id === selectedConversation?.id),
     );
     const order = pendingOrder(workspace.id) ?? pagedNavigation.savedOrder(workspace.id);
     const workspaceConversations = order ? applySidebarOrder(rows, order) : rows;
@@ -3210,7 +3232,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const firstSessionSort = sessionIds.length ? sidebarSortProps(
       { kind: "workspace-session", id: sessionIds[0], scopeId: workspace.id }, sessionIds, "before",
     ) : undefined;
-    const orderedWorkspaceIds = pinned ? pinnedKeys : desktopState.workspaces.filter((candidate) => candidate.project_id === workspace.project_id && !isNavigationPinned("workspace", candidate.id)).map((candidate) => candidate.id);
+    const orderedWorkspaceIds = pinned ? pinnedKeys : sidebar.workspaces.filter((candidate) => candidate.project_id === workspace.project_id && !isNavigationPinned("workspace", candidate.id)).map((candidate) => candidate.id);
     const workspaceSort = sidebarSortProps(
       pinned ? { kind: "pinned-session", id: navigationKey({ kind: "workspace", id: workspace.id }), scopeId: "pinned" } : { kind: "workspace", id: workspace.id, scopeId: workspace.project_id },
       orderedWorkspaceIds,
@@ -3355,11 +3377,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   }
 
   function renderProjectNavigation(project: DesktopProject, pinned = false) {
-    const projectWorkspaces = desktopState.workspaces.filter(
+    const projectWorkspaces = sidebar.workspaces.filter(
       (workspace) => workspace.project_id === project.id && !isNavigationPinned("workspace", workspace.id),
     );
     const isOpen = !collapsedProjectIds.has(project.id) || revealProjectId === project.id;
-    const orderedProjectIds = pinned ? pinnedKeys : desktopState.projects.filter((candidate) => !isNavigationPinned("project", candidate.id)).map((candidate) => candidate.id);
+    const orderedProjectIds = pinned ? pinnedKeys : sidebar.projects.filter((candidate) => !isNavigationPinned("project", candidate.id)).map((candidate) => candidate.id);
     const projectSort = sidebarSortProps(
       pinned ? { kind: "pinned-session", id: navigationKey({ kind: "project", id: project.id }), scopeId: "pinned" } : { kind: "project", id: project.id, scopeId: "projects" },
       orderedProjectIds,
@@ -3449,7 +3471,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           <div className="workspace-list">
             {projectWorkspaces.map((workspace) => renderWorkspaceNavigation(workspace))}
 
-        {projectWorkspaces.length === 0 && !desktopState.workspaces.some((workspace) => workspace.project_id === project.id) && (
+        {projectWorkspaces.length === 0 && !sidebar.workspaces.some((workspace) => workspace.project_id === project.id) && (
               <button
                 type="button"
                 className="workspace-empty-action"
@@ -3580,7 +3602,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         }
       }}
     >
-      {searchOpen && <SearchPalette state={desktopState} client={desktopState.sessionQueryVersion === 1 ? client : undefined} onPage={page => setDesktopState(current => mergeSessionPage(current, page))} onClose={() => setSearchOpen(false)} onSelect={revealSession} onSelectWorkspace={revealWorkspace} onNewConversation={() => void openNewConversation()} onNewProject={openCreateProjectDialog} />}
+      {searchOpen && <SearchPalette state={sidebar} client={sidebar.sessionQueryVersion === 1 ? client : undefined} onPage={page => setDesktopState(current => mergeSessionPage(current, page))} onClose={() => setSearchOpen(false)} onSelect={revealSession} onSelectWorkspace={revealWorkspace} onNewConversation={() => void openNewConversation()} onNewProject={openCreateProjectDialog} />}
       <aside className="sidebar">
         <SidebarResizeHandle frameRef={appFrameRef} width={sidebarWidth} onWidth={setSidebarWidth} onResizing={setIsSidebarResizing} />
         <div className="sidebar-chrome" aria-hidden="true">
@@ -3618,7 +3640,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
 
         <div className="sidebar-lower-stack">
         <div ref={navigationScrollRef} className={`sidebar-default-navigation ${channelsSidebarActive ? "is-hidden" : ""}`} inert={channelsOpen}>
-        {recentSessionsOpen ? <RecentSessions workingIds={workingConversationIds} state={{ ...desktopState, conversations: desktopState.conversations.filter(item => item.id !== mainSessionId && (desktopState.sessionQueryVersion !== 1 || pagedNavigation.activityIDs.has(item.id))) }} sessions={sessions} more={pagedNavigation.activityMore} onMore={pagedNavigation.loadActivityMore} error={pagedNavigation.error} onSearch={() => setSearchOpen(true)} renderItem={({ conversation, context, unread }) => <ConversationNavItem
+        {recentSessionsOpen ? <RecentSessions workingIds={workingConversationIds} state={{ ...sidebar, conversations: sidebar.conversations.filter(item => sidebar.sessionQueryVersion !== 1 || pagedNavigation.activityIDs.has(item.id)) }} sessions={sessions} more={pagedNavigation.activityMore} onMore={pagedNavigation.loadActivityMore} error={pagedNavigation.error} onSearch={() => setSearchOpen(true)} renderItem={({ conversation, context, unread }) => <ConversationNavItem
           key={conversation.id} conversation={conversation} detail={context || t("app.ungroupedSessions")}
           selected={conversation.id === selectedConversation?.id} working={workingConversationIds.has(conversation.id)} unread={unread}
           onSelect={() => void selectConversation(conversation.id)} onContextMenu={event => openConversationContextMenu(event, conversation.id)}
@@ -3630,8 +3652,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           ) : (
             <div className="sidebar-session-list">
               {pinnedItems.map((item) => {
-                if (item.kind === "project") return renderProjectNavigation(desktopState.projects.find((project) => project.id === item.id)!, true);
-                if (item.kind === "workspace") return renderWorkspaceNavigation(desktopState.workspaces.find((workspace) => workspace.id === item.id)!, true);
+                if (item.kind === "project") return renderProjectNavigation(sidebar.projects.find((project) => project.id === item.id)!, true);
+                if (item.kind === "workspace") return renderWorkspaceNavigation(sidebar.workspaces.find((workspace) => workspace.id === item.id)!, true);
                 const conversation = desktopState.conversations.find((candidate) => candidate.id === item.id)!;
                 return <ConversationNavItem
                   key={navigationKey(item)}
@@ -3659,14 +3681,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           </button>
           </>
         }>
-          {desktopState.projects.length === 0 ? (
+          {sidebar.projects.length === 0 ? (
             <p className="sidebar-empty">{t("app.noProjectsYet")}</p>
           ) : (
-            desktopState.projects.filter((project) => !isNavigationPinned("project", project.id)).map((project) => renderProjectNavigation(project))
+            sidebar.projects.filter((project) => !isNavigationPinned("project", project.id)).map((project) => renderProjectNavigation(project))
           )}
         </SidebarSection>
 
-        {ungroupedConversations.length > 0 && (
+        {(ungroupedConversations.length > 0 || ungroupedNext) && (
           <SidebarSection name="ungrouped" reveal={revealSection === "ungrouped"} dismissReveal={revealSection === "ungrouped" ? () => setSearchTarget(null) : undefined} title={t("app.ungroupedSessions")}>
             <div className="sidebar-session-list">
             {ungroupedConversations.map((conversation) => (
@@ -3684,7 +3706,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               />
             ))}
             </div>
-          {pagedNavigation.hasMore("ungrouped") && <button className="workspace-sessions-more" onClick={() => pagedNavigation.loadMore("ungrouped")}>{t("conversationTimeline.showMore")}</button>}
+          {ungroupedNext && <button className="workspace-sessions-more" onClick={() => pagedNavigation.loadMore(ungroupedNext)}>{t("conversationTimeline.showMore")}</button>}
           </SidebarSection>
         )}
 
@@ -3934,7 +3956,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
             ) : projectOverviewId && selectedProject ? (
               <ProjectOverview
                 project={selectedProject}
-                state={desktopState}
+                state={sidebar}
                 message={message}
                 onAddSources={() => void addSourcesToProject(selectedProject.id)}
                 onRename={() => openRenameProjectDialog(selectedProject)}
@@ -3975,8 +3997,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                 onSelectWorkspace={(workspaceId) => void selectWorkspace(workspaceId)}
                 onCreateProject={openCreateProjectDialog}
                 onCreateWorkspace={openCreateWorkspaceDialog}
-                projects={desktopState.projects}
-                workspaces={desktopState.workspaces}
+                projects={sidebar.projects}
+                workspaces={sidebar.workspaces}
                 profiles={profiles}
                 selectedProfile={selectedProfile}
                 profilesLoading={profilesLoading}

@@ -218,7 +218,8 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
         }
       }
       const filtered = mode ? await daemon.activitySessions(sessions, mode, signal) : undefined;
-      return { projects, sessions, workspaces, workspaceErrors, navigation, mode, filtered };
+      const home = await daemon.mainHome(sessions);
+      return { projects, sessions, workspaces, workspaceErrors, navigation, mode, filtered, home };
     }, [daemon, mode]),
     true,
     daemon,
@@ -239,6 +240,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
         expanded,
         load.data?.navigation.pinned,
         load.data?.navigation,
+        load.data?.home,
       ),
     [load.data, query, collapsed, expanded, locale, activity, filtered],
   );

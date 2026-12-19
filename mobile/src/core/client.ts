@@ -7,6 +7,8 @@ import { validateAttachments, type DiskVideo, type DraftFile } from "./attachmen
 import { activityCutoff } from "@zotigo/shared/recentConversations";
 import { inActivity, type ChannelMode } from "./activity";
 import { sessionId } from "./catalog";
+import { mainSessionId } from "@zotigo/shared/runtimeSwitches";
+import { sidebarTree } from "@zotigo/shared/sidebarOrdering";
 import { parseFavoritesResponse, type FavoritesChange } from "@zotigo/shared/modelFavorites";
 import { usableContextUsage } from "@zotigo/shared/contextUsage";
 import { parseUpdateStatus, type UpdateChannel, type UpdateStatus } from "@zotigo/shared/updates";
@@ -511,6 +513,31 @@ export class DaemonClient {
     this.request<D.SkillsResponse>(
       `/skills?force_reload=true${id ? "&session_id=" + enc(id) : ""}`,
     );
+  async mainHome(sessions: D.CatalogSessionProjection[] = []) {
+    const main = sessions.find(item => sessionId(item) === mainSessionId);
+    if (main) return main.organization;
+    // An archived session is absent from the live catalog but still owns its workspace.
+    const query = new URLSearchParams({ page: "true", ids: mainSessionId, limit: "1", include_archived: "true" });
+    const page = await this.request<{ sessions: D.CatalogSessionProjection[] }>("/catalog/sessions?" + query);
+    return page.sessions.find(item => sessionId(item) === mainSessionId)?.organization;
+  }
+
+  async selectableProjects() {
+    const [projects, home] = await Promise.all([this.projects(), this.mainHome()]);
+    if (!home?.project_id || !home.workspace_id || !projects.some(project => project.id === home.project_id)) return projects;
+    return sidebarTree(projects, await this.workspaces(home.project_id), home).projects;
+  }
+
+  async selectableWorkspaces(projectId: string) {
+    const [workspaces, home] = await Promise.all([this.workspaces(projectId), this.mainHome()]);
+    return workspaces.filter(workspace => workspace.id !== home?.workspace_id);
+  }
+
+  async selectableWorkspace(id: string) {
+    const [workspace, home] = await Promise.all([this.workspace(id), this.mainHome()]);
+    return workspace.id === home?.workspace_id ? undefined : workspace;
+  }
+
   projects = async () =>
     (await this.request<{ projects: D.CatalogProject[] }>("/projects"))
       .projects;

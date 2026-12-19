@@ -1,6 +1,7 @@
 import { workspaceSourceMatches } from "@zotigo/shared/workspaceSourceSelection";
 import { t } from "@zotigo/shared/i18n/index";
-import { orderSidebarItems } from "@zotigo/shared/sidebarOrdering";
+import { mainSessionId } from "@zotigo/shared/runtimeSwitches";
+import { orderSidebarItems, sidebarTree } from "@zotigo/shared/sidebarOrdering";
 import type {
   CatalogProject,
   CatalogWorkspace,
@@ -128,13 +129,16 @@ export function catalogRows(
     projects: [],
     workspaces: [],
   },
+  main = items.find(item => sessionId(item) === mainSessionId)?.organization,
 ): CatalogRow[] {
+  // A failed workspace list is not evidence that the project has no siblings.
+  const tree = sidebarTree(projects, workspaces, main?.project_id && workspaceErrors[main.project_id] ? null : main);
   projects = orderSidebarItems(
-    projects,
+    tree.projects,
     order.projects.map((p) => p.id),
   );
   workspaces = orderSidebarItems(
-    workspaces,
+    tree.workspaces,
     order.workspaces.map((w) => w.id),
   );
   const rows: CatalogRow[] = [];
@@ -142,6 +146,7 @@ export function catalogRows(
   const matches = (title: string) =>
     title.toLocaleLowerCase().includes(search);
   const open = (key: string) => !!search || !collapsed.has(key);
+  items = items.filter(item => sessionId(item) !== mainSessionId);
   const sessions = visibleSessions(items);
   const matchingSessions = new Set(
     visibleSessions(items, query).map(sessionId),

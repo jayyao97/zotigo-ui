@@ -11,7 +11,9 @@ import type { DesktopState, NavigationItem, SessionEventEnvelope, SessionQuery }
 import { ClientContext } from "../src/ClientContext";
 import type { DisplayItem } from "../shared/zotigod";
 import { HostShell } from "../src/HostShell";
-import { discardHostVolatileState } from "../src/App";
+import { ModelFavoritesProvider } from "../src/modelFavorites";
+import { ToastProvider } from "../src/Toast";
+import App, { discardHostVolatileState } from "../src/App";
 
 const emptyState: DesktopState = {
   projects: [], repositories: [], folders: [], workspaces: [], conversations: [], bindings: [],
@@ -1340,7 +1342,12 @@ function mainStartFixture() {
   const created_at = "2026-01-01T00:00:00Z";
   const ids = ["work", "sess_main_agent"];
   const client = hostClient(false, { ...emptyState, selectedConversationId: "work",
-    conversations: ids.map(id => ({ id, title: id, project_id: null, workspace_id: null, created_at, updated_at: created_at })),
+    projects: ["home", "personal"].map(id => ({ id, name: "Main Agent", created_at, updated_at: created_at })),
+    workspaces: ["home", "personal"].map(id => ({ id: "ws-" + id, project_id: id, title: id, root_path: "/" + id,
+      status: "ready" as const, created_at, updated_at: created_at })),
+    pinnedItems: [{ kind: "workspace", id: "ws-home" }],
+    conversations: ids.map(id => ({ id, title: id, project_id: id === "work" ? null : "home",
+      workspace_id: id === "work" ? null : "ws-home", created_at, updated_at: created_at })),
     bindings: ids.map(id => ({ conversation_id: id, daemon_session_id: id, state: "running" as const, created_at })),
   });
   let opened = 0;
@@ -1361,6 +1368,10 @@ test("Main Agent starts in the existing workbench and Home restores the prior co
     assert.equal(client.opened(), 1);
     assert.ok(document.querySelector(".main-mode"));
     assert.equal(document.querySelector(".utility-nav button")?.getAttribute("aria-label"), "Main Agent");
+    assert.equal(document.querySelectorAll(".project-row-shell").length, 1, "keep only the user's same-named project");
+    assert.equal(document.querySelectorAll(".workspace-row-shell").length, 1);
+    assert.equal(document.querySelector(".workspace-row-shell")?.textContent?.includes("personal"), true);
+    assert.equal(document.querySelector(".display-log")?.textContent, "", "an empty conversation has no technical placeholder");
     assert.ok(document.querySelector(".sidebar-lower-stack"));
     await act(async () => click(document.querySelector('.main-navigation button[aria-label="Task board"]')!));
     assert.ok(document.querySelector(".main-board"));
@@ -1368,10 +1379,104 @@ test("Main Agent starts in the existing workbench and Home restores the prior co
     await act(async () => click(document.querySelector('.utility-nav [aria-label="Home"]')!));
     assert.equal(document.querySelector(".main-mode"), null);
     assert.equal((await client.api.getDesktopState()).selectedConversationId, "work");
+    assert.equal(document.querySelectorAll(".project-row-shell").length, 1);
+    assert.equal(document.querySelector(".display-log")?.textContent, "");
     await act(async () => window.dispatchEvent(new window.Event("focus")));
     assert.equal(client.opened(), 1);
     await act(async () => click(document.querySelector('[aria-label="Main Agent"]')!));
     assert.ok(document.querySelector(".main-mode"));
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("an empty Main Agent timeline still reports a history request failure", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  client.api.listSessionItems = async () => { throw new Error("History request failed"); };
+  const root = await mountHostShell(client.api);
+  try {
+    assert.equal(document.querySelector(".display-log .warning")?.textContent, "History request failed");
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("new sessions cannot target the protected workspace from the picker", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  const root = await mountHostShell(client.api);
+  try {
+    await act(async () => click(document.querySelector(".sidebar-new-session")!));
+    await act(async () => click(document.querySelector(".new-chat-project-trigger")!));
+    assert.deepEqual(Array.from(document.querySelectorAll(".new-chat-workspace-option"), row => row.textContent), ["personal"]);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+for (const pinned of [false, true]) test(`ordinary sessions in the protected workspace remain reachable across pages (first page pinned: ${pinned})`, async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  const getState = client.api.getDesktopState;
+  client.api.getDesktopState = async () => ({ ...await getState(), sessionQueryVersion: 1 });
+  const main = (await getState()).conversations.find(row => row.id === "sess_main_agent")!;
+  client.api.querySessions = async query => {
+    if (query.workspaceId !== main.workspace_id) return { conversations: [], sessions: [], bindings: [] };
+    const ids = query.cursor ? ["older"] : Array.from({ length: 19 }, (_, i) => "ordinary-" + i);
+    const conversations: DesktopState["conversations"] = ids.map(id => ({ ...main, id, title: id, pinned_at: pinned && !query.cursor ? "now" : undefined }));
+    if (!query.cursor) conversations.unshift(main);
+    return { conversations, sessions: [], bindings: [], nextCursor: query.cursor ? undefined : "next" };
+  };
+  const root = await mountHostShell(client.api);
+  try {
+    const section = document.querySelector(".ungrouped-section");
+    assert.ok(section);
+    assert.equal(!!section.querySelector('[data-session-id="ordinary-0"]'), !pinned);
+    assert.equal(section.querySelector('[data-session-id="older"]'), null);
+    assert.equal(section.querySelector('[data-session-id="sess_main_agent"]'), null);
+    await act(async () => click(section.querySelector(".workspace-sessions-more")!));
+    assert.ok(section.querySelector('[data-session-id="older"]'));
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("archiving the protected workspace clears its cursor and opening it after restore enters Main Agent", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  const getState = client.api.getDesktopState;
+  const main = (await getState()).conversations.find(row => row.id === "sess_main_agent")!;
+  let archived = false;
+  let enabled = false;
+  const settings = client.api.mainSettings;
+  client.api.mainSettings = async () => ({ ...await settings(), enabled });
+  client.api.getDesktopState = async () => {
+    const state = await getState();
+    return { ...state, sessionQueryVersion: 1, mainHome: main,
+      workspaces: state.workspaces.filter(row => !archived || row.id !== main.workspace_id),
+      conversations: state.conversations.filter(row => !archived || row.id !== main.id) };
+  };
+  client.api.querySessions = async query => ({
+    conversations: query.workspaceId === main.workspace_id ? Array.from({ length: 20 }, (_, i) => ({ ...main, id: "fork-" + i })) : [],
+    sessions: [], bindings: [], nextCursor: query.workspaceId === main.workspace_id ? "more" : undefined,
+  });
+  const root = createRoot(document.querySelector("#root")!);
+  const render = (revision: number, open = false, active = true) => act(async () => root.render(
+    <ClientContext.Provider value={{ api: client.api, kind: "desktop" }}>
+      <ToastProvider><ModelFavoritesProvider host="local">
+        <App clientScope="local" hostName="Local" thinkingDisplay="latest" translationLanguage="en" translationProfile=""
+          launchMode="restore" catalogSyncRevision={revision} surfaceActive={active}
+          openSessionRequest={open ? { kind: "workspace", id: "ws-home", nonce: 1 } : undefined} />
+      </ModelFavoritesProvider></ToastProvider>
+    </ClientContext.Provider>,
+  ));
+  try {
+    await render(0);
+    assert.ok(document.querySelector(".ungrouped-section .workspace-sessions-more"));
+    archived = true;
+    await render(1);
+    assert.ok(!document.querySelector(".ungrouped-section .workspace-sessions-more"));
+    assert.ok(!document.querySelector('.utility-nav [aria-label="Main Agent"]'));
+    await render(1, false, false);
+    // Enable Main Agent in settings and immediately open the restored workspace.
+    enabled = true;
+    archived = false;
+    await render(1, true);
+    assert.ok(document.querySelector(".main-mode"));
+    assert.equal((await client.api.getDesktopState()).selectedConversationId, main.id);
   } finally { await act(async () => root.unmount()); restore(); }
 });
 

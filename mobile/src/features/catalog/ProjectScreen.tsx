@@ -134,7 +134,7 @@ export function ProjectScreen() {
     useCallback(async () => {
       const [project, workspaces, navigation] = await Promise.all([
         daemon.project(params.id),
-        daemon.workspaces(params.id),
+        daemon.selectableWorkspaces(params.id),
         daemon.navigation(),
       ]);
       return { project, workspaces, navigation };

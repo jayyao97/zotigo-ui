@@ -517,6 +517,10 @@ function makeHost(work: boolean): HostState {
   }
   if (!work) {
     const assistant = sessions.get("sess_main_agent")!;
+    projects.push({ id: "main-project", name: "Main Agent", created_at: now, updated_at: now, sources: [] });
+    workspaces.push({ id: "main-workspace", project_id: "main-project", title: "Main Agent",
+      root_path: "/workspace/main", status: "ready", created_at: now, updated_at: now });
+    assistant.workspaceId = "main-workspace";
     assistant.title = "Main Agent";
     assistant.runtime = { ...assistant.runtime, updated_at: new Date().toISOString(), agent: "zotigo", state: "running", model: "preview" };
     assistant.items = [

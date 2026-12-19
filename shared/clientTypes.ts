@@ -162,6 +162,7 @@ export interface SessionPage {
 }
 
 export interface DesktopState {
+  mainHome?: Pick<DesktopConversation, "project_id" | "workspace_id">;
   sessionQueryVersion?: number;
   pinnedItems?: NavigationItem[];
   projects: DesktopProject[];
