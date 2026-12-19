@@ -92,7 +92,8 @@ logs, LAN and HTTPS setups, and uninstalling.
 
 ## Features
 
-- [Main Agent preview](docs/usage.md#main-agent-preview) for Desktop, Web and iOS. Enable it per host in Settings → Main Agent. Main Agent uses recent dialogue across workspaces. Summaries and reviews are separate opt-ins. Switch between the main conversation, the task board and daily usage by stage. Desktop and Web also support grouping tasks by day. On launch, enabled hosts open the main conversation. Projects stay in the sidebar on wide screens. On iPhone, tap Back to reach the project list.
+- [Main Agent preview](docs/usage.md#main-agent-preview) for Desktop, Web and iOS. Enable it per host in Settings → Main Agent. Main Agent uses recent dialogue across workspaces. Summaries and reviews are separate opt-ins. Switch between the main conversation, the task board and daily usage by stage. Desktop and Web also support grouping tasks by day. On launch, enabled hosts open the main conversation. Projects stay in the sidebar on wide screens. On iPhone, tap Back to reach the project list. You can switch between Zotigo and Codex while the main conversation is idle.
+- Ordinary workspace sessions can also switch runtimes from the model picker. You can keep chatting in other sessions during the handoff. Short conversations transfer directly. Longer ones require a metered summary from the current model.
 - Restore projects, workspaces and sessions from the past 30 days in Settings → Archive management.
 - Projects, Sources and Workspaces from the daemon's catalog, with pinning,
   ordering and unread state.

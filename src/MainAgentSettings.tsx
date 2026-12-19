@@ -1,19 +1,29 @@
 import { mainLaunchKey, prefersMainLaunch } from "./app/mainLaunch";
-import { useEffect, useState } from "react";
+import { mainSessionId, runtimeSwitches } from "../shared/runtimeSwitches";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { MainSettings, MainSettingsChange } from "../shared/mainAgent";
-import type { RuntimeProfile } from "../shared/zotigod";
+import { ConfirmActionDialog } from "./ConfirmActionDialog";
+import { mainRuntimePicker, type MainSlot, type RuntimeOption } from "../shared/mainRuntime";
+import type { AgentCatalogEntry, AgentModel, RuntimeProfile } from "../shared/zotigod";
 import { t } from "../shared/i18n/index";
 import { errorMessage } from "./app/appHelpers";
 import { useClient } from "./ClientContext";
 import { SettingsPageHeader } from "./SettingsPageHeader";
 import { MainUsage } from "./usage/MainUsage";
 
-export function MainAgentSettings({ hostId, hostName, onOpenSession }: { hostId: string; hostName: string; onOpenSession?: (id: string) => void }) {
+export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefresh }: { onCodexRefresh?: (catalog: AgentCatalogEntry) => void; hostId: string; hostName: string; onOpenSession?: (id: string) => void }) {
   const { api } = useClient();
   const [settings, setSettings] = useState<MainSettings>();
+  const [catalogReady, setCatalogReady] = useState(false);
+  const [models, setModels] = useState<AgentModel[]>([]);
+  const [pending, setPending] = useState<RuntimeOption>();
   const [profiles, setProfiles] = useState<RuntimeProfile[]>([]);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [saving, setBusy] = useState(false);
+  const switches = runtimeSwitches(api);
+  const handoff = useSyncExternalStore(switches.subscribe, switches.snapshot).get(mainSessionId);
+  const switching = handoff?.phase === "running";
+  const busy = saving || switching;
   const [launch, setLaunch] = useState(() => prefersMainLaunch(hostId));
   useEffect(() => {
     let live = true;
@@ -21,28 +31,76 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession }: { hostId:
     void api.mainSettings().then(data => { if (live) setSettings(data); }, fail);
     void api.getProfiles(undefined, "global").then(data => { if (live) setProfiles(data.profiles); }, fail);
     return () => { live = false; };
-  }, [api]);
+  }, [api, switching]);
+
+  useEffect(() => {
+    if (!settings?.runtime_selection) return;
+    let live = true;
+    setCatalogReady(false);
+    void api.getAgents().then(async catalog => {
+      const codex = catalog.agents.find(agent => agent.id === "codex");
+      if (!live || !codex || codex.availability === "unavailable") return;
+      const ready = codex.models?.length ? codex : await api.prepareCodex();
+      if (!live) return;
+      setModels(ready.models ?? []);
+      if (ready.models?.length) onCodexRefresh?.(ready);
+    }).catch(e => { if (live) setError(errorMessage(e)); })
+      .finally(() => { if (live) setCatalogReady(true); });
+    return () => { live = false; };
+  }, [api, settings?.runtime_selection, onCodexRefresh]);
 
   async function save(change: MainSettingsChange) {
     setBusy(true);
     setError("");
-    try { setSettings(await api.mainSettings(change)); }
-    catch (e) { setError(errorMessage(e)); }
+    try { setSettings(await api.mainSettings(change)); setPending(undefined); }
+    catch (e) {
+      setError(errorMessage(e));
+      // A lost response may follow a committed change. Never retry the write.
+      const fresh = await api.mainSettings().catch(() => undefined);
+      if (fresh) {
+        setSettings(fresh);
+        if (!fresh.enabled || fresh.current_runtime?.agent !== settings?.current_runtime?.agent) setPending(undefined);
+      }
+    }
     finally { setBusy(false); }
   }
 
-  function profile(key: "initial_profile" | "review_profile" | "context_profile", label: string, fallback: string) {
-    const value = settings?.[key] ?? "";
-    return <select aria-label={label} value={value} disabled={busy} onChange={e => void save({ [key]: e.target.value })}>
-      <option value="">{fallback}</option>
-      {value && !profiles.some(p => p.name === value) && <option disabled value={value}>{value}</option>}
-      {profiles.map(p => <option key={p.name} value={p.name}>{p.name} · {p.model}</option>)}
+  function confirmSwitch(option: RuntimeOption) {
+    setPending(undefined);
+    if (!("switch_runtime" in option.change)) return;
+    void switches.run(mainSessionId, option.label, option.change.switch_runtime,
+      () => api.mainSettings(option.change), async () => (await api.mainSettings()).current_runtime);
+  }
+
+  function profile(slot: MainSlot, title: string) {
+    if (!settings) return null;
+    const { options, label, switching } = mainRuntimePicker(settings, slot, profiles, models);
+    const selected = options.findIndex(item => item.selected);
+    return <select className="main-model-select" aria-label={title} title={label} value={selected} disabled={busy}
+      onChange={e => {
+        const option = options[Number(e.target.value)];
+        if (switching) { setError(""); setPending(option); }
+        else void save(option.change);
+      }}>
+      {selected < 0 && <option disabled value={-1}>{switching ? t("main.switchRuntime") : label}</option>}
+      {options.map((item, i) => <option key={i} value={i}>{item.label}</option>)}
     </select>;
   }
 
+  const current = settings && (settings.current_runtime || settings.current_profile)
+    ? mainRuntimePicker(settings, "initial", profiles, models) : null;
+  const catalogHint = settings?.runtime_selection && models.length === 0
+    ? t(catalogReady ? "main.codexUnavailable" : "main.codexLoading") : "";
   return <>
     <SettingsPageHeader title={t("main.name")} subtitle={hostName} />
-    {error && <p role="alert">{error}</p>}
+    {pending && <ConfirmActionDialog destructive={false} title={t("main.switchTitle", { model: pending.label })}
+      description={t("main.switchHelp")} action={t("main.switchAction")} busy={busy} error={error}
+      onCancel={() => { setPending(undefined); setError(""); }} onConfirm={() => confirmSwitch(pending)} />}
+    {handoff?.phase === "failed" && <div className="message-delivery" role="alert">
+      <span>{t("runtime.switchFailed", { model: handoff.label, error: handoff.error })}</span>
+      <button type="button" onClick={() => switches.dismiss(mainSessionId)}>{t("app.dismiss")}</button>
+    </div>}
+    {error && !pending && <p role="alert">{error}</p>}
     {!settings && !error && <p>{t("activity.loading")}</p>}
     {settings && <section className="settings-section">
       <div className="settings-card">
@@ -63,12 +121,17 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession }: { hostId:
               } catch (cause) { setError(errorMessage(cause)); }
             }} />
         </label>}
-        {settings.current_profile ? <div className="settings-row">
-          <span><strong>{t("main.profile")}</strong><small>{t("main.profileChange")}</small></span>
-          <span>{settings.current_profile}</span>
+        {current ? <div className="settings-row">
+          <span><strong>{t("main.profile")}</strong><small>{t(current.switching ? "main.sameRuntime" : "main.profileChange")} {catalogHint}</small></span>
+          <span>{current.label}</span>
         </div> : <label className="settings-row">
-          <span><strong>{t("main.profile")}</strong><small>{t("main.profileHelp")}</small></span>
-          {profile("initial_profile", t("main.profile"), t("main.defaultProfile"))}
+          <span><strong>{t("main.profile")}</strong><small>{t("main.profileHelp")} {catalogHint}</small></span>
+          {profile("initial", t("main.profile"))}
+        </label>}
+        {settings.enabled && current?.switching && current.options.length > 0 && <label className="settings-row">
+          <span><strong>{t("main.switchRuntime")}</strong><small>{t("main.switchHelp")}</small></span>
+          {switching ? <span role="status">{t("runtime.switchingTo", { model: handoff.label })}</span>
+            : profile("initial", t("main.switchRuntime"))}
         </label>}
         {settings.context_enabled !== undefined && <>
           <label className="settings-row">
@@ -78,7 +141,7 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession }: { hostId:
           </label>
           <label className="settings-row">
             <span><strong>{t("main.contextProfile")}</strong><small>{t("main.contextProfileHelp")}</small></span>
-            {profile("context_profile", t("main.contextProfile"), t("main.followProfile"))}
+            {profile("context", t("main.contextProfile"))}
           </label>
         </>}
         <label className="settings-row">
@@ -88,7 +151,7 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession }: { hostId:
         </label>
         <label className="settings-row">
           <span><strong>{t("main.reviewProfile")}</strong><small>{t("main.reviewProfileHelp")}</small></span>
-          {profile("review_profile", t("main.reviewProfile"), t("main.followProfile"))}
+          {profile("review", t("main.reviewProfile"))}
         </label>
       </div>
     </section>}

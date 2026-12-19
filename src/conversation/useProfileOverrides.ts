@@ -3,6 +3,7 @@ import type { ClientApi, DaemonSessionBinding } from "../../shared/clientTypes";
 import { t } from "../../shared/i18n/index";
 import type { DisplayItem, ZotigoSession } from "../../shared/zotigod";
 import { errorMessage, upsertSession } from "../app/appHelpers";
+import { updatesDraftModel } from "../lastModelSelection";
 import type { ModelFavorite } from "../modelFavorites";
 
 export interface ProfileOverridesArgs {
@@ -50,7 +51,7 @@ export function useProfileOverrides({
     setMessage(null);
     try {
       const result = await client.changeSessionProfile(selectedSession.id, profile);
-      if (selectedSession.id !== "sess_main_agent") rememberModelSelection({ agent: "zotigo", profile });
+      if (updatesDraftModel(selectedSession.id)) rememberModelSelection({ agent: "zotigo", profile });
       setMessage(result.status === "pending" ? t("app.switchingToBeforeTheNextModelGeneration", { p0: profile }) : t("app.profileChangedTo", { p0: profile }));
       if (result.status === "applied") {
         const session = await client.getSession(selectedSession.id);

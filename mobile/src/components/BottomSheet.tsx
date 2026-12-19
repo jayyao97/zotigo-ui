@@ -1,8 +1,10 @@
 import { t } from "@zotigo/shared/i18n/index";
+import { DetailPaneInsetContext } from "../platform/context";
 import { useLocale } from "../platform/i18n";
 import type { LucideIcon } from "lucide-react-native";
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
+  AccessibilityInfo,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -16,13 +18,15 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import X from "lucide-react-native/icons/x";
 import Check from "lucide-react-native/icons/check";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
-import { colors, IconButton, styles } from "./ui";
+import { colors, IconButton, space, styles } from "./ui";
 
 /** Keep the underlying conversation visible; long pickers scroll inside the sheet. */
 export function BottomSheet({
   visible,
   title,
+  navigation,
   stack,
   onClose,
   onDismiss,
@@ -33,6 +37,16 @@ export function BottomSheet({
 }: {
   visible: boolean;
   title: string;
+  /** Keep the picker mounted while its confirmation is the visible step. */
+  navigation?: {
+    step?: {
+      title: string;
+      backLabel: string;
+      onBack: () => void;
+      action: ReactNode;
+      content: ReactNode;
+    };
+  };
   /** A fixed-height navigation stack supplies its own sliding headers and content. */
   stack?: ReactNode;
   onClose: () => void;
@@ -44,8 +58,23 @@ export function BottomSheet({
 }) {
   useLocale();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
-  const wide = width >= 768;
+  const { width, height, fontScale } = useWindowDimensions();
+  const step = navigation?.step;
+  const heading = useRef<Text>(null);
+  const inStep = !!step;
+  const wasInStep = useRef(false);
+  useEffect(() => {
+    const changed = wasInStep.current !== inStep;
+    wasInStep.current = inStep;
+    if (!changed || !visible || Platform.OS !== "ios") return;
+    const frame = requestAnimationFrame(() => {
+      if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, "focus");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [inStep, visible]);
+  const goBack = step?.onBack ?? onClose;
+  const detailInset = useContext(DetailPaneInsetContext);
+  const wide = anchorRef ? detailInset > 0 : width >= 768;
   const [positioned, setPositioned] = useState(false);
   const [anchor, setAnchor] = useState<{
     x: number;
@@ -58,6 +87,8 @@ export function BottomSheet({
       return;
     }
     if (!wide || !anchorRef) {
+      // Keep an already open Modal mounted when resizing into two panes.
+      setPositioned(true);
       setAnchor(undefined);
       return;
     }
@@ -76,13 +107,23 @@ export function BottomSheet({
       cancelAnimationFrame(frame);
       keyboard.remove();
     };
-  }, [visible, wide, width, height, anchorRef]);
-  const anchored = wide && anchor && (!visible || anchorRef);
+  }, [visible, wide, width, height, detailInset, anchorRef]);
+  // A resize can reach React before measureInWindow returns. Clamp even
+  // the previous measurement to the current pane and center the first
+  // frame of a compact-to-split transition within that pane.
+  const anchored = wide && !!anchorRef;
+  const detailWidth = width - detailInset;
   const panelWidth = anchored
-    ? Math.min(anchor.width, width - 24)
+    ? Math.min(anchor?.width ?? 560, detailWidth - 2 * space.md)
     : undefined;
+  const left = panelWidth === undefined ? undefined : anchor
+    ? Math.max(detailInset + space.md, Math.min(width - panelWidth - space.md, anchor.x + anchor.width - panelWidth))
+    : detailInset + (detailWidth - panelWidth) / 2;
+  // Keep the header controls fixed and move the title into scrollable
+  // content if the model panel is narrow or the user prefers larger text.
+  const separateTitle = inStep && (fontScale > 1.2 || (panelWidth ?? width) / fontScale < 350);
   const closeButton = (
-    <IconButton icon={X} label={t("mobile.closeSheet")} disabled={disabled} onPress={onClose} />
+    <IconButton outlined={!!navigation} icon={X} label={t("mobile.closeSheet")} disabled={disabled} onPress={onClose} />
   );
   return (
     <Modal
@@ -91,7 +132,7 @@ export function BottomSheet({
       animationType="slide"
       onDismiss={onDismiss}
       onRequestClose={() => {
-        if (!disabled) onClose();
+        if (!disabled) goBack();
       }}
     >
       <KeyboardAvoidingView
@@ -110,18 +151,12 @@ export function BottomSheet({
           }}
         />
         <View
+          testID="bottom-sheet"
           accessibilityViewIsModal
+          onAccessibilityEscape={disabled ? undefined : goBack}
           style={{
             position: anchored ? "absolute" : undefined,
-            left: anchored
-              ? Math.max(
-                  12,
-                  Math.min(
-                    width - panelWidth! - 12,
-                    anchor.x + anchor.width - panelWidth!,
-                  ),
-                )
-              : undefined,
+            left,
             bottom: anchored ? 0 : undefined,
             width: panelWidth ?? "100%",
             maxWidth: wide && !anchored ? 560 : undefined,
@@ -141,11 +176,35 @@ export function BottomSheet({
             overflow: "hidden",
           }}
         >
-          {stack || (
+          {navigation ? (
+            <View style={{
+              paddingHorizontal: space.md, paddingTop: space.sm,
+              flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+              flexWrap: "wrap",
+            }}>
+              <View style={{ flex: 1, alignItems: "flex-start" }}>
+                {step
+                  ? <IconButton outlined icon={ChevronLeft} label={step.backLabel} onPress={step.onBack} />
+                  : closeButton}
+              </View>
+              {!separateTitle && (
+                <Text ref={heading} accessibilityRole="header" style={[styles.title, {
+                  textAlign: "center", maxWidth: step ? "45%" : "65%",
+                }]}>{step?.title ?? title}</Text>
+              )}
+              <View style={{ flex: 1 }}>{step?.action}</View>
+            </View>
+          ) : stack || (
             <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 20, paddingRight: 8, paddingTop: 8 }}>
               <Text accessibilityRole="header" style={[styles.title, { flex: 1 }]}>{title}</Text>
               {closeButton}
             </View>
+          )}
+          {step && (
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.md }}>
+              {separateTitle && <Text ref={heading} accessibilityRole="header" style={styles.title}>{step.title}</Text>}
+              {step.content}
+            </ScrollView>
           )}
           {stack ? (
             <View style={{ position: "absolute", top: 0, right: 0, paddingTop: 8, paddingRight: 8, backgroundColor: colors.background }}>
@@ -154,6 +213,7 @@ export function BottomSheet({
           ) : scroll ? (
             <ScrollView
               keyboardShouldPersistTaps="handled"
+              style={step && { display: "none" }}
               keyboardDismissMode="on-drag"
               contentContainerStyle={{ padding: 16, gap: 8 }}
             >
@@ -162,6 +222,7 @@ export function BottomSheet({
           ) : (
             <View
               style={{
+                display: step ? "none" : "flex",
                 flexShrink: 1,
                 paddingHorizontal: 16,
                 paddingBottom: 12,

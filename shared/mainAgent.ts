@@ -1,7 +1,15 @@
 import type { TokenUsage } from "./zotigod";
 import { addDays } from "./usageModel";
 
+export interface MainCodex { model: string; reasoning_effort: string }
+export type MainRuntime = { agent: "codex" } & MainCodex | { agent: "zotigo"; profile: string };
+
 export interface MainSettings {
+  runtime_selection?: boolean;
+  current_runtime?: MainRuntime;
+  initial_codex?: MainCodex;
+  review_codex?: MainCodex;
+  context_codex?: MainCodex;
   enabled: boolean;
   review_enabled: boolean;
   context_enabled?: boolean;
@@ -10,7 +18,8 @@ export interface MainSettings {
   review_profile: string;
   current_profile: string;
 }
-export type MainSettingsChange = Partial<Omit<MainSettings, "current_profile">>;
+export type MainSettingsChange = Partial<Omit<MainSettings, "current_profile" | "runtime_selection" | "current_runtime">>
+  | { switch_runtime: MainRuntime };
 
 export interface MainQuery {
   view: "board" | "usage";

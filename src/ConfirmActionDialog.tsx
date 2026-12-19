@@ -2,10 +2,11 @@ import { useLocale } from "./i18n";
 import { t } from "../shared/i18n/index";
 import { useId, useLayoutEffect, useRef } from "react";
 
-export function ConfirmActionDialog({ title, description, action, busy, error, onCancel, onConfirm }: {
+export function ConfirmActionDialog({ title, description, action, busy, error, destructive = true, onCancel, onConfirm }: {
   title: string;
   description: string;
   action: string;
+  destructive?: boolean;
   busy: boolean;
   error?: string | null;
   onCancel: () => void;
@@ -61,7 +62,7 @@ export function ConfirmActionDialog({ title, description, action, busy, error, o
       {error && <p role="alert" className="dialog-error">{error}</p>}
       <footer>
         <button ref={cancel} type="button" className="dialog-cancel" disabled={busy} onClick={onCancel}>{t("app.cancel")}</button>
-        <button type="button" className="dialog-submit destructive" disabled={busy} onClick={onConfirm}>{busy ? t("confirmActionDialog.working") : action}</button>
+        <button type="button" className={destructive ? "dialog-submit destructive" : "dialog-submit"} disabled={busy} onClick={onConfirm}>{busy ? t("confirmActionDialog.working") : action}</button>
       </footer>
     </dialog>
   );

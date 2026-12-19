@@ -122,11 +122,12 @@ export function Action({
   disabled?: boolean;
   danger?: boolean;
   secondary?: boolean;
-  primary?: boolean;
+  primary?: boolean | "toolbar";
   block?: boolean;
   icon?: LucideIcon;
 }) {
   useLocale();
+  const toolbar = primary === "toolbar";
   const foreground = primary
     ? colors.background
     : danger
@@ -144,11 +145,15 @@ export function Action({
         styles.action,
         secondary && { backgroundColor: "transparent", paddingHorizontal: space.sm },
         primary && { backgroundColor: colors.text },
+        toolbar && { alignSelf: "flex-end", backgroundColor: "transparent", paddingHorizontal: 0, paddingVertical: 0 },
         block && { alignSelf: "stretch" },
         { opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
       ]}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={[{ flexDirection: "row", alignItems: "center", gap: 6 }, toolbar && {
+        backgroundColor: colors.accent, borderRadius: radius.pill,
+        paddingHorizontal: space.lg, paddingVertical: space.sm,
+      }]}>
         {Icon && <Icon size={17} strokeWidth={2} color={foreground} />}
         <Text style={[styles.actionText, { color: foreground }]}>{label}</Text>
       </View>

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
-import { loadLastModelSelection, saveLastModelSelection } from "../src/lastModelSelection";
+import { loadLastModelSelection, saveLastModelSelection, updatesDraftModel } from "../src/lastModelSelection";
+
+test("Main Agent model and effort changes leave the ordinary draft alone", () => {
+  assert.equal(updatesDraftModel("sess_main_agent"), false);
+  assert.equal(updatesDraftModel("sess_other"), true);
+});
 
 test("last explicit model choice persists per host independently of favorite management", () => {
   const dom = new JSDOM("", { url: "https://zotigo.test" });

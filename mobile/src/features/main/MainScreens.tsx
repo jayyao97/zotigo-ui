@@ -1,12 +1,15 @@
-import { useCallback, useContext, useEffect, useState } from "react";
-import { Switch, View } from "react-native";
+import { mainSessionId, runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ActivityIndicator, Switch, View } from "react-native";
 import { useNavigation, useNavigationState, type NavigationState } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import ChartColumn from "lucide-react-native/icons/chart-column";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import Sparkles from "lucide-react-native/icons/sparkles";
 import { t } from "@zotigo/shared/i18n/index";
-import type { MainSettingsChange } from "@zotigo/shared/mainAgent";
+import { mainRuntimePicker, type MainSlot, type RuntimeOption } from "@zotigo/shared/mainRuntime";
+import type { MainRuntime, MainSettingsChange } from "@zotigo/shared/mainAgent";
+import { RuntimeSwitchError, runtimeSwitchStep } from "../../components/RuntimePicker";
 import { BottomSheet, ChoiceRow } from "../../components/BottomSheet";
 import { Action, IconButton, ListGroup, ListRow, Loading, Notice, Screen, Section, colors, space } from "../../components/ui";
 import type { Routes } from "../../navigation";
@@ -61,17 +64,29 @@ export function MainEntry({ settings = false }: { settings?: boolean }) {
   </View>;
 }
 
-type ProfileKey = "initial_profile" | "review_profile" | "context_profile";
-
 export function MainSettingsScreen() {
   useLocale();
   const client = useDaemon();
   const action = useMutation();
   const pref = useMainLaunchPreference(client.connection.id);
-  const settings = useCatalogLoad(useCallback((signal: AbortSignal) => client.mainSettings(signal), [client]));
   const profiles = useCatalogLoad(useCallback(() => client.profiles(undefined, "global"), [client]));
-  const [picker, choose] = useState<ProfileKey>();
+  const switches = runtimeSwitches(client);
+  const handoff = useSyncExternalStore(switches.subscribe, switches.snapshot).get(mainSessionId);
+  const switching = handoff?.phase === "running";
+  // Refresh on completion even if this screen was reopened during the switch.
+  const settings = useCatalogLoad(useCallback((signal: AbortSignal) => client.mainSettings(signal), [client, switching]));
+  const settingsColumn = useRef<View>(null);
+  const [picker, choose] = useState<MainSlot>();
+  const [pending, setPending] = useState<{ label: string; target: MainRuntime }>();
+  const closePicker = () => {
+    choose(undefined);
+    setPending(undefined);
+  };
   const data = settings.data;
+  const models = useCatalogLoad(useCallback(async () => {
+    if (!data?.runtime_selection) return undefined;
+    return (await client.modelCatalog()).agents.find(a => a.id === "codex")?.models ?? [];
+  }, [client, data?.runtime_selection]));
   const save = (patch: MainSettingsChange) => action.run(async () => {
     try {
       await client.changeMainSettings(patch);
@@ -84,40 +99,77 @@ export function MainSettingsScreen() {
     <Notice error text={settings.error} />
     <Action label={t("app.retry2")} onPress={settings.refresh} />
   </> : <Loading />}</Screen>;
-  const labels = { initial_profile: t("main.profile"), review_profile: t("main.reviewProfile"), context_profile: t("main.contextProfile") };
-  const fallback = (key: ProfileKey) => t(key === "initial_profile" ? "main.defaultProfile" : "main.followProfile");
+  const labels = { initial: t("main.profile"), review: t("main.reviewProfile"), context: t("main.contextProfile") };
+  const choices = (slot: MainSlot) => mainRuntimePicker(data, slot, profiles.data?.profiles ?? [], models.data ?? []);
+  const current = choices("initial");
+  const catalogHint = data.runtime_selection && !models.data?.length
+    ? t(models.data === undefined && !models.error ? "main.codexLoading" : "main.codexUnavailable") : "";
+  const select = (option: RuntimeOption) => {
+    if ("switch_runtime" in option.change) {
+      setPending({ label: option.label, target: option.change.switch_runtime });
+      return;
+    }
+    closePicker();
+    void save(option.change);
+  };
   const toggle = (key: "enabled" | "review_enabled" | "context_enabled", label: string) =>
     <ListRow title={label} titleLines={0} accessory={<Switch accessibilityLabel={label} value={!!data[key]}
-      disabled={action.busy || (key !== "enabled" && !data.enabled)} onValueChange={value => save({ [key]: value })} />} />;
-  const profile = (key: ProfileKey) => <ListRow title={labels[key]} subtitle={data[key] || fallback(key)}
-    disabled={action.busy || !profiles.data || (key !== "initial_profile" && !data.enabled)} onPress={() => choose(key)} />;
-  const error = action.error || settings.error || profiles.error || pref.error;
+      disabled={action.busy || switching || (key !== "enabled" && !data.enabled)} onValueChange={value => save({ [key]: value })} />} />;
+  const profile = (key: MainSlot) => <ListRow title={labels[key]} subtitle={choices(key).label}
+    disabled={action.busy || switching || (!profiles.data && !models.data?.length) || (key !== "initial" && !data.enabled)} onPress={() => choose(key)} />;
+  const error = action.error || settings.error || profiles.error || models.error || pref.error;
   return <Screen>
     {!!error && <Notice error text={error} />}
-    {!!(settings.error || profiles.error) && <Action label={t("app.retry2")} onPress={() => {
+    {handoff?.phase === "failed" && (
+      <RuntimeSwitchError label={handoff.label} error={handoff.error} onDismiss={() => switches.dismiss(mainSessionId)} />
+    )}
+    {!!(settings.error || profiles.error || models.error) && <Action label={t("app.retry2")} onPress={() => {
       void profiles.refresh();
+      void models.refresh();
       void settings.refresh();
     }} />}
-    <Section title={client.connection.name} footer={t("main.enableHelp")}>
-      <ListGroup>
-        {toggle("enabled", t("main.enable"))}
-        {data.current_profile ? <ListRow title={t("main.profile")} subtitle={data.current_profile} /> : profile("initial_profile")}
-      </ListGroup>
-    </Section>
-    {data.enabled && <Section footer={t("mobile.mainLaunchHelp")}>
-      <ListGroup><ListRow title={t("main.launch")} titleLines={0} accessory={<Switch
-        accessibilityLabel={t("main.launch")} disabled={!pref.ready} value={pref.enabled} onValueChange={pref.setEnabled} />} /></ListGroup>
-    </Section>}
-    {data.context_enabled !== undefined && <Section footer={t("main.contextHelp") + " " + t("main.contextProfileHelp")}>
-      <ListGroup>{toggle("context_enabled", t("main.contextEnable"))}{profile("context_profile")}</ListGroup>
-    </Section>}
-    <Section footer={t("main.reviewHelp") + " " + t("main.reviewProfileHelp")}>
-      <ListGroup>{toggle("review_enabled", t("main.reviewEnable"))}{profile("review_profile")}</ListGroup>
-    </Section>
-    {picker && <BottomSheet visible title={labels[picker]} onClose={() => choose(undefined)}>
-      {["", ...(profiles.data?.profiles.map(p => p.name) ?? [])].map(name =>
-        <ChoiceRow key={name} title={name || fallback(picker)} selected={name === (data[picker] ?? "")}
-          onPress={() => { choose(undefined); void save({ [picker]: name }); }} />)}
+    <View ref={settingsColumn} collapsable={false} style={{ gap: space.md }}>
+      <Section title={client.connection.name} footer={[t("main.enableHelp"), catalogHint].filter(Boolean).join(" ")}>
+        <ListGroup>
+          {toggle("enabled", t("main.enable"))}
+          {current.switching || data.current_profile ? <ListRow title={labels.initial} subtitle={current.label} /> : profile("initial")}
+          {switching
+            ? <ListRow title={t("runtime.switchingTo", { model: handoff.label })} titleLines={0}
+                right={<ActivityIndicator color={colors.muted} />} />
+            : data.enabled && current.switching && current.options.length > 0 &&
+              <ListRow title={t("main.switchRuntime")} titleLines={0} disabled={action.busy} onPress={() => choose("initial")} />}
+        </ListGroup>
+      </Section>
+      {data.enabled && <Section footer={t("mobile.mainLaunchHelp")}>
+        <ListGroup><ListRow title={t("main.launch")} titleLines={0} accessory={<Switch
+          accessibilityLabel={t("main.launch")} disabled={!pref.ready} value={pref.enabled} onValueChange={pref.setEnabled} />} /></ListGroup>
+      </Section>}
+      {data.context_enabled !== undefined && <Section footer={t("main.contextHelp") + " " + t("main.contextProfileHelp")}>
+        <ListGroup>{toggle("context_enabled", t("main.contextEnable"))}{profile("context")}</ListGroup>
+      </Section>}
+      <Section footer={t("main.reviewHelp") + " " + t("main.reviewProfileHelp")}>
+        <ListGroup>{toggle("review_enabled", t("main.reviewEnable"))}{profile("review")}</ListGroup>
+      </Section>
+    </View>
+    {picker && <BottomSheet visible anchorRef={settingsColumn} title={picker === "initial" && current.switching ? t("main.switchRuntime") : labels[picker]}
+      onClose={closePicker}
+      navigation={{ step: pending && runtimeSwitchStep({
+        current: current.label, label: pending.label,
+        followers: (!!data.context_enabled && !data.context_profile && !data.context_codex)
+          || (data.review_enabled && !data.review_profile && !data.review_codex),
+        disabled: action.busy || switching || !data.enabled || !current.switching,
+        onBack: () => setPending(undefined),
+        onConfirm: () => {
+          closePicker();
+          void switches.run(mainSessionId, pending.label, pending.target,
+            () => client.changeMainSettings({ switch_runtime: pending.target }),
+            async () => (await client.mainSettings()).current_runtime);
+        },
+      }) }}>
+      {choices(picker).options.map((option, i) =>
+        <ChoiceRow key={i} title={option.label}
+          selected={"switch_runtime" in option.change ? undefined : option.selected}
+          onPress={() => select(option)} />)}
     </BottomSheet>}
   </Screen>;
 }

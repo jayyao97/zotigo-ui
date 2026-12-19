@@ -1,4 +1,4 @@
-import type { MainQuery, MainSettingsChange } from "@zotigo/shared/mainAgent";
+import type { MainQuery, MainRuntime, MainSettingsChange } from "@zotigo/shared/mainAgent";
 import { parseMainOverview, parseMainSettings } from "@zotigo/shared/mainAgentWire";
 import { expectRecord, expectString } from "@zotigo/shared/daemonValidation";
 import { readArchives, restorePath, type ArchivePage, type RestoreStep } from "@zotigo/shared/archives";
@@ -440,8 +440,21 @@ export class DaemonClient {
   health = (signal?: AbortSignal) => this.request<D.HealthResponse>("/health", "GET", undefined, signal);
   mainSettings = async (signal?: AbortSignal) =>
     parseMainSettings(await this.request("/main-agent/settings", "GET", undefined, signal));
+  async supportsRuntimeSwitch(id: string, signal?: AbortSignal) {
+    const health = await this.health(signal);
+    if (!health.features?.includes("session_runtime_switch")) return false;
+    // Session tools can also be present on unassigned conversations. Only the
+    // catalog knows workspace membership, so query just this conversation.
+    const query = new URLSearchParams({ page: "true", ids: id, limit: "1", channel: "none" });
+    const { sessions } = await this.request<{ sessions: D.CatalogSessionProjection[] }>(
+      "/catalog/sessions?" + query, "GET", undefined, signal,
+    );
+    return sessions.some(item => sessionId(item) === id && !!item.organization?.workspace_id);
+  }
+  switchSessionRuntime = (id: string, target: MainRuntime) =>
+    this.request<D.ZotigoSession>(`/sessions/${enc(id)}/runtime`, "POST", target, undefined, 105000);
   changeMainSettings = async (change: MainSettingsChange) =>
-    parseMainSettings(await this.request("/main-agent/settings", "PATCH", change));
+    parseMainSettings(await this.request("/main-agent/settings", "PATCH", change, undefined, "switch_runtime" in change ? 105000 : undefined));
   openMainAgent = async () => {
     const data = expectRecord(await this.request("/main-agent", "POST"), "main agent");
     return expectString(data.session_id, "main session");

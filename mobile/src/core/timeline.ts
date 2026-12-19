@@ -55,7 +55,9 @@ export class Timeline {
   private prevCursor: string | null = null;
   private reader?: ReadableStreamDefaultReader<Uint8Array>;
   private sequence = 0;
-  private refreshing = false;
+  private sessionRead = 0;
+  private publishedRead = 0;
+  private refreshing?: number;
   private usageRevision = 0;
   constructor(
     readonly client: DaemonClient,
@@ -93,7 +95,18 @@ export class Timeline {
     this.state = { ...this.state, ...patch };
     for (const listener of this.listeners) listener();
   }
+  // A handoff refresh can finish before the initial load, reconnect or poll.
+  // Keep their history and connection updates without reverting the model.
+  private publishSession(read: number, session: ZotigoSession, patch: Partial<TimelineSnapshot> = {}) {
+    if (read < this.publishedRead) {
+      if (Object.keys(patch).length) this.publish(patch);
+      return;
+    }
+    this.publishedRead = read;
+    this.publish({ ...patch, session });
+  }
   stop() {
+    this.refreshing = undefined;
     cacheHistory(this.client, this.id, {
       items: this.state.items,
       session: this.state.session,
@@ -121,6 +134,7 @@ export class Timeline {
       this.controller === controller && !controller.signal.aborted;
     this.publish({ status: "loading", error: "" });
     try {
+      const initialRead = ++this.sessionRead;
       const cachedLastSequence = this.state.items.reduce((max, item) => Math.max(max, item.sequence), 0);
       let session: ZotigoSession | undefined;
       if (cachedLastSequence > 0) {
@@ -172,7 +186,7 @@ export class Timeline {
           // One merge for the whole tail, not one per page.
           const items = tail.length ? mergeDisplayItems(this.state.items, tail) : this.state.items;
           this.sequence = items.reduce((max, item) => Math.max(max, item.sequence), 0);
-          this.publish({ items, session: details, more: !!this.prevCursor });
+          this.publishSession(initialRead, details, { items, more: !!this.prevCursor });
         }
       }
       if (!this.state.items.length) {
@@ -188,9 +202,8 @@ export class Timeline {
           page.items,
           page.prev_cursor || null,
         );
-        this.publish({
+        this.publishSession(initialRead, details, {
           items: mergeDisplayItems(this.state.items, page.items),
-          session: details,
           more: !!this.prevCursor,
         });
       }
@@ -261,9 +274,10 @@ export class Timeline {
           this.reader = reader;
           try {
             if (!alive()) return;
+            const read = ++this.sessionRead;
             const session = await this.client.session(this.id);
             if (!alive()) return;
-            this.publish({ status: "connected", error: "", session });
+            this.publishSession(read, session, { status: "connected", error: "" });
             while (alive()) {
               // The daemon writes a heartbeat every 15 s, so silence this long
               // means the connection died without closing (say, after moving
@@ -351,6 +365,7 @@ export class Timeline {
       if (
         this.controller &&
         [
+          "profile_changed",
           "turn_started",
           "turn_paused",
           "turn_completed",
@@ -359,7 +374,7 @@ export class Timeline {
           "approval_decision",
         ].includes(event.item.type)
       )
-        void this.refreshSession().catch((error) => {
+        void this.refreshSession({ force: event.item.type === "profile_changed" }).catch((error) => {
           if (this.controller && !this.controller.signal.aborted)
             this.publish({
               error:
@@ -433,9 +448,10 @@ export class Timeline {
       this.publish({ session: { ...this.state.session, read_state: state } });
     return state;
   }
-  async refreshSession() {
-    if (this.refreshing) return;
-    this.refreshing = true;
+  async refreshSession({ force = false } = {}) {
+    if (this.refreshing && !force) return;
+    const read = ++this.sessionRead;
+    this.refreshing = read;
     const controller = this.controller;
     const usageRevision = this.usageRevision;
     try {
@@ -445,11 +461,11 @@ export class Timeline {
         !controller?.signal.aborted &&
         !this.client.signal.aborted
       )
-        this.publish({ session: usageRevision === this.usageRevision
+        this.publishSession(read, usageRevision === this.usageRevision
           ? session
-          : { ...session, context_usage: this.state.session?.context_usage } });
+          : { ...session, context_usage: this.state.session?.context_usage });
     } finally {
-      this.refreshing = false;
+      if (this.refreshing === read) this.refreshing = undefined;
     }
   }
   pending() {

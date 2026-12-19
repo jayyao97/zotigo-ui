@@ -84,7 +84,7 @@ function keydown(element: Element, key: string) {
   element.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key }));
 }
 
-type HarnessProps = { initialAgent?: AgentKind; disabled?: boolean; agentLocked?: boolean; host?: string };
+type HarnessProps = { switchRuntime?: boolean; initialAgent?: AgentKind; disabled?: boolean; agentLocked?: boolean; host?: string };
 
 function Harness(props: HarnessProps & { favorites?: ModelFavorite[] }) {
   const [api] = useState(() => ({
@@ -93,7 +93,7 @@ function Harness(props: HarnessProps & { favorites?: ModelFavorite[] }) {
   return <ClientContext.Provider value={{ api, kind: "web" }}><Picker key={props.host} {...props} /></ClientContext.Provider>;
 }
 
-function Picker({ initialAgent = "zotigo", disabled = false, agentLocked = false, host = "test" }: HarnessProps) {
+function Picker({ switchRuntime, initialAgent = "zotigo", disabled = false, agentLocked = false, host = "test" }: HarnessProps) {
   const [agent, setAgent] = useState<AgentKind>(initialAgent);
   const [profile, setProfile] = useState("gemini");
   const [model, setModel] = useState("gpt-5");
@@ -107,6 +107,7 @@ function Picker({ initialAgent = "zotigo", disabled = false, agentLocked = false
   return (
     <RuntimeSettingsPicker
       favorites={{ ...saved, select }}
+      switchRuntime={switchRuntime}
       agentLocked={agentLocked}
       agents={agents}
       selectedAgent={agent}
@@ -381,5 +382,45 @@ test("favorites distinguish slow loads, failures and the first empty list", asyn
       await act(async () => { window.dispatchEvent(new window.Event("focus")); });
       assert.equal(message(), "Add favorites in Settings → Models → Favorite models.");
     } finally { await act(async () => root.unmount()); }
+  } finally { restore(); }
+});
+
+test("session runtime selection offers explicit model and effort, then named profiles", async () => {
+  const restore = installDom();
+  try {
+    const { container, root } = await mounted(<Harness switchRuntime />);
+    const trigger = container.querySelector(".runtime-settings-trigger")!;
+    const choices = async () => {
+      await openCustom(trigger);
+      await act(async () => click(container.querySelector('[data-runtime-section="agent"]')!));
+      return [...container.querySelectorAll<HTMLButtonElement>('.runtime-settings-submenu button[role="menuitem"]')];
+    };
+    const models = await choices();
+    const high = models.find(item => /gpt-6.*high/i.test(item.textContent ?? ""));
+    assert.ok(high);
+    await act(async () => click(high));
+    assert.match(trigger.textContent ?? "", /gpt-6.*high/i);
+    const back = (await choices()).find(item => item.textContent === "qwen");
+    assert.ok(back);
+    await act(async () => click(back));
+    assert.match(trigger.textContent ?? "", /qwen/);
+    await act(async () => root.unmount());
+  } finally {
+    restore();
+  }
+});
+
+test("a session becoming busy closes its open runtime choices", async () => {
+  const restore = installDom();
+  try {
+    const { container, root } = await mounted(<Harness switchRuntime />);
+    await openCustom(container.querySelector(".runtime-settings-trigger")!);
+    const agents = container.querySelector<HTMLButtonElement>('[data-runtime-section="agent"]')!;
+    await act(async () => click(agents));
+    assert.ok(container.querySelector(".runtime-settings-submenu"));
+    await act(async () => root.render(<Harness agentLocked />));
+    assert.ok(agents.disabled);
+    assert.equal(container.querySelector(".runtime-settings-submenu"), null);
+    await act(async () => root.unmount());
   } finally { restore(); }
 });

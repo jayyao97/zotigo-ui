@@ -182,8 +182,6 @@ test("idle detail polling recovers profile changes without a body stream or new 
 test("Find hides the previous async question when the next match is already in the window", async () => {
   const restore = installDom();
   Object.defineProperty(globalThis, "NodeFilter", { configurable: true, value: window.NodeFilter });
-  window.Range.prototype.getBoundingClientRect = () => new window.DOMRect();
-  window.Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   const now = new Date().toISOString();
   const id = "find-window";
   const { api } = hostClient(false, { ...emptyState, selectedConversationId: id,
@@ -230,6 +228,8 @@ function installDom() {
     url: "http://localhost/",
   });
   installDialogMethods(dom);
+  dom.window.Range.prototype.getBoundingClientRect = () => new dom.window.DOMRect();
+  dom.window.Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Object.defineProperty(dom.window, "matchMedia", {
     configurable: true,
     value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -1476,3 +1476,106 @@ test("switching to a capable host does not open its Main Agent automatically", a
     assert.equal(client.opened(), 0);
   } finally { await act(async () => root.unmount()); restore(); }
 });
+
+function runtimeHandoffClient(secondAgent: "codex" | "zotigo" = "zotigo") {
+  const stamp = { created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+  const ids = ["first", "second"];
+  const { api } = hostClient(false, {
+    ...emptyState, selectedProjectId: "p", selectedWorkspaceId: "w", selectedConversationId: "first",
+    projects: [{ id: "p", name: "Project", ...stamp }],
+    workspaces: [{ id: "w", project_id: "p", title: "Work", root_path: "/tmp/test", status: "ready", ...stamp }],
+    conversations: ids.map(id => ({ id, title: id, project_id: "p", workspace_id: "w", ...stamp })),
+    bindings: ids.map(id => ({ conversation_id: id, daemon_session_id: id, state: "running", ...stamp })),
+  });
+  const session = (id: string) => ({ id, state: "running" as const, live: true, working: false,
+    working_directory: "/" + id, session_tools_version: 1, ...stamp,
+    ...(id === "second" && secondAgent === "codex"
+      ? { agent: "codex" as const, model: "astra", reasoning_effort: "medium" }
+      : { agent: "zotigo" as const, profile: "original" }) });
+  const capabilities = { profiles: false, models: true, steering: true, approvals: false };
+  const codex = { id: "codex" as const, label: "Codex", availability: "available" as const, capabilities,
+    models: [{ id: "astra", display_name: "Astra", is_default: true, supported_reasoning_efforts: ["medium"] }] };
+  api.getAgents = async () => ({ default_agent: "zotigo", agents: [
+    { id: "zotigo", label: "Zotigo", availability: "available", capabilities: { ...capabilities, profiles: true, models: false } }, codex,
+  ] });
+  api.prepareCodex = async () => codex;
+  api.getProfiles = async () => ({ default_profile: "original", profiles: [{ name: "original", model: "original", provider: "openai" }] });
+  api.modelFavorites = async () => [{ agent: "codex", model: "astra", reasoningEffort: "medium" }];
+  api.getDaemonFeatures = async () => ["session_runtime_switch"];
+  api.getSession = async id => session(id);
+  api.listSessions = async () => ids.map(session);
+  api.listSessionItems = async () => ({ items: [], has_more: false, next_cursor: "", prev_cursor: "" });
+  api.listQueuedInputs = async () => [];
+  return api;
+}
+
+test("runtime handoff closes confirmation and blocks only the originating composer", async () => {
+  const restore = installDom();
+  const api = runtimeHandoffClient();
+  let fail!: () => void;
+  api.switchSessionRuntime = async () => new Promise((_, reject) => { fail = () => reject(Error("compact failed")); });
+  const root = await mountHostShell(api);
+  try {
+    const select = async (id: string) => {
+      await act(async () => click([...document.querySelectorAll(".sidebar-session button")].find(el => el.textContent?.trim() === id)!));
+      await flush();
+    };
+    const trigger = () => document.querySelector<HTMLButtonElement>(".runtime-settings-trigger")!;
+    await act(async () => click(trigger()));
+    await act(async () => click(document.querySelector(".runtime-favorite > button")!));
+    await act(async () => click(document.querySelector("dialog .dialog-submit")!));
+    assert.equal(document.querySelector("dialog[open]"), null);
+    assert.match(document.body.textContent!, /Handing over context/);
+    assert.ok(trigger().disabled);
+    await select("second");
+    assert.doesNotMatch(document.body.textContent!, /Handing over context/);
+    assert.ok(!trigger().disabled);
+    await select("first");
+    assert.match(document.body.textContent!, /Handing over context/);
+    await select("second");
+    await act(async () => fail());
+    assert.doesNotMatch(document.body.textContent!, /compact failed/);
+    await select("first");
+    assert.match(document.body.textContent!, /compact failed/);
+    assert.ok(!trigger().disabled);
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});
+
+for (const agent of ["zotigo", "codex"] as const) {
+  test(`runtime picker waits for workspace profiles when switching to a ${agent} session`, async () => {
+    const restore = installDom();
+    const api = runtimeHandoffClient(agent);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    api.modelFavorites = async () => [{ agent: "zotigo", profile: "first-only" }];
+    api.getProfiles = async directory => {
+      if (directory === "/second") await pending;
+      const name = directory === "/second" ? "second-only" : "first-only";
+      return { default_profile: name, profiles: [{ name, model: name, provider: "openai" }] };
+    };
+    const root = await mountHostShell(api);
+    try {
+      await act(async () => click([...document.querySelectorAll(".sidebar-session button")].find(el => el.textContent?.trim() === "second")!));
+      await flush();
+      await act(async () => click(document.querySelector(".runtime-settings-trigger")!));
+      assert.ok(document.querySelector<HTMLButtonElement>(".runtime-favorite > button")!.disabled);
+      await act(async () => click(document.querySelector(".runtime-settings-menu > button.runtime-settings-row")!));
+      const section = agent === "codex" ? "agent" : "profile";
+      const sectionButton = () => document.querySelector<HTMLButtonElement>(`[data-runtime-section="${section}"]`)!;
+      assert.ok(sectionButton().disabled);
+      await act(async () => finish());
+      await flush();
+      assert.ok(!sectionButton().disabled);
+      await act(async () => click(sectionButton()));
+      const options = document.querySelector(".runtime-settings-submenu")!.textContent!;
+      assert.match(options, /second-only/);
+      assert.doesNotMatch(options, /first-only/);
+    } finally {
+      await act(async () => root.unmount());
+      restore();
+    }
+  });
+}
