@@ -2,7 +2,7 @@ import { t } from "@zotigo/shared/i18n/index";
 import { resolveHostHeaders, type HostHeaderInput } from "@zotigo/shared/hostHeaders";
 import { useLocale } from "../platform/i18n";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Modal, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Modal, View } from "react-native";
 import Check from "lucide-react-native/icons/check";
 import Monitor from "lucide-react-native/icons/monitor";
 import Pencil from "lucide-react-native/icons/pencil";
@@ -26,6 +26,7 @@ import {
   Loading,
   Notice,
   Screen,
+  SheetHeader,
   Section,
   space,
   styles,
@@ -195,13 +196,12 @@ export function HostsScreen({
           }}
         >
           <SafeAreaView style={styles.screen}>
+            <SheetHeader
+              title={editing ? t("mobile.editDevice") : t("mobile.addDevice")}
+              disabled={busy}
+              onAction={close}
+            />
             <Screen>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text accessibilityRole="header" style={styles.title}>
-                  {editing ? t("mobile.editDevice") : t("mobile.addDevice")}
-                </Text>
-                <Action label={t("app.cancel")} secondary disabled={busy} onPress={close} />
-              </View>
               <TextField
                 label={t("hostShell.name")}
                 value={name}

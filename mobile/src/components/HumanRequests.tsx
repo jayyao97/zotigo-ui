@@ -10,7 +10,7 @@ import {
 } from "@zotigo/shared/interactionAnswers";
 import type { DaemonClient } from "../core/client";
 import { ChoiceRow } from "./BottomSheet";
-import { Action, colors, Notice, styles, TextField } from "./ui";
+import { Action, colors, Notice, space, styles, TextField } from "./ui";
 export function HumanRequest({
   item,
   client,
@@ -75,7 +75,7 @@ export function HumanRequest({
     >
       {approval?.id && (
         <>
-          <Text style={styles.text}>{t("conversationTimeline.approvalRequired")}</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.warning }]}>{t("conversationTimeline.approvalRequired")}</Text>
           {approval.pending?.map((p) => (
             <View key={p.tool_call_id}>
               {p.source?.startsWith("subagent:") && (
@@ -100,24 +100,36 @@ export function HumanRequest({
               editable={!disabled}
             />
           )}
-          <View style={{ flexDirection: "row", gap: 12 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
             <Action
               label={denying ? t("conversationTimeline.confirmDeny") : t("conversationTimeline.deny")}
               disabled={disabled || !approval.pending?.length}
               danger
               onPress={() => (denying ? decide(false) : setDenying(true))}
             />
-            <Action
-              label={t("conversationTimeline.approve")}
-              disabled={disabled || !approval.pending?.length}
-              onPress={() => decide(true)}
-            />
+            {denying ? (
+              <Action
+                label={t("app.cancel")}
+                secondary
+                disabled={disabled}
+                onPress={() => {
+                  setDenyReason("");
+                  setDenying(false);
+                }}
+              />
+            ) : (
+              <Action
+                label={t("conversationTimeline.approve")}
+                disabled={disabled || !approval.pending?.length}
+                onPress={() => decide(true)}
+              />
+            )}
           </View>
         </>
       )}
       {interaction && (
         <>
-          <Text style={styles.text}>
+          <Text accessibilityRole="header" style={styles.title}>
             {interaction.requester?.name
               ? t("conversationTimeline.asks", {p0: interaction.requester.name})
               : t("conversationTimeline.inputRequired")}
@@ -194,7 +206,7 @@ export function HumanRequest({
           {confirmUnanswered && (
             <Notice text={t("conversationTimeline.someQuestionsAreUnansweredSubmitAnyway")} />
           )}
-          <View style={{ flexDirection: "row", gap: 12 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
             {confirmUnanswered && (
               <Action
                 label={t("app.cancel")}

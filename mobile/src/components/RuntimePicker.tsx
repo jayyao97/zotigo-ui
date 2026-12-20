@@ -1,3 +1,4 @@
+import Check from "lucide-react-native/icons/check";
 import X from "lucide-react-native/icons/x";
 import { stateLabel } from "@zotigo/shared/i18n/display";
 import { t } from "@zotigo/shared/i18n/index";
@@ -125,7 +126,7 @@ export function RuntimePicker({
   const favorites = useModelFavorites(client);
   const [chosenTab, setChosenTab] = useState<"favorites" | AgentKind>();
   const [picked, setPicked] = useState(value);
-  const { height } = useWindowDimensions();
+  const { height, fontScale } = useWindowDimensions();
   const models = agents.find((a) => a.id === "codex")?.models ?? [];
   const model = models.find(
     (m) => picked.agent === "codex" && m.id === picked.model,
@@ -194,7 +195,7 @@ export function RuntimePicker({
               backgroundColor: tab === tabValue ? colors.selected : "transparent",
             }}
           >
-            <Text style={styles.text}>
+            <Text style={[styles.text, { textAlign: "center" }]}>
               {tabValue === "favorites"
                 ? t("conversationComposer.favorites")
                 : agents.find((a) => a.id === tabValue)?.label}
@@ -307,6 +308,10 @@ export function RuntimePicker({
                   onPress={() => pick({ ...picked, reasoningEffort: e })}
                   style={{
                     minHeight: 44,
+                    minWidth: 44,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: space.xs,
                     paddingHorizontal: 12,
                     justifyContent: "center",
                     borderRadius: 10,
@@ -316,6 +321,7 @@ export function RuntimePicker({
                         : colors.background,
                   }}
                 >
+                  {picked.reasoningEffort === e && <Check size={16} color={colors.accent} />}
                   <Text
                     style={{
                       color:
@@ -348,8 +354,8 @@ export function RuntimePicker({
         }}
       >
         <Text
-          numberOfLines={1}
-          style={{ color: colors.background, fontWeight: "500" }}
+          numberOfLines={fontScale > 1.2 ? 3 : 2}
+          style={{ color: colors.background, textAlign: "center", fontWeight: "600" }}
         >
           {alreadyAdded ? t("favoriteModelSettings.alreadyAdded") : confirmLabel ??
             (nextStep

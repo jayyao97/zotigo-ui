@@ -5,7 +5,7 @@ import {
 } from "@zotigo/shared/approvalPolicy";
 import type { ApprovalPolicy } from "@zotigo/shared/zotigod";
 import type { ReactNode, RefObject } from "react";
-import { Alert, View } from "react-native";
+import { Alert, View, useWindowDimensions } from "react-native";
 import Plus from "lucide-react-native/icons/plus";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
 import ShieldAlert from "lucide-react-native/icons/shield-alert";
@@ -40,8 +40,18 @@ export function ComposerFrame({
   trailing: ReactNode;
 }) {
   useLocale();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 360;
   const full = policy === "bypass_permissions";
   const accessLabel = approvalPolicyLabel(policy ?? "auto");
+  const model = (
+    <Chip
+      label={modelLabel}
+      accessibilityLabel={`${t("mobile.modelAndReasoning")}: ${modelLabel}`}
+      disabled={disabled?.model}
+      onPress={onModel}
+    />
+  );
   return (
     <View
       ref={anchorRef}
@@ -55,6 +65,7 @@ export function ComposerFrame({
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center" }}>{input}</View>
+      {compact && model}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
         <IconButton
           icon={Plus}
@@ -72,12 +83,7 @@ export function ComposerFrame({
           onPress={onPolicy}
         />
         <View style={{ flex: 1 }} />
-        <Chip
-          label={modelLabel}
-          accessibilityLabel={`${t("mobile.modelAndReasoning")}: ${modelLabel}`}
-          disabled={disabled?.model}
-          onPress={onModel}
-        />
+        {!compact && model}
         {trailing}
       </View>
     </View>

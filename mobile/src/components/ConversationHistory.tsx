@@ -113,6 +113,7 @@ export function ConversationHistory({
       visible
       title={selected ? t("mobile.messageContext") : t("conversationFind.searchConversation")}
       onClose={onClose}
+      back={selected ? { label: t("mobile.backToSearch"), onPress: () => setSelected(undefined) } : undefined}
       scroll={!!selected}
     >
       {!selected && (
@@ -120,6 +121,8 @@ export function ConversationHistory({
           label={t("mobile.searchMessages")}
           value={query}
           onChangeText={setQuery}
+          clearButtonMode="while-editing"
+          returnKeyType="search"
           autoFocus
         />
       )}
@@ -132,6 +135,7 @@ export function ConversationHistory({
       {!selected && (
         <FlatList
           style={{ maxHeight: 400 }}
+          keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           data={hits}
           keyExtractor={(hit) => hit.id}
@@ -152,13 +156,6 @@ export function ConversationHistory({
               onPress={() => setSelected(hit.id)}
             />
           )}
-        />
-      )}
-      {selected && (
-        <Action
-          secondary
-          label={t("mobile.backToSearch")}
-          onPress={() => setSelected(undefined)}
         />
       )}
       {item && (

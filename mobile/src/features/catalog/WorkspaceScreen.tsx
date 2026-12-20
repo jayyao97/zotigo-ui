@@ -21,6 +21,7 @@ import {
   Loading,
   Notice,
   Section,
+  SheetHeader,
   TextField,
   space,
   styles,
@@ -30,7 +31,7 @@ import type { Routes } from "../../navigation";
 import { useDaemon } from "../../platform/context";
 import { useLocale } from "../../platform/i18n";
 import { SessionRow } from "./HomeScreen";
-import { Footer, SheetHeader, useCatalogLoad, useMutation } from "./hooks";
+import { Footer, useCatalogLoad, useMutation } from "./hooks";
 import { SourceOptions, SourceSearch } from "./SourceOptions";
 import { CopyIdRow } from "../../components/CopyIdRow";
 
@@ -62,19 +63,20 @@ function AttachSourceForm({
   const available = filterSources(unused, query, (source) => selected?.source_id === source.id);
   return (
     <SafeAreaView style={styles.screen}>
+      <SheetHeader
+        title={t("mobile.addWorkspaceSource")}
+        disabled={mutation.busy}
+        onAction={close}
+      />
       <FlatList
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: space.lg, gap: space.md }}
         data={available}
         keyExtractor={(source) => source.id}
         ListHeaderComponent={
           <View style={{ gap: space.md }}>
-            <SheetHeader
-              title={t("mobile.addWorkspaceSource")}
-              action={t("app.cancel")}
-              disabled={mutation.busy}
-              onAction={close}
-            />
             <SourceSearch count={unused.length} value={query} onChange={setQuery} />
           </View>
         }
@@ -268,16 +270,18 @@ export function WorkspaceScreen() {
           />
         ) : (
           <SafeAreaView style={styles.screen}>
+            <SheetHeader
+              title={t("mobileUi.manageWorkspace")}
+              done
+              disabled={action.busy}
+              onAction={() => setPanel(null)}
+            />
             <ScrollView
               contentContainerStyle={{ padding: space.lg, gap: space.xl }}
+              automaticallyAdjustKeyboardInsets
+              keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
             >
-              <SheetHeader
-                title={t("mobileUi.manageWorkspace")}
-                action={t("subagentPanel.done")}
-                disabled={action.busy}
-                onAction={() => setPanel(null)}
-              />
               <Notice text={action.error || workspace?.error || ""} error />
               <View style={{ gap: space.sm }}>
                 <TextField

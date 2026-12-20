@@ -283,6 +283,9 @@ Session details are available from the details button at the top right.
 ### Files on iPhone and iPad
 
 Open **Settings → Files** or browse files from a workspace or conversation.
+Tap the path, enter a file or folder path, then tap **Go** on the keyboard.
+Clear the field and tap **Go** to list registered sources and workspaces.
+
 Text opens for reading. Long-press to select and copy. Markdown shows formatted
 content, and code (including HTML) shows source. Large files use plain text.
 
@@ -303,6 +306,8 @@ the preview shows up to 131,072 characters.
 - Tool calls, approvals, subagents, Markdown, Mermaid diagrams and images are
   rendered inline. Approval requests can be approved, or denied with an optional
   reason. Each session has its own approval mode (Manual, Auto or Full access).
+  On iPhone and iPad, tap **Deny** to enter a reason, then **Confirm deny**.
+  **Cancel** clears the reason and leaves the request pending.
 - Select a Codex activity to see its target, status and duration when available.
   The copy button copies the displayed activity data as JSON. Consecutive calls
   share a group. New activity types show their Codex name and available details.
