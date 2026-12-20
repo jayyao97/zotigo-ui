@@ -22,6 +22,7 @@ import {
   ListRow,
   Notice,
   Section,
+  SheetHeader,
   TextField,
   colors,
   space,
@@ -30,7 +31,7 @@ import {
 import type { Routes } from "../../navigation";
 import { useDaemon } from "../../platform/context";
 import { useLocale } from "../../platform/i18n";
-import { SheetHeader, useCatalogLoad, useMutation } from "./hooks";
+import { useCatalogLoad, useMutation } from "./hooks";
 import { SourceOptions, SourceSearch } from "./SourceOptions";
 import { filterSources } from "../../core/catalog";
 
@@ -54,7 +55,14 @@ function WorkspaceForm({
   const shown = filterSources(project.sources, query, (source) => !!selected[source.id]);
   return (
     <SafeAreaView style={styles.screen}>
+      <SheetHeader
+        title={t("app.newWorkspace")}
+        disabled={mutation.busy}
+        onAction={close}
+      />
       <FlatList
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: space.lg, gap: space.md }}
         data={shown}
@@ -76,12 +84,6 @@ function WorkspaceForm({
         )}
         ListHeaderComponent={
           <View style={{ gap: space.md }}>
-            <SheetHeader
-              title={t("app.newWorkspace")}
-              action={t("app.cancel")}
-              disabled={mutation.busy}
-              onAction={close}
-            />
             <TextField
               label={t("mobile.workspaceTitle")}
               value={title}

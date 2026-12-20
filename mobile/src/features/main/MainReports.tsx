@@ -2,6 +2,10 @@ import { useCallback, useMemo, useState } from "react";
 import { FlatList, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import CircleAlert from "lucide-react-native/icons/circle-alert";
+import Clock from "lucide-react-native/icons/clock";
+import ClipboardList from "lucide-react-native/icons/clipboard-list";
+import Archive from "lucide-react-native/icons/archive";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import { t } from "@zotigo/shared/i18n/index";
@@ -46,6 +50,8 @@ function useReport(view: MainQuery["view"], period = "day") {
   return { report, range, zone, header, load };
 }
 
+const taskIcons = { attention: CircleAlert, progress: Clock, results: ClipboardList, closed: Archive };
+
 function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; toggle: () => void }) {
   const nav = useNavigation<NativeStackNavigationProp<Routes>>();
   const current = card.current;
@@ -55,8 +61,8 @@ function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; t
     current?.state === "closed" ? "main.closedTask" : "main.state.cancelled")
     : t(taskStatusKey(event));
   return <ListGroup>
-    <ListRow title={title} titleLines={expanded ? 0 : 2} subtitle={status} subtitleLines={expanded ? 0 : 2} expanded={expanded} onPress={toggle} />
-    {expanded && <View style={{ padding: space.lg, gap: space.sm }}>
+    <ListRow icon={taskIcons[card.column]} title={title} titleLines={expanded ? 0 : 2} subtitle={status} subtitleLines={expanded ? 0 : 2} expanded={expanded} onPress={toggle} />
+    {expanded && <View style={{ padding: space.lg, gap: space.md }}>
       {!!current?.instruction && <Section title={t("main.instruction")}><Text selectable style={styles.text}>{current.instruction}</Text></Section>}
       {!!current?.acceptance && <Section title={t("main.criteria")}><Text selectable style={styles.text}>{current.acceptance}</Text></Section>}
       {card.events.map(item => <View key={item.id} style={{ gap: space.sm }}>
@@ -65,7 +71,7 @@ function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; t
         {!!item.summary && <Text selectable style={styles.text}>{item.summary}</Text>}
         {item.state === "recorded" && item.error === "policy" ? <Notice text={t("main.policyRecorded")} />
           : !!item.error && <Notice error text={item.error} />}
-        {!!item.target && <Action secondary label={t("main.openTarget", { title: item.title })}
+        {!!item.target && <Action block label={t("main.openTarget", { title: item.title })}
           onPress={() => nav.navigate("Conversation", { id: item.target!, title: item.title })} />}
       </View>)}
     </View>}
@@ -95,7 +101,7 @@ export function MainTasksScreen() {
     </>}
     data={items} keyExtractor={({ card }) => card.id}
     ListEmptyComponent={report && !load.error ? <EmptyState title={t(range ? "main.noMatches" : "main.noAlerts")} /> : null}
-    renderItem={({ item: { card, first } }) => <View style={{ gap: space.sm }}>
+    renderItem={({ item: { card, first } }) => <View style={{ gap: space.sm, marginTop: first ? space.sm : 0 }}>
       {first && <Text accessibilityRole="header" style={styles.sectionTitle}>{t(`main.group.${card.column}`)}</Text>}
       <Task card={card} expanded={expanded === card.id} toggle={() => expand(expanded === card.id ? "" : card.id)} />
     </View>} />;

@@ -665,17 +665,18 @@ function ConversationContent() {
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
-              minHeight: 40,
+              minHeight: 44,
+              paddingVertical: 4,
               paddingHorizontal: 12,
               borderRadius: 12,
               backgroundColor: pressed ? colors.selected : colors.surface,
             })}
           >
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent }} />
-            <Text style={[styles.text, { flex: 1, fontSize: 14 }]} numberOfLines={1}>
+            <Text style={[styles.text, { flex: 1, fontSize: 14 }]} numberOfLines={2}>
               {requests.some(item => item.interaction?.is_blocking) ? t("interaction.waitingForAnswer") : t("interaction.pendingCount", { count: pending.interactions.size })}
             </Text>
-            <Text style={{ color: colors.accent, fontSize: 14, fontWeight: "600" }}>{t("interaction.viewQuestions")}</Text>
+            <Text style={{ color: colors.accent, fontSize: 14, fontWeight: "600", maxWidth: "42%", textAlign: "right" }}>{t("interaction.viewQuestions")}</Text>
           </Pressable>
         )}
         <InputQueue

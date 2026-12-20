@@ -134,7 +134,6 @@ export function ScheduleEditor({ schedule, currentState, onCompleted, projects, 
     const parsed = parseClock(text);
     if (parsed) setFrequency(current => "hour" in current ? { ...current, ...parsed } : current);
   };
-  const close = () => (pane === "form" ? onClose() : setPane("form"));
   const titleKey: MessageKey = pane === "workspace" ? "schedules.workspace" : pane === "target" ? "schedules.target" : pane === "session" ? "schedules.session"
     : pane === "frequency" ? "schedules.frequency" : pane === "day" ? "schedules.day" : pane === "runtime" ? "schedules.runtime"
       : schedule ? "schedules.editTitle" : "schedules.newTitle";
@@ -143,7 +142,8 @@ export function ScheduleEditor({ schedule, currentState, onCompleted, projects, 
     : t("channelsPage.workspaceDefault2");
 
   return (
-    <BottomSheet visible title={t(titleKey)} onClose={close} disabled={busy} scroll={pane !== "runtime"}>
+    <BottomSheet visible title={t(titleKey)} onClose={onClose} disabled={busy} scroll={pane !== "runtime"}
+      back={pane !== "form" ? { label: t("channelsPage.back"), onPress: () => setPane("form") } : undefined}>
       {pane === "workspace" && workspaces.map(value => (
         <ChoiceRow key={value.id} title={workspaceLabel(value)} selected={value.id === workspaceId}
           onPress={() => { setWorkspaceId(value.id); setSessionId(""); setPane("form"); }} />

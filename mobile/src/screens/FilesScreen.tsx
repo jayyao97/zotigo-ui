@@ -144,6 +144,12 @@ export function FilesScreen({ route, navigation }: Props) {
       ],
     );
   }
+  function goToPath() {
+    const target = (goTo ?? "").trim();
+    setGoTo(undefined);
+    // Opening resolves files and directories alike; an empty path lists the roots.
+    discardThen(() => void run(() => (target && capabilities?.read ? open(target) : list(target))));
+  }
   async function list(target: string) {
     const result = await client.listDirectory(daemonPath(target), sessionId);
     if (!alive.current) return;
@@ -281,11 +287,12 @@ export function FilesScreen({ route, navigation }: Props) {
             accessibilityRole="button"
             accessibilityLabel={t("mobileUi.goToPath")}
             accessibilityValue={{ text: path }}
+            accessibilityState={{ disabled: busy || !capabilities }}
             disabled={busy || !capabilities}
             onPress={() => setGoTo(path)}
             style={({ pressed }) => [s.path, { opacity: pressed ? 0.6 : 1 }]}
           >
-            <Text numberOfLines={1} ellipsizeMode="head" style={s.pathText}>
+            <Text numberOfLines={2} ellipsizeMode="middle" style={s.pathText}>
               {path || t("directoryBrowser.registeredSourcesAndWorkspaces")}
             </Text>
           </Pressable>
@@ -411,21 +418,15 @@ export function FilesScreen({ route, navigation }: Props) {
           onChangeText={setGoTo}
           autoFocus
           returnKeyType="go"
+          clearButtonMode="while-editing"
+          onSubmitEditing={goToPath}
           help={t("mobile.emptyPathListsRegisteredRoots")}
         />
         <Action
           primary
           block
           label={t("directoryBrowser.go")}
-          onPress={() => {
-            const target = (goTo ?? "").trim();
-            setGoTo(undefined);
-            // Opening resolves files and directories alike; an empty path lists the roots.
-            discardThen(
-              () =>
-                void run(() => (target && capabilities?.read ? open(target) : list(target))),
-            );
-          }}
+          onPress={goToPath}
         />
       </BottomSheet>
     </KeyboardAvoidingView>
@@ -444,7 +445,7 @@ const s = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   path: { flex: 1, minHeight: 44, justifyContent: "center", paddingRight: space.md },
-  pathText: { color: colors.text, ...type.callout },
+  pathText: { color: colors.accent, ...type.callout },
   actions: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: space.sm },
   editor: { flex: 1, padding: space.lg, paddingTop: space.sm, gap: space.md },
   label: { color: colors.warning, ...type.footnote },

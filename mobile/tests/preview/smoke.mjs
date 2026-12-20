@@ -242,7 +242,7 @@ try {
   await wait(`!!document.querySelector('[aria-label="Search sessions and projects"]')`, 'return to full catalog search');
   await input('Search sessions and projects', 'handling · 8');
   await bodyIncludes('Fix keyboard safe-area handling · 8');
-  await click('Cancel'); await bodyIncludes('Home: Multi-host mobile architecture');
+  await click('Clear'); await bodyIncludes('Home: Multi-host mobile architecture');
   checks.push('Activity filters Channel sessions, opens conversations and finds older sessions through search');
   await click('Switch device'); await bodyIncludes('Work Linux'); await shot('01b-device-switcher');
   // A device that does not answer must not trap the user: every row stays usable while it connects.
@@ -894,6 +894,20 @@ try {
   await bodyIncludes('The iPad split view needs one more check'); await back();
   await bodyIncludes('Home: Multi-host mobile architecture');
   await click('Home: Multi-host mobile architecture'); await bodyIncludes('Approval required');
+  await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 190, y: 350, deltaX: 0, deltaY: -450 });
+  await delay(400);
+  await click('Deny');
+  await bodyIncludes('Confirm deny');
+  assert.equal(await evaluate(`${visibleButtons}.some(e => e.textContent.trim() === 'Approve')`), false);
+  await input('Reason for denying (optional)', 'Check the scope');
+  await evaluate(`${visibleButtons}.find(e => e.textContent.trim() === 'Confirm deny').scrollIntoView({block:'center'})`);
+  await shot('deny');
+  await click('Cancel');
+  await bodyIncludes('Approve');
+  await click('Deny');
+  assert.equal(await evaluate(`document.querySelector('[aria-label="Reason for denying (optional)"]').value`), '');
+  await click('Cancel');
+  checks.push('Denial replaces approval with cancel and discards the unsubmitted reason on cancel');
   await click('Conversation details'); await click('Notifications');
   await click('Release check #1', '[role="dialog"]');
   await bodyIncludes('2 / 2'); await bodyIncludes('Review the release candidate and summarize outstanding issues.');

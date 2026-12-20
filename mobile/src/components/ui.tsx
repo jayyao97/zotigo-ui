@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type StyleProp,
   type TextInputProps,
   type ViewStyle,
@@ -37,7 +38,9 @@ export const styles = StyleSheet.create({
     fontSize: 16,
   },
   action: {
+    minWidth: touch,
     minHeight: touch,
+    maxWidth: "100%",
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,
     alignSelf: "flex-start",
@@ -46,7 +49,7 @@ export const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.elevated,
   },
-  actionText: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  actionText: { flexShrink: 1, textAlign: "center", color: colors.text, fontSize: 15, fontWeight: "600" },
   title: { color: colors.text, ...type.title },
   section: { gap: space.sm },
   sectionTitle: {
@@ -60,6 +63,29 @@ export const styles = StyleSheet.create({
   },
 });
 
+/** Keep dismissal reachable above the scrolling form and keyboard. */
+export function SheetHeader({ title, done, disabled, onAction }: {
+  title: string;
+  done?: boolean;
+  disabled?: boolean;
+  onAction: () => void;
+}) {
+  const { fontScale } = useWindowDimensions();
+  useLocale();
+  return (
+    <View style={{
+      flexDirection: done ? "row" : "row-reverse", alignItems: "center",
+      paddingHorizontal: space.sm, paddingTop: space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+    }}>
+      <Text accessibilityRole="header" style={[styles.title, {
+        flex: 1, padding: space.sm, textAlign: fontScale > 1.2 ? "left" : "center",
+      }]}>{title}</Text>
+      <Action label={t(done ? "subagentPanel.done" : "app.cancel")} secondary disabled={disabled} onPress={onAction} />
+    </View>
+  );
+}
+
 export function Screen({ children }: { children: ReactNode }) {
   useLocale();
   return (
@@ -70,6 +96,7 @@ export function Screen({ children }: { children: ReactNode }) {
         { width: "100%", maxWidth: 680, alignSelf: "center" },
       ]}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
       keyboardDismissMode="interactive"
     >
       {children}
@@ -272,6 +299,8 @@ export function ListRow({
   accessibilityLabel?: string;
 }) {
   useLocale();
+  const { fontScale } = useWindowDimensions();
+  const large = fontScale > 1.2;
   const showChevron = chevron ?? (!!onPress && !danger && expanded === undefined);
   const Disclosure = expanded ? ChevronDown : ChevronRight;
   const row = (
@@ -302,19 +331,20 @@ export function ListRow({
       )}
       <View style={{ flex: 1, gap: 2 }}>
         <Text
-          numberOfLines={titleLines}
+          numberOfLines={large ? 0 : titleLines}
           style={{ color: danger ? colors.danger : colors.text, ...type.body }}
         >
           {title}
         </Text>
         {!!subtitle && (
-          <Text numberOfLines={subtitleLines} style={styles.muted}>
+          <Text numberOfLines={large ? 0 : subtitleLines} style={styles.muted}>
             {subtitle}
           </Text>
         )}
+        {large && !!value && <Text style={[styles.muted, type.callout]}>{value}</Text>}
         {!!caption && <Text numberOfLines={1} ellipsizeMode="middle" style={styles.muted}>{caption}</Text>}
       </View>
-      {!!value && (
+      {!large && !!value && (
         <Text numberOfLines={1} style={[styles.muted, { ...type.callout, maxWidth: "45%" }]}>
           {value}
         </Text>
@@ -353,7 +383,7 @@ export function Segmented<T extends string>({ value, choices, onChange, label }:
             onPress={() => onChange(choice.value)}
             style={{ flex: 1, minHeight: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, backgroundColor: active ? colors.selected : "transparent" }}
           >
-            <Text numberOfLines={1} style={{ color: active ? colors.text : colors.muted, ...type.footnote, fontWeight: "600" }}>{choice.label}</Text>
+            <Text style={{ textAlign: "center", padding: space.xs, color: active ? colors.text : colors.muted, ...type.footnote, fontWeight: "600" }}>{choice.label}</Text>
           </Pressable>
         );
       })}
@@ -389,11 +419,11 @@ export function Chip({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={{ top: 6, bottom: 6 }}
       style={({ pressed }) => ({
         flexShrink: fixed ? 0 : 1,
-        minHeight: 32,
-        maxWidth: 220,
+        minWidth: touch,
+        minHeight: touch,
+        maxWidth: fixed ? "55%" : "100%",
         flexDirection: "row",
         alignItems: "center",
         gap: 5,
@@ -404,7 +434,7 @@ export function Chip({
       })}
     >
       {Icon && <Icon size={15} strokeWidth={1.9} color={color} />}
-      <Text numberOfLines={1} style={{ color, fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
+      <Text numberOfLines={1} ellipsizeMode="middle" style={{ color, fontSize: 14, fontWeight: "500", flexShrink: 1 }}>
         {label}
       </Text>
     </Pressable>

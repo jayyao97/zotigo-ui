@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { DaemonClient } from "../../core/client";
 import { useLocale } from "../../platform/i18n";
 import { useAlwaysVisible, useVisibleEffect } from "../../platform/visibility";
-import { Action, colors, errorText, space, styles } from "../../components/ui";
+import { colors, errorText, space } from "../../components/ui";
 
 // Focus-bound reads cannot commit after a route blur, host replacement, or newer refresh.
 // Coming back to a page with data refreshes it quietly: the list stays as it is
@@ -118,28 +118,6 @@ export function useMutation() {
     }
   };
   return { busy, error, run, isCurrent };
-}
-/** Title row of a page-sheet modal with its single dismiss action. */
-export function SheetHeader({
-  title,
-  action,
-  disabled,
-  onAction,
-}: {
-  title: string;
-  action: string;
-  disabled?: boolean;
-  onAction: () => void;
-}) {
-  useLocale();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-      <Text accessibilityRole="header" style={styles.title}>
-        {title}
-      </Text>
-      <Action label={action} secondary disabled={disabled} onPress={onAction} />
-    </View>
-  );
 }
 export function Footer({ children }: { children: ReactNode }) {
   useLocale();

@@ -29,6 +29,7 @@ export function BottomSheet({
   navigation,
   stack,
   onClose,
+  back,
   onDismiss,
   children,
   disabled = false,
@@ -50,6 +51,7 @@ export function BottomSheet({
   /** A fixed-height navigation stack supplies its own sliding headers and content. */
   stack?: ReactNode;
   onClose: () => void;
+  back?: { label: string; onPress: () => void };
   onDismiss?: () => void;
   children: ReactNode;
   disabled?: boolean;
@@ -72,7 +74,7 @@ export function BottomSheet({
     });
     return () => cancelAnimationFrame(frame);
   }, [inStep, visible]);
-  const goBack = step?.onBack ?? onClose;
+  const goBack = step?.onBack ?? back?.onPress ?? onClose;
   const detailInset = useContext(DetailPaneInsetContext);
   const wide = anchorRef ? detailInset > 0 : width >= 768;
   const [positioned, setPositioned] = useState(false);
@@ -141,9 +143,10 @@ export function BottomSheet({
       >
         <Pressable
           accessibilityRole="button"
+          accessible={!back}
           accessibilityLabel={t("mobile.dismissSheet")}
           disabled={disabled}
-          onPress={onClose}
+          onPress={back?.onPress ?? onClose}
           style={{
             position: "absolute",
             inset: 0,
@@ -195,9 +198,10 @@ export function BottomSheet({
               <View style={{ flex: 1 }}>{step?.action}</View>
             </View>
           ) : stack || (
-            <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 20, paddingRight: 8, paddingTop: 8 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: back ? space.sm : 20, paddingRight: space.sm, paddingTop: space.sm }}>
+              {back && <IconButton icon={ChevronLeft} label={back.label} onPress={back.onPress} disabled={disabled} />}
               <Text accessibilityRole="header" style={[styles.title, { flex: 1 }]}>{title}</Text>
-              {closeButton}
+              {!back && closeButton}
             </View>
           )}
           {step && (

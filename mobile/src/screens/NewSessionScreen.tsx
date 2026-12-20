@@ -476,7 +476,7 @@ export function NewSessionScreen() {
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            minHeight: 40,
+            minHeight: 44,
             paddingHorizontal: 14,
             borderRadius: 20,
             backgroundColor: pressed ? colors.selected : colors.surface,
@@ -614,6 +614,13 @@ export function NewSessionScreen() {
               ? t("channelsPage.permissions")
               : t("mobile.runtimeAndModel")
         }
+        back={panel === "workspace" && projectId ? {
+          label: t("mobile.allProjects"),
+          onPress: () => {
+            setProjectId(undefined);
+            setSearch("");
+          },
+        } : undefined}
         onClose={() => setPanel(null)}
       >
         <Notice text={error} error />
@@ -631,20 +638,12 @@ export function NewSessionScreen() {
                 }}
               />
             )}
-            {projectId && (
-              <Action
-                label={t("mobile.allProjects")}
-                secondary
-                onPress={() => {
-                  setProjectId(undefined);
-                  setSearch("");
-                }}
-              />
-            )}
             <TextField
               label={projectId ? t("mobile.searchWorkspaces") : t("mobile.searchProjects")}
               value={search}
               onChangeText={setSearch}
+              clearButtonMode="while-editing"
+              returnKeyType="search"
             />
             <Notice text={pickerError} error />
             {pickerLoading ? (
@@ -652,6 +651,7 @@ export function NewSessionScreen() {
             ) : (
               <FlatList
                 style={{ flexGrow: 0 }}
+                keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
                 data={(projectId
                   ? workspaces.map((w) => ({

@@ -487,17 +487,10 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
                   autoCapitalize="none"
                   autoCorrect={false}
                   returnKeyType="search"
-                  style={{ flex: 1, color: colors.text, fontSize: 15, paddingVertical: 0, height: 38 }}
+                  style={{ flex: 1, color: colors.text, fontSize: 15, paddingVertical: 0, minHeight: 44 }}
                 />
                 {!!query && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t("app.cancel")}
-                    hitSlop={10}
-                    onPress={() => setQuery("")}
-                  >
-                    <X size={16} color={colors.muted} />
-                  </Pressable>
+                  <IconButton icon={X} color={colors.muted} label={t("directoryBrowser.clear")} onPress={() => setQuery("")} />
                 )}
               </View>
               <Notice text={load.error || action.error} error />
@@ -611,7 +604,7 @@ const css = StyleSheet.create({
     marginHorizontal: space.sm,
     marginTop: space.xs,
     marginBottom: space.xs,
-    paddingHorizontal: space.md,
+    paddingLeft: space.md,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
   },
