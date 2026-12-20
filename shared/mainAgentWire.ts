@@ -38,6 +38,7 @@ function parseEvent(value: unknown): MainEvent {
   if (!state) throw new Error("Invalid review state");
   return {
     id: expectString(item.id, "trigger id"),
+    notification: (["pending", "delivered", "suppressed"] as const).find(value => value === row.notification),
     title: expectString(item.title, "event title"),
     handoff: expectOptionalString(item.handoff, "handoff"),
     activity: (["paused", "offline", "busy", "approval", "input"] as const).find(state => state === item.activity),
@@ -96,6 +97,7 @@ export function parseMainOverview(value: unknown): MainOverview {
       const row = expectRecord(item, "context run");
       const interrupted = row.error === "interrupted";
       return {
+        ...(row.stage === "inbox" ? { stage: "inbox" as const } : {}),
         session: expectString(row.session_id, "session"),
         sequence: expectNumber(row.sequence, "sequence"),
         finished: expectString(row.finished_at, "finished"),
@@ -143,6 +145,16 @@ export function parseSessionRuntime(value: unknown): MainRuntime {
 export function parseMainSettings(value: unknown): MainSettings {
   const data = expectRecord(value, "main agent settings");
   return {
+    ...(data.choose_initial_approval === undefined ? {} : {
+      choose_initial_approval: expectBoolean(data.choose_initial_approval, "initial access choice"),
+    }),
+    ...(expectOptionalBoolean(data.inbox_supported, "inbox support") ? {
+      inbox_supported: true,
+      inbox_enabled: expectBoolean(data.inbox_enabled, "inbox enabled"),
+    } : {}),
+    ...(data.default_dispatch_notify === undefined ? {} : {
+      default_dispatch_notify: expectBoolean(data.default_dispatch_notify, "default dispatch reports"),
+    }),
     ...(data.runtime_selection === undefined ? {} : {
       runtime_selection: expectBoolean(data.runtime_selection, "runtime selection"),
       ...(data.current_runtime ? { current_runtime: parseSessionRuntime(data.current_runtime) } : {}),

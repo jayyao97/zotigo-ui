@@ -103,9 +103,19 @@ Switching
 off Main Agent also disables summaries and reviews. Changes persist on this host without
 a restart. History and previously dispatched work remain.
 
-With automatic review enabled, you can ask Main Agent to report back when a
-task finishes. The update appears in the original conversation after review,
+On compatible hosts, first enable asks you to confirm **Full access** or
+choose **Auto**. Full access lets the assistant and sessions it creates run
+tools without asking. Existing conversations keep their own access. Main
+Agent can send to sessions with matching prompt settings and equal or
+stricter approval requirements.
+
+On compatible hosts with automatic review enabled, new delegations report
+back by default. Ask for silence or say “only tell me if the checks fail”.
+Silent tasks still receive a review. Conditional reports require an explicit
+match from the reviewer. The update appears in the original conversation after review,
 even if you leave it. Copy and fork actions stay with the original answer.
+With review off, only the board updates. Enabling review applies to new
+registrations. Changing access during a task can also prevent its report.
 
 When you send a new local message, Main Agent can see recent excerpts from
 other active workspaces on this daemon, including sessions you started
@@ -122,6 +132,20 @@ Daily usage shows summary calls separately and estimates injected context
 at four bytes per token once per turn. Repeated requests can include it again.
 After a crash, unfinished summaries appear on their start day as interrupted
 with unknown charges. The daemon does not retry them automatically.
+
+**Highlight important updates in chat** is off by default. To use it, enable
+Main Agent, open the main conversation once, then enable automatic summaries
+and turn on this switch. The summary model
+can flag new turns you start directly in other eligible sessions. The host groups
+flagged updates and may send summaries and recent excerpts to the current main
+model. Each batch uses one extra model call without tools. The result can be a
+reminder in the main conversation or no message. Reminder decisions follow the
+main model even if summaries and reviews use fixed profiles. Daily usage lists **Reminder
+decisions** separately, even if the model stayed quiet.
+
+Disabling Main Agent or automatic summaries turns reminders off. Turning them
+back on requires a fresh opt-in. Earlier activity is not replayed. Task reviews,
+silent delegations and conditional reports keep their own settings.
 
 The dedicated project and workspace are protected from deletion, even while
 Main Agent is off. Already queued or admitted delegations continue after
@@ -176,8 +200,8 @@ A revision alone sends no new work. Cancelling tracking leaves accepted work
 running. The task host stores instruction excerpts. Reviews can send goals
 and acceptance criteria to the selected profile.
 
-The badge counts tasks needing attention, including requested completion
-alerts. **All alerts** looks across dates. A session can be waiting for
+The badge counts tasks needing attention, including reports awaiting
+delivery. **All alerts** looks across dates. A session can be waiting for
 approval or a reply on another input. Open it to check. Ask the assistant
 to close the task after verification. A shared turn can appear on more than
 one card. Use daily totals to avoid counting it twice.

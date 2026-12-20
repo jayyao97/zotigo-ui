@@ -7,8 +7,9 @@ import ChartColumn from "lucide-react-native/icons/chart-column";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import Sparkles from "lucide-react-native/icons/sparkles";
 import { t } from "@zotigo/shared/i18n/index";
-import { initialMainChange, initialMainPicker, mainRuntimePicker, type MainSlot, type RuntimeOption } from "@zotigo/shared/mainRuntime";
-import type { MainRuntime, MainSettingsChange } from "@zotigo/shared/mainAgent";
+import { initialMainChange, initialMainPicker, mainInboxControl, mainRuntimePicker, type MainSlot, type RuntimeOption } from "@zotigo/shared/mainRuntime";
+import { mainAccessOptions, type MainAccess, type MainRuntime, type MainSettingsChange } from "@zotigo/shared/mainAgent";
+import { approvalPolicyLabel } from "@zotigo/shared/approvalPolicy";
 import { RuntimePicker, RuntimeSwitchError, runtimeSwitchStep } from "../../components/RuntimePicker";
 import { BottomSheet, ChoiceRow } from "../../components/BottomSheet";
 import { Action, IconButton, ListGroup, ListRow, Loading, Notice, Screen, Section, colors, space } from "../../components/ui";
@@ -77,6 +78,7 @@ export function MainSettingsScreen() {
   const settings = useCatalogLoad(useCallback((signal: AbortSignal) => client.mainSettings(signal), [client, switching]));
   const settingsColumn = useRef<View>(null);
   const [picker, choose] = useState<MainSlot>();
+  const [access, setAccess] = useState<MainAccess>();
   const [pending, setPending] = useState<{ label: string; target: MainRuntime }>();
   const closePicker = () => {
     choose(undefined);
@@ -114,9 +116,14 @@ export function MainSettingsScreen() {
     closePicker();
     void save(option.change);
   };
-  const toggle = (key: "enabled" | "review_enabled" | "context_enabled", label: string) =>
+  const inbox = mainInboxControl(data);
+  const toggle = (key: "enabled" | "review_enabled" | "context_enabled" | "inbox_enabled", label: string, disabled = key !== "enabled" && !data.enabled) =>
     <ListRow title={label} titleLines={0} accessory={<Switch accessibilityLabel={label} value={!!data[key]}
-      disabled={action.busy || switching || (key !== "enabled" && !data.enabled)} onValueChange={value => save({ [key]: value })} />} />;
+      disabled={action.busy || switching || disabled}
+      onValueChange={value => {
+        if (key === "enabled" && value && data.choose_initial_approval) setAccess(mainAccessOptions[0]);
+        else void save({ [key]: value });
+      }} />} />;
   const profile = (key: MainSlot) => <ListRow title={labels[key]} subtitle={choices(key).label}
     disabled={action.busy || switching || (!profiles.data && !models.data?.length) || (key !== "initial" && !data.enabled)} onPress={() => choose(key)} />;
   const error = action.error || settings.error || profiles.error || models.error || pref.error;
@@ -149,14 +156,31 @@ export function MainSettingsScreen() {
       {data.context_enabled !== undefined && <Section footer={t("main.contextHelp") + " " + t("main.contextProfileHelp")}>
         <ListGroup>{toggle("context_enabled", t("main.contextEnable"))}{profile("context")}</ListGroup>
       </Section>}
-      <Section footer={t("main.reviewHelp") + " " + t("main.reviewProfileHelp")}>
+      {inbox && <Section footer={inbox.help}>
+        <ListGroup>{toggle("inbox_enabled", t("main.inboxEnable"), inbox.disabled)}</ListGroup>
+      </Section>}
+      <Section footer={t(data.default_dispatch_notify ? "main.reviewHelp" : "main.reviewHelpLegacy") + " " + t("main.reviewProfileHelp")}>
         <ListGroup>{toggle("review_enabled", t("main.reviewEnable"))}{profile("review")}</ListGroup>
       </Section>
     </View>
+    {access && data.choose_initial_approval && <BottomSheet visible anchorRef={settingsColumn}
+      title={t("main.initialAccess")} onClose={() => setAccess(undefined)}>
+      <Section title={t("main.confirmAccess", { host: client.connection.name })}>
+        {mainAccessOptions.map(policy => <ChoiceRow key={policy} title={approvalPolicyLabel(policy)}
+          selected={access === policy} onPress={() => setAccess(policy)}
+          subtitle={t(policy === "bypass_permissions" ? "main.fullHelp" : "main.autoHelp")} />)}
+      </Section>
+      <Action block primary label={t("main.enableWithAccess", { access: approvalPolicyLabel(access) })}
+        disabled={action.busy} onPress={() => {
+          setAccess(undefined);
+          void save({ enabled: true, initial_approval_policy: access });
+        }} />
+    </BottomSheet>}
     {picker && <BottomSheet visible scroll={!initial} anchorRef={settingsColumn} title={picker === "initial" && current.switching ? t("main.switchRuntime") : labels[picker]}
       onClose={closePicker}
       navigation={{ step: pending && runtimeSwitchStep({
         current: current.label, label: pending.label,
+        inbox: data.inbox_enabled,
         followers: (!!data.context_enabled && !data.context_profile && !data.context_codex)
           || (data.review_enabled && !data.review_profile && !data.review_codex),
         disabled: action.busy || switching || !data.enabled || !current.switching,

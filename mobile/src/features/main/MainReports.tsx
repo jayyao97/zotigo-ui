@@ -53,8 +53,7 @@ function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; t
   const title = current?.goal || event?.title || t("main.details");
   const status = !event ? t(current?.state === "active" ? "main.awaiting" :
     current?.state === "closed" ? "main.closedTask" : "main.state.cancelled")
-    : current?.notify && card.column === "attention" && boardColumn(event) === "results"
-      ? t("main.completionAlert") : t(taskStatusKey(event));
+    : t(taskStatusKey(event));
   return <ListGroup>
     <ListRow title={title} titleLines={expanded ? 0 : 2} subtitle={status} subtitleLines={expanded ? 0 : 2} expanded={expanded} onPress={toggle} />
     {expanded && <View style={{ padding: space.lg, gap: space.sm }}>
@@ -64,7 +63,8 @@ function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; t
         {(item.title !== title || card.events.length > 1) && <Text style={styles.muted}>{item.title} · {t(taskStatusKey(item))}</Text>}
         {!!item.handoff && <Text selectable style={styles.text}>{item.handoff}</Text>}
         {!!item.summary && <Text selectable style={styles.text}>{item.summary}</Text>}
-        {!!item.error && <Notice error text={item.error} />}
+        {item.state === "recorded" && item.error === "policy" ? <Notice text={t("main.policyRecorded")} />
+          : !!item.error && <Notice error text={item.error} />}
         {!!item.target && <Action secondary label={t("main.openTarget", { title: item.title })}
           onPress={() => nav.navigate("Conversation", { id: item.target!, title: item.title })} />}
       </View>)}

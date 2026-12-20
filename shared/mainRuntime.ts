@@ -9,6 +9,16 @@ export function canSwitchSession(session: ZotigoSession | null | undefined) {
     !!session.session_tools_version && !session.working;
 }
 
+export function mainInboxControl(settings: MainSettings) {
+  if (!settings.inbox_supported || settings.context_enabled === undefined) return undefined;
+  // A missing main session can block opt-in, never opt-out.
+  const needsOpen = settings.enabled && !settings.current_runtime && !settings.inbox_enabled;
+  return {
+    disabled: !settings.inbox_enabled && (!settings.enabled || !settings.context_enabled || needsOpen),
+    help: (needsOpen ? t("main.inboxFirstOpen") + " " : "") + t("main.inboxHelp"),
+  };
+}
+
 export function runtimeTarget(choice: ModelFavorite): { target: MainRuntime; label: string } {
   const target: MainRuntime = choice.agent === "codex"
     ? { agent: "codex", model: choice.model, reasoning_effort: choice.reasoningEffort }

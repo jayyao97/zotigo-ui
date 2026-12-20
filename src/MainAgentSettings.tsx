@@ -1,12 +1,13 @@
 import { mainLaunchKey, prefersMainLaunch } from "./app/mainLaunch";
 import { mainSessionId, runtimeSwitches } from "../shared/runtimeSwitches";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { MainSettings, MainSettingsChange } from "../shared/mainAgent";
+import { mainAccessOptions, type MainAccess, type MainSettings, type MainSettingsChange } from "../shared/mainAgent";
+import { approvalPolicyLabel } from "../shared/approvalPolicy";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { RuntimeSettingsPicker } from "./conversation/ConversationComposer";
 import { useSavedModelFavorites, type ModelFavorite } from "./modelFavorites";
 import { compatibleReasoningEffort } from "../shared/modelSelection";
-import { initialMainChange, initialMainPicker, mainRuntimePicker, type MainSlot, type RuntimeOption } from "../shared/mainRuntime";
+import { initialMainChange, initialMainPicker, mainInboxControl, mainRuntimePicker, type MainSlot, type RuntimeOption } from "../shared/mainRuntime";
 import type { AgentCatalogEntry, AgentModel, RuntimeProfile } from "../shared/zotigod";
 import { t } from "../shared/i18n/index";
 import { errorMessage } from "./app/appHelpers";
@@ -18,6 +19,9 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
   const { api } = useClient();
   const favorites = useSavedModelFavorites();
   const [settings, setSettings] = useState<MainSettings>();
+  const [access, setAccess] = useState<MainAccess>(mainAccessOptions[0]);
+  const [confirmAccess, setConfirmAccess] = useState(false);
+  const accessHelp = t(access === "bypass_permissions" ? "main.fullHelp" : "main.autoHelp");
   const [catalogReady, setCatalogReady] = useState(false);
   const [models, setModels] = useState<AgentModel[]>([]);
   const [pending, setPending] = useState<RuntimeOption>();
@@ -118,12 +122,19 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
 
   const current = settings && (settings.current_runtime || settings.current_profile)
     ? mainRuntimePicker(settings, "initial", profiles, models) : null;
+  const inbox = settings && mainInboxControl(settings);
+  const switchHelp = t("main.switchHelp") + (settings?.inbox_enabled ? " " + t("main.inboxSwitch") : "");
   const catalogHint = settings?.runtime_selection && models.length === 0
     ? t(catalogReady ? "main.codexUnavailable" : "main.codexLoading") : "";
   return <>
     <SettingsPageHeader title={t("main.name")} subtitle={hostName} />
+    {confirmAccess && settings?.choose_initial_approval && <ConfirmActionDialog
+      destructive={false} title={t("main.confirmAccess", { host: hostName })} description={accessHelp}
+      action={t("main.enableWithAccess", { access: approvalPolicyLabel(access) })} busy={busy} error={error}
+      onCancel={() => setConfirmAccess(false)}
+      onConfirm={() => { setConfirmAccess(false); void save({ enabled: true, initial_approval_policy: access }); }} />}
     {pending && <ConfirmActionDialog destructive={false} title={t("main.switchTitle", { model: pending.label })}
-      description={t("main.switchHelp")} action={t("main.switchAction")} busy={busy} error={error}
+      description={switchHelp} action={t("main.switchAction")} busy={busy} error={error}
       onCancel={() => { setPending(undefined); setError(""); }} onConfirm={() => confirmSwitch(pending)} />}
     {handoff?.phase === "failed" && <div className="message-delivery" role="alert">
       <span>{t("runtime.switchFailed", { model: handoff.label, error: handoff.error })}</span>
@@ -136,8 +147,18 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
         <label className="settings-row">
           <span><strong>{t("main.enable")}</strong><small>{t("main.enableHelp")}</small></span>
           <input className="main-switch" type="checkbox" role="switch" checked={settings.enabled} disabled={busy}
-            onChange={e => void save({ enabled: e.target.checked })} />
+            onChange={e => {
+              if (e.target.checked && settings.choose_initial_approval) setConfirmAccess(true);
+              else void save({ enabled: e.target.checked });
+            }} />
         </label>
+        {settings.choose_initial_approval && <label className="settings-row">
+          <span><strong>{t("main.initialAccess")}</strong><small>{accessHelp}</small></span>
+          <select className="main-model-select" disabled={busy} value={access} aria-label={t("main.initialAccess")}
+            onChange={e => setAccess(e.target.value as MainAccess)}>
+            {mainAccessOptions.map(policy => <option key={policy} value={policy}>{approvalPolicyLabel(policy)}</option>)}
+          </select>
+        </label>}
         {settings.enabled && <label className="settings-row">
           <span><strong>{t("main.launch")}</strong><small>{t("main.launchHelp")}</small></span>
           <input className="main-switch" type="checkbox" role="switch" checked={launch}
@@ -158,7 +179,7 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
           {initialPicker(settings)}
         </div>}
         {settings.enabled && current?.switching && current.options.length > 0 && <label className="settings-row">
-          <span><strong>{t("main.switchRuntime")}</strong><small>{t("main.switchHelp")}</small></span>
+          <span><strong>{t("main.switchRuntime")}</strong><small>{switchHelp}</small></span>
           {switching ? <span role="status">{t("runtime.switchingTo", { model: handoff.label })}</span>
             : profile("initial", t("main.switchRuntime"))}
         </label>}
@@ -172,9 +193,15 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
             <span><strong>{t("main.contextProfile")}</strong><small>{t("main.contextProfileHelp")}</small></span>
             {profile("context", t("main.contextProfile"))}
           </label>
+          {inbox && <label className="settings-row">
+            <span><strong>{t("main.inboxEnable")}</strong><small>{inbox.help}</small></span>
+            <input className="main-switch" type="checkbox" role="switch" checked={!!settings.inbox_enabled}
+              disabled={busy || inbox.disabled}
+              onChange={e => void save({ inbox_enabled: e.target.checked })} />
+          </label>}
         </>}
         <label className="settings-row">
-          <span><strong>{t("main.reviewEnable")}</strong><small>{t("main.reviewHelp")}</small></span>
+          <span><strong>{t("main.reviewEnable")}</strong><small>{t(settings.default_dispatch_notify ? "main.reviewHelp" : "main.reviewHelpLegacy")}</small></span>
           <input className="main-switch" type="checkbox" role="switch" checked={settings.review_enabled} disabled={busy || !settings.enabled}
             onChange={e => void save({ review_enabled: e.target.checked })} />
         </label>
