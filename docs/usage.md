@@ -103,6 +103,10 @@ Switching
 off Main Agent also disables summaries and reviews. Changes persist on this host without
 a restart. History and previously dispatched work remain.
 
+With automatic review enabled, you can ask Main Agent to report back when a
+task finishes. The update appears in the original conversation after review,
+even if you leave it. Copy and fork actions stay with the original answer.
+
 When you send a new local message, Main Agent can see recent excerpts from
 other active workspaces on this daemon, including sessions you started
 yourself. The daemon uses the latest completed, failed or interrupted turn.

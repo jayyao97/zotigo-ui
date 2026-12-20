@@ -525,7 +525,10 @@ function makeHost(work: boolean): HostState {
     assistant.runtime = { ...assistant.runtime, updated_at: new Date().toISOString(), agent: "zotigo", state: "running", model: "preview" };
     assistant.items = [
       display(1, "user_message", { content: [{ type: "text", text: "What is left for this release?" }] }),
-      display(2, "assistant_message", { content: [{ type: "text", text: "The iPad split view needs one more check. I’ll track the test log and follow up when it arrives." }] }),
+      display(2, "turn_started", { turn: { id: "release" } }),
+      display(3, "assistant_message", { content: [{ type: "text", text: "The iPad split view needs one more check. I’ll track the test log and follow up when it arrives." }] }),
+      display(4, "turn_completed", { turn: { id: "release" } }),
+      display(5, "assistant_message", { id: "main_report_preview", content: [{ type: "text", text: "The iPad split view passed the navigation checks." }] }),
     ];
   }
   return {

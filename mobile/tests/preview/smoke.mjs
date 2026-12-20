@@ -118,7 +118,8 @@ try {
   await call('Page.bringToFront');
   await wait(`typeof __ZOTIGO_PREVIEW__ !== 'undefined'`);
   // The remembered host advertises Main Agent. Compact screens keep Home under chat.
-  await bodyIncludes('The iPad split view needs one more check'); await shot('main-start-phone');
+  await bodyIncludes('The iPad split view needs one more check');
+  await bodyIncludes('The iPad split view passed the navigation checks.'); await shot('main-start-phone');
   await click('Task board'); await bodyIncludes('Execution failed'); await back();
   await bodyIncludes('The iPad split view needs one more check'); await back();
   checks.push('Phone opens Main Agent once, links to tasks and returns to Home');

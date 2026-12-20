@@ -33,6 +33,8 @@ export function sessionTurnActions(items: DisplayItem[]): Map<string, TurnAction
       text = [];
       completed = false;
     } else if (item.type === "assistant_message") {
+      // Standalone reports after completion do not belong to the previous turn.
+      if (completed && !item.turn?.id) continue;
       const parts = (item.content ?? []).filter((part) => part.type === "text" && part.text).map((part) => part.text!);
       if (parts.length) { answerId = item.id; text = parts; }
     } else if (item.type === "turn_completed" && (!item.turn?.id || item.turn.id === turnId)) {
