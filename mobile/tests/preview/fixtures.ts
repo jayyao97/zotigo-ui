@@ -532,7 +532,7 @@ function makeHost(work: boolean): HostState {
     ];
   }
   return {
-    main: { enabled: !work, initial_profile: "", current_profile: "balanced", review_enabled: false,
+    main: { enabled: !work, initial_profile: "", current_profile: "balanced", review_enabled: false, default_dispatch_notify: true,
       runtime_selection: true, current_runtime: { agent: "zotigo", profile: "balanced" },
       review_profile: "", context_enabled: false, context_profile: "" },
     fault: "none",
@@ -805,6 +805,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
         if ("initial_profile" in body) delete host.main.initial_codex;
         if ("initial_codex" in body) host.main.initial_profile = "";
         Object.assign(host.main, body);
+        if (body.enabled) host.main.choose_initial_approval = false;
       }
       if (!host.main.enabled) host.main.review_enabled = host.main.context_enabled = false;
     }
@@ -1697,6 +1698,7 @@ export const preview = {
   hosts: ["home", "work"],
   beforeFirstMainOpen() {
     const main = hosts.home.main;
+    main.choose_initial_approval = true;
     main.enabled = false;
     main.current_profile = "";
     delete main.current_runtime;
@@ -1796,6 +1798,7 @@ export const preview = {
   },
   snapshot(host: "home" | "work") {
     return {
+      main: hosts[host].main,
       fault: hosts[host].fault,
       historyRequests: hosts[host].historyRequests,
       translationRequests: hosts[host].translationRequests,

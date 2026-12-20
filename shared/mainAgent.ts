@@ -5,6 +5,8 @@ export interface MainCodex { model: string; reasoning_effort: string }
 export type MainRuntime = { agent: "codex" } & MainCodex | { agent: "zotigo"; profile: string };
 
 export interface MainSettings {
+  default_dispatch_notify?: boolean;
+  choose_initial_approval?: boolean;
   runtime_selection?: boolean;
   current_runtime?: MainRuntime;
   initial_codex?: MainCodex;
@@ -18,7 +20,10 @@ export interface MainSettings {
   review_profile: string;
   current_profile: string;
 }
-export type MainSettingsChange = Partial<Omit<MainSettings, "current_profile" | "runtime_selection" | "current_runtime">>
+export const mainAccessOptions = ["bypass_permissions", "auto"] as const;
+export type MainAccess = typeof mainAccessOptions[number];
+export type MainSettingsChange = Partial<Omit<MainSettings, "default_dispatch_notify" | "choose_initial_approval" | "current_profile" | "runtime_selection" | "current_runtime">>
+  | { enabled: true; initial_approval_policy: MainAccess }
   | { switch_runtime: MainRuntime };
 
 export interface MainQuery {
@@ -48,6 +53,7 @@ export interface MainCost {
 }
 
 export interface MainEvent {
+  notification?: "pending" | "delivered" | "suppressed";
   id: string;
   title: string;
   handoff?: string;
@@ -155,6 +161,7 @@ export const boardColumns = ["progress", "attention", "results", "closed"] as co
 export function boardColumn(event: MainEvent): typeof boardColumns[number] {
   if (event.state === "expired" || event.state === "cancelled") return "closed";
   if (event.activity === "approval" || event.activity === "input") return "attention";
+  if (event.notification === "pending") return "attention";
   if (event.verdict && event.verdict !== "verified") return "attention";
   if (event.state === "failed" || event.state === "interrupted" || event.activity === "paused" ||
       event.activity === "offline" || event.outcome === "turn_failed" || event.outcome === "turn_interrupted") return "attention";
@@ -165,7 +172,9 @@ export function boardColumn(event: MainEvent): typeof boardColumns[number] {
 export function taskStatusKey(event: MainEvent) {
   if (event.outcome === "turn_failed") return "main.executionFailed";
   if (event.outcome === "turn_interrupted") return "main.executionInterrupted";
+  if (event.state === "recorded" && event.error === "policy") return "main.policyRecorded";
   if (event.activity) return `main.activity.${event.activity}` as const;
+  if (event.notification === "pending" && event.verdict === "verified") return "main.completionAlert";
   if (event.verdict) return `main.verdict.${event.verdict}` as const;
   return `main.state.${event.state}` as const;
 }
@@ -204,7 +213,6 @@ export function taskCards(data: MainOverview, range?: MainQuery): TaskCard[] {
   }
   for (const card of cards.values()) {
     if (card.current?.state === "active" && !card.events.length) card.column = "attention";
-    if (card.current?.notify && card.column === "results") card.column = "attention";
   }
   return [...cards.values()].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
 }

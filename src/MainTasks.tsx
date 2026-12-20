@@ -43,7 +43,8 @@ function Receipt({ item, onOpen, hideTitle }: { item: MainEvent; onOpen: Open; h
     {item.outcome && item.outcome !== "turn_completed" && <small>{t(item.outcome === "turn_failed" ? "main.executionFailed" : "main.executionInterrupted")}</small>}
     {item.verdict && <small>{t(`main.verdict.${item.verdict}`)}</small>}
     {item.summary && <p>{item.summary}</p>}
-    {item.error && <p role="alert">{t("main.failure", { code: item.error })}</p>}
+    {item.state === "recorded" && item.error === "policy" ? <p>{t("main.policyRecorded")}</p>
+      : item.error && <p role="alert">{t("main.failure", { code: item.error })}</p>}
     {item.handoff && <details><summary>{t("main.handoff")}</summary><p>{item.handoff}</p></details>}
   </div>;
 }
@@ -102,7 +103,7 @@ function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardC
   const item = card.events.find(e => boardColumn(e) === card.column) ?? card.events[0];
   const title = v?.goal || item?.title;
   const status = !item ? t(v?.state === "active" ? "main.awaiting" : v?.state === "closed" ? "main.closedTask" : "main.state.cancelled")
-    : v?.notify && card.column === "attention" && boardColumn(item) === "results" ? t("main.completionAlert") : t(taskStatusKey(item));
+    : t(taskStatusKey(item));
   const preview = item?.summary || (v?.acceptance ? t("main.criteria") + " · " + v.acceptance : "");
   const target = card.events.length === 1 ? item?.target : undefined;
   const Icon = columnIcons[card.column];

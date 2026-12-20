@@ -114,6 +114,14 @@ try {
   await bodyIncludes('Global default');
   assert.equal(await evaluate("document.body.innerText.includes('Switch runtime')"), false);
   checks.push('Before first open the regular picker saves a Codex effort and restores the global default without a runtime switch');
+  await evaluate(`document.querySelector('[aria-label="Enable Main Agent"]').click()`);
+  await bodyIncludes('Enable with Full access');
+  assert.equal(await evaluate("__ZOTIGO_PREVIEW__.snapshot('home').main.enabled"), false);
+  await shot('main-first-access');
+  await click('Auto', '[role="dialog"]');
+  await click('Enable with Auto', '[role="dialog"]');
+  await wait(`__ZOTIGO_PREVIEW__.snapshot('home').main.initial_approval_policy === 'auto'`);
+  checks.push('First enable waits for access confirmation and honors Auto instead of the preselected Full access');
   await call('Page.navigate', { url: address });
   await call('Page.bringToFront');
   await wait(`typeof __ZOTIGO_PREVIEW__ !== 'undefined'`);

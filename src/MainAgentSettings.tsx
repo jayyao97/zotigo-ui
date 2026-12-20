@@ -1,7 +1,8 @@
 import { mainLaunchKey, prefersMainLaunch } from "./app/mainLaunch";
 import { mainSessionId, runtimeSwitches } from "../shared/runtimeSwitches";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { MainSettings, MainSettingsChange } from "../shared/mainAgent";
+import { mainAccessOptions, type MainAccess, type MainSettings, type MainSettingsChange } from "../shared/mainAgent";
+import { approvalPolicyLabel } from "../shared/approvalPolicy";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { RuntimeSettingsPicker } from "./conversation/ConversationComposer";
 import { useSavedModelFavorites, type ModelFavorite } from "./modelFavorites";
@@ -18,6 +19,9 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
   const { api } = useClient();
   const favorites = useSavedModelFavorites();
   const [settings, setSettings] = useState<MainSettings>();
+  const [access, setAccess] = useState<MainAccess>(mainAccessOptions[0]);
+  const [confirmAccess, setConfirmAccess] = useState(false);
+  const accessHelp = t(access === "bypass_permissions" ? "main.fullHelp" : "main.autoHelp");
   const [catalogReady, setCatalogReady] = useState(false);
   const [models, setModels] = useState<AgentModel[]>([]);
   const [pending, setPending] = useState<RuntimeOption>();
@@ -122,6 +126,11 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
     ? t(catalogReady ? "main.codexUnavailable" : "main.codexLoading") : "";
   return <>
     <SettingsPageHeader title={t("main.name")} subtitle={hostName} />
+    {confirmAccess && settings?.choose_initial_approval && <ConfirmActionDialog
+      destructive={false} title={t("main.confirmAccess", { host: hostName })} description={accessHelp}
+      action={t("main.enableWithAccess", { access: approvalPolicyLabel(access) })} busy={busy} error={error}
+      onCancel={() => setConfirmAccess(false)}
+      onConfirm={() => { setConfirmAccess(false); void save({ enabled: true, initial_approval_policy: access }); }} />}
     {pending && <ConfirmActionDialog destructive={false} title={t("main.switchTitle", { model: pending.label })}
       description={t("main.switchHelp")} action={t("main.switchAction")} busy={busy} error={error}
       onCancel={() => { setPending(undefined); setError(""); }} onConfirm={() => confirmSwitch(pending)} />}
@@ -136,8 +145,18 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
         <label className="settings-row">
           <span><strong>{t("main.enable")}</strong><small>{t("main.enableHelp")}</small></span>
           <input className="main-switch" type="checkbox" role="switch" checked={settings.enabled} disabled={busy}
-            onChange={e => void save({ enabled: e.target.checked })} />
+            onChange={e => {
+              if (e.target.checked && settings.choose_initial_approval) setConfirmAccess(true);
+              else void save({ enabled: e.target.checked });
+            }} />
         </label>
+        {settings.choose_initial_approval && <label className="settings-row">
+          <span><strong>{t("main.initialAccess")}</strong><small>{accessHelp}</small></span>
+          <select className="main-model-select" disabled={busy} value={access} aria-label={t("main.initialAccess")}
+            onChange={e => setAccess(e.target.value as MainAccess)}>
+            {mainAccessOptions.map(policy => <option key={policy} value={policy}>{approvalPolicyLabel(policy)}</option>)}
+          </select>
+        </label>}
         {settings.enabled && <label className="settings-row">
           <span><strong>{t("main.launch")}</strong><small>{t("main.launchHelp")}</small></span>
           <input className="main-switch" type="checkbox" role="switch" checked={launch}
@@ -174,7 +193,7 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
           </label>
         </>}
         <label className="settings-row">
-          <span><strong>{t("main.reviewEnable")}</strong><small>{t("main.reviewHelp")}</small></span>
+          <span><strong>{t("main.reviewEnable")}</strong><small>{t(settings.default_dispatch_notify ? "main.reviewHelp" : "main.reviewHelpLegacy")}</small></span>
           <input className="main-switch" type="checkbox" role="switch" checked={settings.review_enabled} disabled={busy || !settings.enabled}
             onChange={e => void save({ review_enabled: e.target.checked })} />
         </label>

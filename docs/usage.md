@@ -103,9 +103,19 @@ Switching
 off Main Agent also disables summaries and reviews. Changes persist on this host without
 a restart. History and previously dispatched work remain.
 
-With automatic review enabled, you can ask Main Agent to report back when a
-task finishes. The update appears in the original conversation after review,
+On compatible hosts, first enable asks you to confirm **Full access** or
+choose **Auto**. Full access lets the assistant and sessions it creates run
+tools without asking. Existing conversations keep their own access. Main
+Agent can send to sessions with matching prompt settings and equal or
+stricter approval requirements.
+
+On compatible hosts with automatic review enabled, new delegations report
+back by default. Ask for silence or say “only tell me if the checks fail”.
+Silent tasks still receive a review. Conditional reports require an explicit
+match from the reviewer. The update appears in the original conversation after review,
 even if you leave it. Copy and fork actions stay with the original answer.
+With review off, only the board updates. Enabling review applies to new
+registrations. Changing access during a task can also prevent its report.
 
 When you send a new local message, Main Agent can see recent excerpts from
 other active workspaces on this daemon, including sessions you started
@@ -176,8 +186,8 @@ A revision alone sends no new work. Cancelling tracking leaves accepted work
 running. The task host stores instruction excerpts. Reviews can send goals
 and acceptance criteria to the selected profile.
 
-The badge counts tasks needing attention, including requested completion
-alerts. **All alerts** looks across dates. A session can be waiting for
+The badge counts tasks needing attention, including reports awaiting
+delivery. **All alerts** looks across dates. A session can be waiting for
 approval or a reply on another input. Open it to check. Ask the assistant
 to close the task after verification. A shared turn can appear on more than
 one card. Use daily totals to avoid counting it twice.

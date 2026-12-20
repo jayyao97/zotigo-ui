@@ -191,16 +191,18 @@ test("before first open Main Agent uses the conversation picker without switchin
   const pendingSave = new Promise<void>(resolve => { finishSave = resolve; });
   const root = createRoot(document.querySelector("#root")!);
   const changes: MainSettingsChange[] = [];
-  let settings: MainSettings = { enabled: false, current_profile: "", initial_profile: "", runtime_selection: true,
+  let settings: MainSettings = { enabled: false, choose_initial_approval: true, current_profile: "", initial_profile: "", runtime_selection: true,
     review_enabled: false, review_profile: "" };
   const api = {
     getDaemonFeatures: async () => ["main_agent_settings"],
     modelFavorites: async () => [{ agent: "codex", model: "astra", reasoningEffort: "high" }],
+    mainOverview: async () => ({ events: [], turns: [], tasks: {} }),
     mainSettings: async (change?: MainSettingsChange) => {
       if (change) {
         changes.push(change);
         if ("initial_profile" in change && change.initial_profile === "") await pendingSave;
         settings = { ...settings, initial_codex: undefined, ...change };
+        if (settings.enabled) settings.choose_initial_approval = false;
       }
       return settings;
     },
@@ -256,5 +258,17 @@ test("before first open Main Agent uses the conversation picker without switchin
     assert.equal(exits, 0);
     await escape();
     assert.equal(exits, 1);
+    dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+    assert.equal(document.querySelector<HTMLSelectElement>('[aria-label="Initial Main Agent access"]')?.value, "bypass_permissions");
+    const before = changes.length;
+    await click(".main-switch");
+    assert.match(document.querySelector("dialog")?.textContent ?? "", /without asking for approval/);
+    await click(".dialog-cancel");
+    assert.equal(changes.length, before);
+    await click(".main-switch");
+    await click(".dialog-submit");
+    assert.deepEqual(changes.at(-1), { enabled: true, initial_approval_policy: "bypass_permissions" });
+    assert.equal(document.querySelector('[aria-label="Initial Main Agent access"]'), null);
   } finally { await act(async () => root.unmount()); restore(); }
 });

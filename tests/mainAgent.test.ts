@@ -4,6 +4,34 @@ import { mainRuntimePicker } from "../shared/mainRuntime";
 import { parseMainSettings, parseMainOverview } from "../backend/daemon/mainAgent";
 import { taskStatusKey, boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, type MainEvent } from "../shared/mainAgent";
 
+test("older daemons do not advertise an initial access choice", () => {
+  const data = { enabled: false, current_profile: "", initial_profile: "", review_enabled: false, review_profile: "" };
+  assert.equal(parseMainSettings(data).choose_initial_approval, undefined);
+  assert.equal(parseMainSettings(data).default_dispatch_notify, undefined);
+  assert.equal(parseMainSettings({ ...data, default_dispatch_notify: true }).default_dispatch_notify, true);
+  assert.equal(parseMainSettings({ ...data, choose_initial_approval: true }).choose_initial_approval, true);
+  assert.throws(() => parseMainSettings({ ...data, choose_initial_approval: "true" }));
+});
+
+test("a report request alone does not keep a completed task in attention", () => {
+  const created_at = "2026-12-14T09:00:00Z";
+  const task = { id: "task_x", version: 1, goal: "test", state: "active", created_at, source_turn: "edit", notify: true };
+  for (const [state, verdict, notification, error, column, status] of [
+    ["recorded", undefined, undefined, "policy", "results", "main.policyRecorded"],
+    ["recorded", undefined, undefined, undefined, "results", "main.state.recorded"],
+    ["reviewed", "verified", "pending", undefined, "attention", "main.completionAlert"],
+    ["reviewed", "verified", "delivered", undefined, "results", "main.verdict.verified"],
+    ["reviewed", "verified", "suppressed", undefined, "results", "main.verdict.verified"],
+    ["reviewed", "blocked", "delivered", undefined, "attention", "main.verdict.blocked"],
+  ]) {
+    const review = { task_id: task.id, version: 1, state, verdict, notification, error, created_at, calls: 1, retries: 0 };
+    const data = parseMainOverview({ tasks: { task_x: [task] }, events: [{ id: "event", title: "test", review }] });
+    const [card] = taskCards(data);
+    assert.equal(card.column, column);
+    assert.equal(taskStatusKey(card.events[0]), status);
+  }
+});
+
 test("board dates stay in the selected window while later revisions own the status", () => {
   const first = "2026-12-14T09:00:00Z";
   const revision = "2026-12-14T17:00:00Z";
