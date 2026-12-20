@@ -7,9 +7,9 @@ import ChartColumn from "lucide-react-native/icons/chart-column";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import Sparkles from "lucide-react-native/icons/sparkles";
 import { t } from "@zotigo/shared/i18n/index";
-import { mainRuntimePicker, type MainSlot, type RuntimeOption } from "@zotigo/shared/mainRuntime";
+import { initialMainChange, initialMainPicker, mainRuntimePicker, type MainSlot, type RuntimeOption } from "@zotigo/shared/mainRuntime";
 import type { MainRuntime, MainSettingsChange } from "@zotigo/shared/mainAgent";
-import { RuntimeSwitchError, runtimeSwitchStep } from "../../components/RuntimePicker";
+import { RuntimePicker, RuntimeSwitchError, runtimeSwitchStep } from "../../components/RuntimePicker";
 import { BottomSheet, ChoiceRow } from "../../components/BottomSheet";
 import { Action, IconButton, ListGroup, ListRow, Loading, Notice, Screen, Section, colors, space } from "../../components/ui";
 import type { Routes } from "../../navigation";
@@ -102,6 +102,8 @@ export function MainSettingsScreen() {
   const labels = { initial: t("main.profile"), review: t("main.reviewProfile"), context: t("main.contextProfile") };
   const choices = (slot: MainSlot) => mainRuntimePicker(data, slot, profiles.data?.profiles ?? [], models.data ?? []);
   const current = choices("initial");
+  const initial = picker === "initial" && !current.switching && !data.current_profile
+    ? initialMainPicker(data, models.data ?? []) : null;
   const catalogHint = data.runtime_selection && !models.data?.length
     ? t(models.data === undefined && !models.error ? "main.codexLoading" : "main.codexUnavailable") : "";
   const select = (option: RuntimeOption) => {
@@ -151,7 +153,7 @@ export function MainSettingsScreen() {
         <ListGroup>{toggle("review_enabled", t("main.reviewEnable"))}{profile("review")}</ListGroup>
       </Section>
     </View>
-    {picker && <BottomSheet visible anchorRef={settingsColumn} title={picker === "initial" && current.switching ? t("main.switchRuntime") : labels[picker]}
+    {picker && <BottomSheet visible scroll={!initial} anchorRef={settingsColumn} title={picker === "initial" && current.switching ? t("main.switchRuntime") : labels[picker]}
       onClose={closePicker}
       navigation={{ step: pending && runtimeSwitchStep({
         current: current.label, label: pending.label,
@@ -166,7 +168,13 @@ export function MainSettingsScreen() {
             async () => (await client.mainSettings()).current_runtime);
         },
       }) }}>
-      {choices(picker).options.map((option, i) =>
+      {initial ? <RuntimePicker agents={initial.agents} value={initial.value}
+        profiles={profiles.data} profilesLoading={profiles.loading}
+        defaultProfileLabel={t("main.defaultProfile")} disabled={action.busy || switching}
+        onConfirm={choice => {
+          closePicker();
+          void save(initialMainChange(choice));
+        }} /> : choices(picker).options.map((option, i) =>
         <ChoiceRow key={i} title={option.label}
           selected={"switch_runtime" in option.change ? undefined : option.selected}
           onPress={() => select(option)} />)}

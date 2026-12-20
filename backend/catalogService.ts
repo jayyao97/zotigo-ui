@@ -1,8 +1,9 @@
+import { mainSessionId } from "../shared/runtimeSwitches";
 import { mergeSessionPage } from "../shared/sessionPages";
 import path from "node:path";
 import type { NavigationItem } from "../shared/clientTypes";
 import { mapWithConcurrency } from "../shared/asyncConcurrency";
-import { orderSidebarItems } from "../shared/sidebarOrdering";
+import { orderSidebarItems, sidebarTree } from "../shared/sidebarOrdering";
 import type { CatalogWorkspaceSource, CatalogProjectDetail, WorkspaceArchivePreview, WorkspaceDeletePreview } from "../shared/zotigod";
 import type { AddWorkspaceSourceInput, CreateProjectInput, CreateWorkspaceInput, DaemonSessionBinding, DesktopConversation, DesktopProject, DesktopProjectFolder, DesktopProjectRepository, DesktopState, DesktopWorkspace, ProjectSourceInput } from "../shared/clientTypes";
 import { getCatalogOrder, getCatalogSelection, setCatalogSelection } from "./preferencesStore";
@@ -57,8 +58,9 @@ export function createCatalogService(selection: CatalogSelectionStore = { getCat
       if (snapshot?.sessionQueryVersion === 1) await queryCatalogSessions({syncCodex: true, limit: 1});
       else { await listCatalogSessions(options); snapshot = await getCatalogSnapshot(); }
     }
+    const requested = getCatalogSelection();
     if (snapshot?.sessionQueryVersion === 1) {
-      const selected = getCatalogSelection().sessionId;
+      const selected = requested.sessionId;
       const page = await queryCatalogSessions(selected ? { ids: [selected], limit: 1 } : { limit: 20 });
       snapshot.sessions = page.sessions;
     }
@@ -98,16 +100,26 @@ export function createCatalogService(selection: CatalogSelectionStore = { getCat
     const repositories = details.flatMap(projectRepositories);
     const folders = details.flatMap(projectFolders);
     const workspaces = orderSidebarItems(workspaceGroups.flat(), navigation.workspaces.map((item) => item.id));
+    // Resolve ownership even if the main session is archived or off-page.
+    // Keep archived sessions out of the conversation and binding lists.
+    let main = projections.find(item => item.organization?.session_id === mainSessionId);
+    if (!main && projects.length && snapshot?.sessionQueryVersion === 1) {
+      const page = await queryCatalogSessions({ ids: [mainSessionId], limit: 1 }, { includeArchived: true });
+      main = page.sessions.find(item => item.organization?.session_id === mainSessionId);
+    }
     const { conversations: orderedConversations, bindings } = projectSessionRows(projections);
     const orderedProjects = orderSidebarItems(projects, navigation.projects.map((item) => item.id));
-    const selection = reconcileSelection(
-      getCatalogSelection(),
-      orderedProjects,
-      workspaces,
-      orderedConversations,
-    );
-    setCatalogSelection(selection);
+    const org = main?.organization;
+    const mainHome = org?.workspace_id ? { project_id: org.project_id, workspace_id: org.workspace_id } : undefined;
+    const tree = sidebarTree(orderedProjects, workspaces, mainHome);
+    // A newer selection may be outside the page fetched for this request.
+    const current = getCatalogSelection();
+    const changed = current.sessionId !== requested.sessionId || current.workspaceId !== requested.workspaceId
+      || current.projectId !== requested.projectId;
+    const selection = changed ? current : reconcileSelection(requested, tree.projects, tree.workspaces, orderedConversations);
+    if (!changed) setCatalogSelection(selection);
     return {
+      mainHome,
       sessionQueryVersion: snapshot?.sessionQueryVersion,
       pinnedItems: navigation.pinned,
       projects: orderedProjects,

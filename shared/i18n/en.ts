@@ -1500,7 +1500,6 @@ export const en = {
   "conversationTimeline.forkFromThisTurn": "Fork from this turn",
   "conversationTimeline.forkedFrom": "Forked from",
   "conversationTimeline.loadingDisplayHistory": "Loading display history...",
-  "conversationTimeline.noDisplayItemsReturnedByZotigodYet": "No display items returned by zotigod yet.",
   "conversationTimeline.running": "Running {p0}",
   "conversationTimeline.openSubagent": "Open subagent transcript",
   "conversationTimeline.thisConversationIsLocalUntilAZotigodSession": "This conversation is local until a zotigod session is created.",

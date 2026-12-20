@@ -209,3 +209,62 @@ test("saving a lightweight selection protects Web selection against older replie
   old.accept({projectId:null,workspaceId:null,sessionId:"old"});
   assert.deepEqual(browser.begin("desktop:get-state").selection,selected);
 });
+
+test("paged catalogs resolve the protected workspace without restoring an archived main session", async () => {
+  const original = getDaemonConfig().baseUrl;
+  let archivedWorkspace = false;
+  let onHomeQuery: (() => void) | undefined;
+  const server = createServer((request, response) => {
+    const url = new URL(request.url!, "http://localhost");
+    const ids = url.searchParams.get("ids")?.split(",");
+    if (ids?.includes("sess_main_agent")) onHomeQuery?.();
+    const project = { id: "home", name: "Main Agent", created_at: "now", updated_at: "now", sources: [] };
+    const data = url.pathname === "/sessions/fork/archive" ? { availability: "archived" }
+      : url.pathname === "/catalog/snapshot" ? {
+      session_query_version: 1, projects: [project], sessions: [],
+      workspaces: archivedWorkspace ? [] : [{ id: "ws", project_id: "home", title: "Main Agent", status: "ready", root_path: "/home", created_at: "now", updated_at: "now" }],
+      navigation: { projects: [], workspaces: [], pinned: [], legacy_order_imported: true },
+    } : {
+      query_version: 1,
+      sessions: (ids ?? ["work"]).filter(id => id !== "sess_main_agent" || url.searchParams.get("include_archived") === "true").map(id => ({
+        runtime: { id, state: "running", approval_policy: "auto", created_at: "now" },
+        availability: id === "work" ? "ready" : "archived",
+        organization: id === "work" ? null : { session_id: id, project_id: "home", workspace_id: "ws", title: "Main Agent",
+          pinned_at: null, pinned_position: null, workspace_position: null, self_archived_at: "now", workspace_archived_at: archivedWorkspace ? "now" : null,
+          revision: 1, created_at: "now", updated_at: "now" },
+      })),
+    };
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ code: "ok", data }));
+  });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  setDaemonBaseUrl(`http://127.0.0.1:${address.port}`);
+  try {
+    for (const sessionId of ["work", null]) {
+      const state = await createCatalogService(createSelectionStore({ sessionId })).getCatalogDesktopState();
+      assert.deepEqual(state.conversations.map(row => row.id), ["work"]);
+      assert.deepEqual(state.mainHome, { project_id: "home", workspace_id: "ws" });
+      assert.equal(state.selectedConversationId, sessionId);
+    }
+
+    const store = createSelectionStore({ sessionId: "fork", projectId: "home", workspaceId: "ws" });
+    const service = createCatalogService(store);
+    const afterArchive = await service.archiveCatalogConversation("fork");
+    assert.equal(afterArchive.selectedWorkspaceId, null);
+    assert.equal(afterArchive.selectedProjectId, null);
+
+    store.setCatalogSelection({ projectId: null, workspaceId: null, sessionId: "work" });
+    onHomeQuery = () => store.setCatalogSelection({ projectId: null, workspaceId: null, sessionId: "newer" });
+    await service.getCatalogDesktopState();
+    assert.equal(store.getCatalogSelection().sessionId, "newer", "a pending catalog read cannot erase a newer selection");
+
+    onHomeQuery = undefined;
+    archivedWorkspace = true;
+    const archived = await createCatalogService(createSelectionStore({ projectId: "home" })).getCatalogDesktopState();
+    assert.equal(archived.selectedProjectId, null, "an archived main workspace leaves no selectable project");
+  } finally {
+    server.closeAllConnections(); server.close(); await once(server, "close");
+    setDaemonBaseUrl(original);
+  }
+});

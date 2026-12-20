@@ -1,7 +1,7 @@
 import type { ModelFavorite } from "./modelFavorites";
 import { mainSessionId } from "./runtimeSwitches";
 import type { MainRuntime, MainSettings, MainSettingsChange, MainCodex } from "./mainAgent";
-import type { AgentModel, RuntimeProfile, ZotigoSession } from "./zotigod";
+import type { AgentCatalogEntry, AgentModel, RuntimeProfile, ZotigoSession } from "./zotigod";
 import { t } from "./i18n/index";
 
 export function canSwitchSession(session: ZotigoSession | null | undefined) {
@@ -14,6 +14,25 @@ export function runtimeTarget(choice: ModelFavorite): { target: MainRuntime; lab
     ? { agent: "codex", model: choice.model, reasoning_effort: choice.reasoningEffort }
     : choice;
   return { target, label: target.agent === "codex" ? codexLabel(target) : "Zotigo · " + target.profile };
+}
+
+// Before first use there is no session to switch. An empty profile follows
+// the host default even if that default changes before the first conversation.
+export function initialMainPicker(settings: MainSettings, models: AgentModel[]) {
+  const codex = settings.initial_codex;
+  const value: ModelFavorite = codex
+    ? { agent: "codex", model: codex.model, reasoningEffort: codex.reasoning_effort }
+    : { agent: "zotigo", profile: settings.initial_profile };
+  const agents: Pick<AgentCatalogEntry, "id" | "label" | "models">[] = [{ id: "zotigo", label: t("app.zotigo") }];
+  const available = settings.runtime_selection ? models.filter(model => model.supported_reasoning_efforts?.length) : [];
+  if (available.length) agents.push({ id: "codex", label: t("app.codex"), models: available });
+  return { agents, value, models: available };
+}
+
+export function initialMainChange(choice: ModelFavorite): MainSettingsChange {
+  return choice.agent === "codex"
+    ? { initial_codex: { model: choice.model, reasoning_effort: choice.reasoningEffort } }
+    : { initial_profile: choice.profile };
 }
 
 export type MainSlot = "initial" | "context" | "review";
