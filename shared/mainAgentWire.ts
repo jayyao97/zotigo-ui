@@ -97,6 +97,7 @@ export function parseMainOverview(value: unknown): MainOverview {
       const row = expectRecord(item, "context run");
       const interrupted = row.error === "interrupted";
       return {
+        ...(row.stage === "inbox" ? { stage: "inbox" as const } : {}),
         session: expectString(row.session_id, "session"),
         sequence: expectNumber(row.sequence, "sequence"),
         finished: expectString(row.finished_at, "finished"),
@@ -147,6 +148,10 @@ export function parseMainSettings(value: unknown): MainSettings {
     ...(data.choose_initial_approval === undefined ? {} : {
       choose_initial_approval: expectBoolean(data.choose_initial_approval, "initial access choice"),
     }),
+    ...(expectOptionalBoolean(data.inbox_supported, "inbox support") ? {
+      inbox_supported: true,
+      inbox_enabled: expectBoolean(data.inbox_enabled, "inbox enabled"),
+    } : {}),
     ...(data.default_dispatch_notify === undefined ? {} : {
       default_dispatch_notify: expectBoolean(data.default_dispatch_notify, "default dispatch reports"),
     }),

@@ -133,6 +133,20 @@ at four bytes per token once per turn. Repeated requests can include it again.
 After a crash, unfinished summaries appear on their start day as interrupted
 with unknown charges. The daemon does not retry them automatically.
 
+**Highlight important updates in chat** is off by default. To use it, enable
+Main Agent, open the main conversation once, then enable automatic summaries
+and turn on this switch. The summary model
+can flag new turns you start directly in other eligible sessions. The host groups
+flagged updates and may send summaries and recent excerpts to the current main
+model. Each batch uses one extra model call without tools. The result can be a
+reminder in the main conversation or no message. Reminder decisions follow the
+main model even if summaries and reviews use fixed profiles. Daily usage lists **Reminder
+decisions** separately, even if the model stayed quiet.
+
+Disabling Main Agent or automatic summaries turns reminders off. Turning them
+back on requires a fresh opt-in. Earlier activity is not replayed. Task reviews,
+silent delegations and conditional reports keep their own settings.
+
 The dedicated project and workspace are protected from deletion, even while
 Main Agent is off. Already queued or admitted delegations continue after
 permission checks. Unreadable tasks fail individually. If a source session

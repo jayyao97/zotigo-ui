@@ -7,7 +7,7 @@ import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { RuntimeSettingsPicker } from "./conversation/ConversationComposer";
 import { useSavedModelFavorites, type ModelFavorite } from "./modelFavorites";
 import { compatibleReasoningEffort } from "../shared/modelSelection";
-import { initialMainChange, initialMainPicker, mainRuntimePicker, type MainSlot, type RuntimeOption } from "../shared/mainRuntime";
+import { initialMainChange, initialMainPicker, mainInboxControl, mainRuntimePicker, type MainSlot, type RuntimeOption } from "../shared/mainRuntime";
 import type { AgentCatalogEntry, AgentModel, RuntimeProfile } from "../shared/zotigod";
 import { t } from "../shared/i18n/index";
 import { errorMessage } from "./app/appHelpers";
@@ -122,6 +122,8 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
 
   const current = settings && (settings.current_runtime || settings.current_profile)
     ? mainRuntimePicker(settings, "initial", profiles, models) : null;
+  const inbox = settings && mainInboxControl(settings);
+  const switchHelp = t("main.switchHelp") + (settings?.inbox_enabled ? " " + t("main.inboxSwitch") : "");
   const catalogHint = settings?.runtime_selection && models.length === 0
     ? t(catalogReady ? "main.codexUnavailable" : "main.codexLoading") : "";
   return <>
@@ -132,7 +134,7 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
       onCancel={() => setConfirmAccess(false)}
       onConfirm={() => { setConfirmAccess(false); void save({ enabled: true, initial_approval_policy: access }); }} />}
     {pending && <ConfirmActionDialog destructive={false} title={t("main.switchTitle", { model: pending.label })}
-      description={t("main.switchHelp")} action={t("main.switchAction")} busy={busy} error={error}
+      description={switchHelp} action={t("main.switchAction")} busy={busy} error={error}
       onCancel={() => { setPending(undefined); setError(""); }} onConfirm={() => confirmSwitch(pending)} />}
     {handoff?.phase === "failed" && <div className="message-delivery" role="alert">
       <span>{t("runtime.switchFailed", { model: handoff.label, error: handoff.error })}</span>
@@ -177,7 +179,7 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
           {initialPicker(settings)}
         </div>}
         {settings.enabled && current?.switching && current.options.length > 0 && <label className="settings-row">
-          <span><strong>{t("main.switchRuntime")}</strong><small>{t("main.switchHelp")}</small></span>
+          <span><strong>{t("main.switchRuntime")}</strong><small>{switchHelp}</small></span>
           {switching ? <span role="status">{t("runtime.switchingTo", { model: handoff.label })}</span>
             : profile("initial", t("main.switchRuntime"))}
         </label>}
@@ -191,6 +193,12 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
             <span><strong>{t("main.contextProfile")}</strong><small>{t("main.contextProfileHelp")}</small></span>
             {profile("context", t("main.contextProfile"))}
           </label>
+          {inbox && <label className="settings-row">
+            <span><strong>{t("main.inboxEnable")}</strong><small>{inbox.help}</small></span>
+            <input className="main-switch" type="checkbox" role="switch" checked={!!settings.inbox_enabled}
+              disabled={busy || inbox.disabled}
+              onChange={e => void save({ inbox_enabled: e.target.checked })} />
+          </label>}
         </>}
         <label className="settings-row">
           <span><strong>{t("main.reviewEnable")}</strong><small>{t(settings.default_dispatch_notify ? "main.reviewHelp" : "main.reviewHelpLegacy")}</small></span>

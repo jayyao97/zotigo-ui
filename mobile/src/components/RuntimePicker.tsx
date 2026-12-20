@@ -26,11 +26,12 @@ import { Action, colors, IconButton, ListGroup, Loading, Notice, space, styles, 
 // Keep both steps in the same native Modal. Dismissing one presentation
 // while opening another can leave the confirmation unreachable on iOS.
 export function runtimeSwitchStep({
-  current, label, followers, disabled, onConfirm, onBack,
+  current, label, followers, inbox, disabled, onConfirm, onBack,
 }: {
   current: string;
   label: string;
   followers?: boolean;
+  inbox?: boolean;
   disabled: boolean;
   onConfirm: () => void;
   onBack: () => void;
@@ -47,6 +48,7 @@ export function runtimeSwitchStep({
       </ListGroup>
       <Text style={[styles.muted, { paddingHorizontal: space.xs }]}>
         {t("mobile.runtimeSummary")}{followers ? " " + t("mobile.runtimeFollowers") : ""}
+        {inbox ? " " + t("main.inboxSwitch") : ""}
       </Text>
     </>,
   };

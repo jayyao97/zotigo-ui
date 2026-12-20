@@ -13,6 +13,36 @@ test("older daemons do not advertise an initial access choice", () => {
   assert.throws(() => parseMainSettings({ ...data, choose_initial_approval: "true" }));
 });
 
+test("cross-session reminders require an advertised capability and a boolean setting", () => {
+  const data = { enabled: true, current_profile: "", initial_profile: "", review_enabled: false, review_profile: "",
+    context_enabled: true, context_profile: "" };
+  assert.equal(parseMainSettings(data).inbox_supported, undefined);
+  assert.equal(parseMainSettings({ ...data, inbox_enabled: true }).inbox_supported, undefined);
+  for (const enabled of [false, true]) {
+    const settings = parseMainSettings({ ...data, inbox_supported: true, inbox_enabled: enabled });
+    assert.equal(settings.inbox_supported, true);
+    assert.equal(settings.inbox_enabled, enabled);
+  }
+  assert.throws(() => parseMainSettings({ ...data, inbox_supported: "true", inbox_enabled: false }));
+  assert.throws(() => parseMainSettings({ ...data, inbox_supported: true, inbox_enabled: "false" }));
+});
+
+test("daily reminder decisions stay separate from summaries and carry no ordinary session link", () => {
+  const run = { session_id: "sess_main_agent", sequence: 1, finished_at: "2026-12-14T16:00:00Z", model: "main",
+    calls: 1, duration_ms: 180, usage: { input_tokens: 80, output_tokens: 20, total_tokens: 100 } };
+  const data = parseMainOverview({ events: [], context_runs: [
+    run, { ...run, stage: "inbox" }, { ...run, stage: "inbox", sequence: 2, error: "interrupted", usage: undefined },
+  ] });
+  const rows = mainUsageRows(data);
+  assert.deepEqual(rows.map(row => row.stage), ["context", "inbox", "inbox"]);
+  assert.equal(new Set(rows.map(row => row.source)).size, 3);
+  assert.equal(rows[1].target, undefined);
+  assert.equal(rows[1].cost.usage?.total_tokens, 100);
+  assert.equal(rows[2].cost.calls, undefined);
+  assert.equal(rows[2].failures, 1);
+  assert.equal(mainUsageRows(data, { view: "usage", since: "2026-12-13T16:00:00Z", until: run.finished_at }).length, 0);
+});
+
 test("a report request alone does not keep a completed task in attention", () => {
   const created_at = "2026-12-14T09:00:00Z";
   const task = { id: "task_x", version: 1, goal: "test", state: "active", created_at, source_turn: "edit", notify: true };

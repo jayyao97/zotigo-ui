@@ -534,7 +534,7 @@ function makeHost(work: boolean): HostState {
   return {
     main: { enabled: !work, initial_profile: "", current_profile: "balanced", review_enabled: false, default_dispatch_notify: true,
       runtime_selection: true, current_runtime: { agent: "zotigo", profile: "balanced" },
-      review_profile: "", context_enabled: false, context_profile: "" },
+      review_profile: "", context_enabled: false, context_profile: "", inbox_supported: true, inbox_enabled: false },
     fault: "none",
     pins: [],
     projects,
@@ -808,6 +808,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
         if (body.enabled) host.main.choose_initial_approval = false;
       }
       if (!host.main.enabled) host.main.review_enabled = host.main.context_enabled = false;
+      if (!host.main.context_enabled) host.main.inbox_enabled = false;
     }
     return envelope(host.main);
   }
@@ -817,7 +818,10 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     const stamp = new Date().toISOString();
     if ((url.searchParams.get("until") ?? stamp) < stamp) return envelope({ view, events: [], turns: [] });
     const usage = { input_tokens: 2100, output_tokens: 780, total_tokens: 2880, reasoning_tokens: 417 };
-    if (view === "usage") return envelope({ view, events: [], turns: [{ id: "plan", status: "completed",
+    if (view === "usage") return envelope({ view, events: [], context_runs: [
+      { stage: "inbox", session_id: "sess_main_agent", sequence: 1, finished_at: stamp, model: "preview",
+        calls: 1, duration_ms: 980, usage: { input_tokens: 205, output_tokens: 109, total_tokens: 314 } },
+    ], turns: [{ id: "plan", status: "completed",
       finished_at: stamp, usage, generations: [{ model: "preview", stage: "main", duration_ms: 2400,
         calls: 2, missing: 0, failures: 0, usage }] }] });
     const events = ["Check release evidence", "Review mobile navigation", "Verify usage totals", "Export diagnostics"].map((title, i) => ({

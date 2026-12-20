@@ -5,6 +5,8 @@ export interface MainCodex { model: string; reasoning_effort: string }
 export type MainRuntime = { agent: "codex" } & MainCodex | { agent: "zotigo"; profile: string };
 
 export interface MainSettings {
+  inbox_supported?: boolean;
+  inbox_enabled?: boolean;
   default_dispatch_notify?: boolean;
   choose_initial_approval?: boolean;
   runtime_selection?: boolean;
@@ -22,7 +24,7 @@ export interface MainSettings {
 }
 export const mainAccessOptions = ["bypass_permissions", "auto"] as const;
 export type MainAccess = typeof mainAccessOptions[number];
-export type MainSettingsChange = Partial<Omit<MainSettings, "default_dispatch_notify" | "choose_initial_approval" | "current_profile" | "runtime_selection" | "current_runtime">>
+export type MainSettingsChange = Partial<Omit<MainSettings, "inbox_supported" | "default_dispatch_notify" | "choose_initial_approval" | "current_profile" | "runtime_selection" | "current_runtime">>
   | { enabled: true; initial_approval_policy: MainAccess }
   | { switch_runtime: MainRuntime };
 
@@ -95,7 +97,7 @@ export interface TaskVersion {
 
 export interface MainOverview {
   tasks?: Record<string, TaskVersion[]>;
-  contextRuns?: (MainCost & { session: string; sequence: number; finished: string; error?: string })[];
+  contextRuns?: (MainCost & { stage?: "inbox"; session: string; sequence: number; finished: string; error?: string })[];
   events: MainEvent[];
   turns: (MainCost & { id: string; status: string; finished?: string })[];
 }
@@ -113,15 +115,15 @@ export function reviewGroups(events: MainEvent[]): MainEvent[][] {
   return [...groups.values()];
 }
 
-export function contextRunId(run: { session: string; sequence: number }) {
-  return "context:" + run.session + ":" + run.sequence;
+export function contextRunId(run: { stage?: "inbox"; session: string; sequence: number }) {
+  return (run.stage ?? "context") + ":" + run.session + ":" + run.sequence;
 }
 
 // Use one common window. A batch can have several receipts, and several
 // messages queued for a busy target can execute together in one turn.
 export function mainUsageRows(data: MainOverview, range?: MainQuery) {
   const includes = (time?: string) => !range || (!!time && Date.parse(time) >= Date.parse(range.since) && Date.parse(time) < Date.parse(range.until));
-  const rows: { stage: "inference" | "execution" | "subagent" | "context" | "review" | "classifier" | "compaction"; cost: MainCost; source: string; target?: string; label?: string; missing?: number; failures?: number }[] = [];
+  const rows: { stage: "inference" | "execution" | "subagent" | "context" | "inbox" | "review" | "classifier" | "compaction"; cost: MainCost; source: string; target?: string; label?: string; missing?: number; failures?: number }[] = [];
   const sources = new Set(data.turns.map(turn => turn.id));
   const executions = new Set<string>();
   function append(stage: "inference" | "execution", cost: MainCost, source: string, event?: MainEvent) {
@@ -136,7 +138,9 @@ export function mainUsageRows(data: MainOverview, range?: MainQuery) {
     if (measured && cost.childUsage) rows.push({ stage: "subagent", cost: { usage: cost.childUsage }, ...links });
   }
   for (const run of data.contextRuns ?? []) {
-    if (includes(run.finished)) rows.push({ stage: "context", cost: run, source: contextRunId(run), target: run.session, label: run.session, failures: run.error ? 1 : 0 });
+    if (!includes(run.finished)) continue;
+    const links = run.stage === "inbox" ? {} : { target: run.session, label: run.session };
+    rows.push({ stage: run.stage ?? "context", cost: run, source: contextRunId(run), ...links, failures: run.error ? 1 : 0 });
   }
   for (const turn of data.turns) append("inference", turn, turn.id);
   for (const group of reviewGroups(data.events)) {

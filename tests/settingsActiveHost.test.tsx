@@ -10,6 +10,7 @@ import { ClientContext } from "../src/ClientContext";
 import { ModelFavoritesProvider } from "../src/modelFavorites";
 import type { MainSettings, MainSettingsChange } from "../shared/mainAgent";
 import { SettingsPage } from "../src/SettingsPage";
+import { MainAgentSettings } from "../src/MainAgentSettings";
 import { UpdateSettings } from "../src/UpdateSettings";
 import type { UsageActivity } from "../shared/usage";
 import { discardUsageCache } from "../src/usage/useUsageData";
@@ -182,6 +183,67 @@ test("settings fall back to the default connection and map it to its update mach
     await act(async () => root.unmount());
     restore();
   }
+});
+
+test("Main Agent reminders require summaries and stay hidden on legacy hosts", async () => {
+  const { dom, restore } = installDom();
+  dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const root = createRoot(document.querySelector("#root")!);
+  const changes: MainSettingsChange[] = [];
+  const mount = async (host: string, config: Partial<MainSettings>) => {
+    let settings: MainSettings = { enabled: true, current_profile: "", initial_profile: "", review_profile: "work", review_enabled: false,
+      context_enabled: true, context_profile: "work", runtime_selection: true, inbox_supported: true, inbox_enabled: false, ...config };
+    const api = {
+      getProfiles: async () => ({ profiles: [] }),
+      getAgents: async () => ({ agents: [{ id: "codex", models: [{ id: "astra", supported_reasoning_efforts: ["high"] }] }] }),
+      modelFavorites: async () => [],
+      mainOverview: async () => ({ events: [], turns: [] }),
+      mainSettings: async (change?: MainSettingsChange) => {
+        if (change) {
+          changes.push(change);
+          settings = { ...settings, ...change };
+          if (!settings.context_enabled) settings.inbox_enabled = false;
+        }
+        return settings;
+      },
+    } as unknown as ClientApi;
+    await act(async () => root.render(<ClientContext.Provider value={{ api, kind: "web" }}>
+      <ModelFavoritesProvider host={host}><MainAgentSettings key={host} hostId={host} hostName={host} /></ModelFavoritesProvider>
+    </ClientContext.Provider>));
+  };
+  const toggle = (title: string) => [...document.querySelectorAll<HTMLInputElement>(".main-switch")]
+    .find(input => input.closest("label")?.textContent?.includes(title));
+  try {
+    await mount("local", { context_enabled: false, current_runtime: { agent: "zotigo", profile: "work" } });
+    const reminders = toggle("Highlight important updates")!;
+    const summaries = toggle("Update session summaries")!;
+    assert.equal(reminders.disabled, true);
+    await act(async () => summaries.click());
+    assert.equal(reminders.disabled, false);
+    assert.equal(reminders.checked, false);
+    await act(async () => reminders.click());
+    assert.equal(reminders.checked, true);
+    const picker = document.querySelector<HTMLSelectElement>('[aria-label="Switch runtime"]')!;
+    await act(async () => {
+      picker.value = "0";
+      picker.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.match(document.querySelector("dialog")?.textContent ?? "", /new main model will decide/);
+    await act(async () => document.querySelector<HTMLButtonElement>(".dialog-cancel")!.click());
+    await act(async () => summaries.click());
+    assert.equal(reminders.checked, false);
+    assert.equal(reminders.disabled, true);
+    await mount("remote", { inbox_supported: undefined, inbox_enabled: undefined });
+    assert.equal(toggle("Highlight important updates"), undefined);
+    assert.deepEqual(changes, [{ context_enabled: true }, { inbox_enabled: true }, { context_enabled: false }]);
+    await mount("new", {});
+    assert.equal(toggle("Highlight important updates")?.disabled, true);
+    assert.match(document.body.textContent ?? "", /Open the main conversation once/);
+    await mount("restored", { inbox_enabled: true });
+    await act(async () => toggle("Highlight important updates")!.click());
+    assert.deepEqual(changes.at(-1), { inbox_enabled: false });
+  } finally { await act(async () => root.unmount()); restore(); }
 });
 
 test("before first open Main Agent uses the conversation picker without switching a session", async () => {

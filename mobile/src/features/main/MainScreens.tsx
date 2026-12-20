@@ -7,7 +7,7 @@ import ChartColumn from "lucide-react-native/icons/chart-column";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import Sparkles from "lucide-react-native/icons/sparkles";
 import { t } from "@zotigo/shared/i18n/index";
-import { initialMainChange, initialMainPicker, mainRuntimePicker, type MainSlot, type RuntimeOption } from "@zotigo/shared/mainRuntime";
+import { initialMainChange, initialMainPicker, mainInboxControl, mainRuntimePicker, type MainSlot, type RuntimeOption } from "@zotigo/shared/mainRuntime";
 import { mainAccessOptions, type MainAccess, type MainRuntime, type MainSettingsChange } from "@zotigo/shared/mainAgent";
 import { approvalPolicyLabel } from "@zotigo/shared/approvalPolicy";
 import { RuntimePicker, RuntimeSwitchError, runtimeSwitchStep } from "../../components/RuntimePicker";
@@ -116,9 +116,11 @@ export function MainSettingsScreen() {
     closePicker();
     void save(option.change);
   };
-  const toggle = (key: "enabled" | "review_enabled" | "context_enabled", label: string) =>
+  const inbox = mainInboxControl(data);
+  const toggle = (key: "enabled" | "review_enabled" | "context_enabled" | "inbox_enabled", label: string, disabled = key !== "enabled" && !data.enabled) =>
     <ListRow title={label} titleLines={0} accessory={<Switch accessibilityLabel={label} value={!!data[key]}
-      disabled={action.busy || switching || (key !== "enabled" && !data.enabled)} onValueChange={value => {
+      disabled={action.busy || switching || disabled}
+      onValueChange={value => {
         if (key === "enabled" && value && data.choose_initial_approval) setAccess(mainAccessOptions[0]);
         else void save({ [key]: value });
       }} />} />;
@@ -154,6 +156,9 @@ export function MainSettingsScreen() {
       {data.context_enabled !== undefined && <Section footer={t("main.contextHelp") + " " + t("main.contextProfileHelp")}>
         <ListGroup>{toggle("context_enabled", t("main.contextEnable"))}{profile("context")}</ListGroup>
       </Section>}
+      {inbox && <Section footer={inbox.help}>
+        <ListGroup>{toggle("inbox_enabled", t("main.inboxEnable"), inbox.disabled)}</ListGroup>
+      </Section>}
       <Section footer={t(data.default_dispatch_notify ? "main.reviewHelp" : "main.reviewHelpLegacy") + " " + t("main.reviewProfileHelp")}>
         <ListGroup>{toggle("review_enabled", t("main.reviewEnable"))}{profile("review")}</ListGroup>
       </Section>
@@ -175,6 +180,7 @@ export function MainSettingsScreen() {
       onClose={closePicker}
       navigation={{ step: pending && runtimeSwitchStep({
         current: current.label, label: pending.label,
+        inbox: data.inbox_enabled,
         followers: (!!data.context_enabled && !data.context_profile && !data.context_codex)
           || (data.review_enabled && !data.review_profile && !data.review_codex),
         disabled: action.busy || switching || !data.enabled || !current.switching,

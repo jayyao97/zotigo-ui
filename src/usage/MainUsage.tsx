@@ -7,7 +7,7 @@ import { getLocale, t } from "../../shared/i18n/index";
 import { useClient } from "../ClientContext";
 
 type Rows = ReturnType<typeof mainUsageRows>;
-const stages = ["inference", "execution", "subagent", "context", "review", "classifier", "compaction"] as const;
+const stages = ["inference", "execution", "subagent", "context", "inbox", "review", "classifier", "compaction"] as const;
 const number = (value?: number) => value === undefined ? "—" : value.toLocaleString();
 
 function Overview({ rows }: { rows: Rows }) {
@@ -49,12 +49,13 @@ function Overview({ rows }: { rows: Rows }) {
 function Turn({ data, turn, rows, onOpen }: {
   data: MainOverview; turn: MainOverview["turns"][number]; rows: Rows; onOpen?: (id: string) => void;
 }) {
-  const contextRun = rows[0]?.stage === "context";
+  const stage = rows[0]?.stage;
+  const contextRun = stage === "context" || stage === "inbox";
   const groups = reviewGroups(data.events.filter(event => (event.source ?? event.task) === turn.id));
   const title = groups.flat().map(item => item.title).join(" · ");
   return <details className="main-usage-turn">
     <summary>
-      <span>{contextRun ? t("main.context") : title || turn.model || turn.id}</span>
+      <span>{contextRun ? t(`main.${stage}`) : title || turn.model || turn.id}</span>
       {turn.finished && <time>{new Date(turn.finished).toLocaleString(getLocale())}</time>}
       <strong>{t("main.count", { value: sum(rows, r => r.cost.usage?.total_tokens) })}</strong>
     </summary>
