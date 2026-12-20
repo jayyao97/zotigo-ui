@@ -41,6 +41,21 @@ test("synced Codex user message does not erase turn boundary; hidden tool-only m
   assert.deepEqual(actions.get("3"), { turnId: "a", latest: true, text: "Answer" });
 });
 
+test("standalone reports keep copy and fork on the preceding answer", () => {
+  const items = [
+    item(1, "turn_started", "a"), item(2, "assistant_message", undefined, "I’ll check."),
+    item(3, "turn_completed", "a"), item(4, "assistant_message", undefined, "Build passed."),
+  ];
+  assert.deepEqual([...sessionTurnActions(items)], [
+    ["2", { turnId: "a", latest: true, text: "I’ll check." }],
+  ]);
+  assert.equal(sessionTurnActions([items[0], items[2], items[3]]).size, 0);
+  const synced = item(5, "assistant_message", "a", "Synced answer");
+  assert.deepEqual([...sessionTurnActions([...items, synced])], [
+    ["5", { turnId: "a", latest: true, text: "Synced answer" }],
+  ]);
+});
+
 test("failed, incomplete and paginated turns cannot be forked", () => {
   assert.equal(sessionTurnActions([item(1, "assistant_message", "a", "Partial"), item(2, "turn_completed", "a")]).size, 0);
   const actions = sessionTurnActions([item(1, "turn_started", "a"), item(2, "assistant_message", "a", "Partial"), item(3, "turn_failed", "a")]);
