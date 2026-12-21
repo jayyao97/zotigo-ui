@@ -20,14 +20,18 @@ test("successful catalog changes notify listeners; reads, failures and other are
   assert.equal(changes, 3);
   await client.request("/catalog/sessions");
   await client.request("/sessions/x/title-suggestion", "POST");
+  await client.request("/sessions/x/runtime/preview", "POST", {});
+  await client.request("/sessions/x/runtime/cancel", "POST", {});
   await client.request("/sessions/x/approvals/a", "POST", {});
   await client.request("/files/save", "POST", {});
   await client.request("/channels/connections/c", "PUT", {});
   await assert.rejects(client.request("/sessions/x/archive", "POST", { fail: true }));
   assert.equal(changes, 3, "reads, failures and non-catalog changes are ignored");
+  await client.request("/sessions/x/runtime", "POST", {});
+  assert.equal(changes, 4, "a committed switch refreshes the list");
   off();
   await client.request("/sessions/x/pinned", "PUT", {});
-  assert.equal(changes, 3, "unsubscribed");
+  assert.equal(changes, 4, "unsubscribed");
 });
 
 test("a send is restored for a new attempt only when it was definitely refused", () => {

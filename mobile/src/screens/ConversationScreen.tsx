@@ -45,7 +45,7 @@ import { InputQueue } from "../components/InputQueue";
 import { KeyboardFrameView } from "../components/KeyboardFrameView";
 import { MessageCard } from "../components/MessageCard";
 import { ReferenceEditor } from "../components/ReferenceEditor";
-import { RuntimeSwitchError } from "../components/RuntimePicker";
+import { RuntimeSwitchCancel, RuntimeSwitchError } from "../components/RuntimeHandoff";
 import { SelectionSheet } from "../components/SelectionSheet";
 import { SkillInput } from "../components/SkillInput";
 import { TurnStatus } from "../components/TurnStatus";
@@ -110,6 +110,9 @@ function ConversationContent() {
   const switches = runtimeSwitches(client);
   const handoff = useSyncExternalStore(switches.subscribe, switches.snapshot).get(id);
   const localSwitch = handoff?.phase === "running";
+  useEffect(() => {
+    void switches.reconcile(id, handoff, state.session ?? undefined, () => client.session(id));
+  }, [client, handoff, id, state.session, switches]);
   const switching = localSwitch || !!state.session?.runtime_switching;
   // A route can be popped during handoff. On return the initial session
   // read recovers status even if another client initiated the operation.
@@ -546,9 +549,11 @@ function ConversationContent() {
           <Text accessibilityLiveRegion="polite" style={[styles.muted, { flex: 1 }]}>
             {localSwitch ? t("runtime.switchingTo", { model: handoff.label }) : t("runtime.switching")}
           </Text>
+          {localSwitch && <RuntimeSwitchCancel id={id} state={handoff} />}
         </View>
       ) : handoff?.phase === "failed" && (
-        <RuntimeSwitchError label={handoff.label} error={handoff.error} onDismiss={() => switches.dismiss(id)} />
+        <RuntimeSwitchError state={handoff} disabled={busy || !state.session || !!state.session.working}
+          onRecover={setOptionPane} onDismiss={() => switches.dismiss(id)} />
       )}
       {requests.map((item) => (
         <HumanRequest

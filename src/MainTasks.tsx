@@ -2,7 +2,7 @@ import { Archive, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleAlert, Ci
 import { useEffect, useRef, useState } from "react";
 import type { ClientApi } from "../shared/clientTypes";
 import { getLocale, t } from "../shared/i18n/index";
-import { boardColumn, boardColumns, mainQuery, mainUsageRows, taskCards, taskStatusKey, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
+import { boardColumns, mainQuery, mainUsageRows, taskCards, taskHighlight, taskStatusKey, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
 import { formatLongDate, systemTimeZone, todayIn } from "../shared/usageModel";
 import { MainDate, useMainDate } from "./MainDate";
 
@@ -39,10 +39,13 @@ function Receipt({ item, onOpen, hideTitle }: { item: MainEvent; onOpen: Open; h
   const target = item.target;
   return <div className="task-receipt">
     {!hideTitle && (target ? <button type="button" onClick={() => onOpen(target)}>{item.title}<ArrowUpRight size={14} aria-hidden /></button> : <strong>{item.title}</strong>)}
-    <small>{t(`main.state.${item.state}`)}{item.activity && " · " + t(`main.activity.${item.activity}`)}</small>
-    {item.outcome && item.outcome !== "turn_completed" && <small>{t(item.outcome === "turn_failed" ? "main.executionFailed" : "main.executionInterrupted")}</small>}
+    {item.followup ? <small><time dateTime={item.followup.finished}>
+      {t("main.followup", { time: new Date(item.followup.finished).toLocaleString(getLocale()) })}
+    </time></small> : <small>{t(`main.state.${item.state}`)}{item.activity && " · " + t(`main.activity.${item.activity}`)}</small>}
+    {!item.followup && item.outcome && item.outcome !== "turn_completed" && <small>{t(item.outcome === "turn_failed" ? "main.executionFailed" : "main.executionInterrupted")}</small>}
     {item.verdict && <small>{t(`main.verdict.${item.verdict}`)}</small>}
     {item.summary && <p>{item.summary}</p>}
+    {item.followup && <><small>{t("main.followupEvidence")}</small><p>{item.followup.evidence}</p></>}
     {item.state === "recorded" && item.error === "policy" ? <p>{t("main.policyRecorded")}</p>
       : item.error && <p role="alert">{t("main.failure", { code: item.error })}</p>}
     {item.handoff && <details><summary>{t("main.handoff")}</summary><p>{item.handoff}</p></details>}
@@ -82,10 +85,17 @@ function TaskHistory({ client, card, onOpen }: { client: BoardClient; card: Task
         <small>{e.source !== v.source && e.source + " · "}{e.id}</small>
         {e.targetTurn && <p>{e.target} · {e.targetTurn}</p>}
         {e.batch && <p>{e.batch}</p>}
+        {e.followup && <>
+          <small>{t("main.initialReview")}{e.followup.previousVerdict && " · " + t(`main.verdict.${e.followup.previousVerdict}`)}</small>
+          {e.followup.previousSummary && <p>{e.followup.previousSummary}</p>}
+          <small>{t("main.followupEvidence")} · {e.followup.turn} · #{e.followup.sequence}</small>
+          <p>{e.followup.batch}</p>
+        </>}
         {e.callback && <p>{t("main.evidence")} · {e.callback}</p>}
       </div>)}
     </div>)}
     <p>{t("main.sharedCost")}</p>
+    {data.events.some(e => e.followup) && <p>{t("main.followupUsage")}</p>}
     {mainUsageRows(data).map((row, i) => <div key={i}>
       <small>{t(`main.${row.stage}`)} · {row.cost.model} · {row.cost.usage ? t("main.traceTokens", { tokens: (row.missing ? "≥ " : "") + row.cost.usage.total_tokens.toLocaleString() }) : t("main.noUsage")}</small>
       {!!(row.missing || row.failures) && <small>{t("main.missing", { missing: row.missing ?? 0, failures: row.failures ?? 0 })}</small>}
@@ -100,7 +110,7 @@ function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardC
   const [history, setHistory] = useState(false);
   const created = new Date(card.created);
   const v = card.current;
-  const item = card.events.find(e => boardColumn(e) === card.column) ?? card.events[0];
+  const item = taskHighlight(card);
   const title = v?.goal || item?.title;
   const status = !item ? t(v?.state === "active" ? "main.awaiting" : v?.state === "closed" ? "main.closedTask" : "main.state.cancelled")
     : t(taskStatusKey(item));

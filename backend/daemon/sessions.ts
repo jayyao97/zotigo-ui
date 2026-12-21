@@ -1,4 +1,4 @@
-import { parseSessionRuntime } from "../../shared/mainAgentWire";
+import { parseSessionRuntime, parseRuntimeSwitch, parseHandoffPreview } from "../../shared/mainAgentWire";
 import type { SessionReadState, ApprovalPolicy, ApprovalDecisionInput, ApprovalDecisionResponse, InteractionResponse, ChangeApprovalPolicyResponse, CodexSettingsInput, ChangeProfileResponse, MessageImageInput, SessionCommandResponse, CreateSessionInput, SessionItemsQuery, SessionItemsResponse, TitleSuggestionResponse, ZotigoSession } from "../../shared/zotigod";
 import { expectRecord, expectNumber, expectBoolean, expectString, expectOptionalNumber } from "./validation";
 import { ZotigodRequestError, jsonRequest, requestJSON } from "./http";
@@ -93,11 +93,24 @@ export function submitSessionInteraction(
   ).then((value) => parseInteractionResponse(value, "interaction response"));
 }
 
+export function previewSessionRuntime(id: string, input: unknown) {
+  return requestJSON(`/sessions/${encodeURIComponent(id)}/runtime/preview`, {
+    ...jsonRequest("POST", { ...parseSessionRuntime(input) }), signal: AbortSignal.timeout(15000),
+  }).then(parseHandoffPreview);
+}
+
+export async function cancelSessionRuntime(id: string, operationId: string): Promise<void> {
+  const result = await requestJSON(`/sessions/${encodeURIComponent(id)}/runtime/cancel`, {
+    ...jsonRequest("POST", { operation_id: operationId }), signal: AbortSignal.timeout(15000),
+  });
+  if (expectRecord(result, "cancel runtime switch").cancelled !== true) throw new Error("Cancellation unconfirmed");
+}
+
 export function switchSessionRuntime(id: string, input: unknown): Promise<ZotigoSession> {
   return requestJSON(`/sessions/${encodeURIComponent(id)}/runtime`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(parseSessionRuntime(input)),
+    body: JSON.stringify(parseRuntimeSwitch(input)),
     signal: AbortSignal.timeout(105000),
   }).then(value => parseSession(value, "runtime switch"));
 }

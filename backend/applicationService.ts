@@ -52,6 +52,8 @@ import {
   changeSessionApprovalPolicy,
   submitSessionApproval,
   submitSessionInteraction,
+  previewSessionRuntime,
+  cancelSessionRuntime,
   switchSessionRuntime,
   changeSessionCodexSettings,
   changeSessionProfile,
@@ -304,6 +306,8 @@ addWorkspaceSourceToCatalog,
       assertInteractionAnswers(answers),
     ),
   );
+  handle("sessions:preview-runtime", (id, input) => previewSessionRuntime(assertNonEmptyString(id, "id"), input));
+  handle("sessions:cancel-runtime", (id, operation) => cancelSessionRuntime(assertNonEmptyString(id, "id"), assertNonEmptyString(operation, "operation")));
   handle("sessions:switch-runtime", (id, input) => switchSessionRuntime(assertNonEmptyString(id, "id"), input));
   handle("sessions:change-codex-settings", (id, input) => {
     const value = assertRecord(input, "Codex settings");

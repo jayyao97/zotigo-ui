@@ -380,6 +380,8 @@ export interface ClientApi {
   changeSessionApprovalPolicy(id: string, approvalPolicy: ApprovalPolicy): Promise<ChangeApprovalPolicyResponse>;
   submitSessionApproval(id: string, approvalId: string, decisions: ApprovalDecisionInput[]): Promise<ApprovalDecisionResponse>;
   submitSessionInteraction(id: string, interactionId: string, answers: Record<string, string[]>): Promise<InteractionResponse>;
+  previewSessionRuntime(id: string, target: import("./mainAgent").MainRuntime): Promise<import("./runtimeSwitches").HandoffPreview>;
+  cancelSessionRuntime(id: string, operationId: string): Promise<void>;
   switchSessionRuntime(id: string, target: import("./mainAgent").MainRuntime): Promise<ZotigoSession>;
   changeSessionCodexSettings(id: string, input: CodexSettingsInput): Promise<ZotigoSession>;
   searchSession(id: string, query: string): Promise<import("./zotigod").SessionSearchResponse>;

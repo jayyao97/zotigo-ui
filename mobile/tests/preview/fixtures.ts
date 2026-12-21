@@ -11,6 +11,7 @@ import type {
   SessionDisplayEvent,
   QueuedInput,
 } from "@zotigo/shared/zotigod";
+import type { MainRuntime } from "@zotigo/shared/mainAgent";
 import type { Fetch } from "../../src/core/client";
 
 const now = "2026-10-11T09:30:00Z";
@@ -23,6 +24,8 @@ type Fault =
   | "catalog"
   | "save-conflict"
   | "runtime-rejected"
+  | "runtime-long"
+  | "runtime-preview-failed"
   | "send-rejected"
   // A daemon with no channel rows encodes its Go nil slices as null.
   | "channels-empty";
@@ -31,6 +34,9 @@ type HostState = {
   archives?: import("@zotigo/shared/archives").ArchiveItem[];
   favorites?: ModelFavorite[];
   runtimeSwitch?: Promise<void>;
+  lastHandoff?: MainRuntime["handoff"];
+  cancelledSwitch?: string;
+  previewCount?: number;
   favoriteRead?: Promise<void>;
   forkHold?: Promise<void>;
   /** The daemon's update job; each status read advances an applying job one step. */
@@ -532,8 +538,8 @@ function makeHost(work: boolean): HostState {
     ];
   }
   return {
-    main: { enabled: !work, initial_profile: "", current_profile: "balanced", review_enabled: false, default_dispatch_notify: true,
-      runtime_selection: true, current_runtime: { agent: "zotigo", profile: "balanced" },
+    main: { enabled: !work, initial_profile: "", current_profile: "balanced", review_enabled: false, default_dispatch_notify: true, task_followup_review: true,
+      runtime_selection: true, runtime_handoff_choice: true, current_runtime: { agent: "zotigo", profile: "balanced" },
       review_profile: "", context_enabled: false, context_profile: "", inbox_supported: true, inbox_enabled: false },
     fault: "none",
     pins: [],
@@ -793,12 +799,16 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     return failure("Fixture: daemon token is invalid.", 401, "unauthorized");
   if (path === "/health")
     return envelope({ status: "ok", protocol_version: "1", features: key === "work" ? [] :
-      ["main_agent_settings", "session_runtime_switch", ...(host.main.enabled ? ["main_agent"] : [])] });
+      ["main_agent_settings", "session_runtime_switch", "runtime_handoff_choice", ...(host.main.enabled ? ["main_agent"] : [])] });
   if (key === "home" && path === "/main-agent/settings") {
     if (method === "PATCH") {
       if (body.switch_runtime) {
+        const { handoff, ...target } = body.switch_runtime as MainRuntime;
+        host.lastHandoff = handoff;
+        if (host.fault === "runtime-rejected") return failure("handoff_failed: provider", 409, "handoff_failed");
         await host.runtimeSwitch;
-        const target = body.switch_runtime as import("@zotigo/shared/mainAgent").MainRuntime;
+        if (handoff && host.cancelledSwitch === handoff.operation_id)
+          return failure("handoff_cancelled: cancelled", 409, "handoff_cancelled");
         host.main.current_runtime = target;
         host.main.current_profile = target.agent === "zotigo" ? target.profile : "";
       } else {
@@ -826,7 +836,9 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
         calls: 2, missing: 0, failures: 0, usage }] }] });
     const events = ["Check release evidence", "Review mobile navigation", "Verify usage totals", "Export diagnostics"].map((title, i) => ({
       id: "event-" + i, title, target: "session-1", review: { task_id: "plan", created_at: stamp, calls: 0, retries: 0,
-        state: ["reviewed", "waiting", "recorded", "recorded"][i], outcome: i === 3 ? "turn_failed" : undefined, verdict: i === 0 ? "blocked" : undefined,
+        state: ["reviewed", "waiting", "recorded", "recorded"][i], outcome: i === 3 ? "turn_failed" : undefined, verdict: i === 0 ? "partial" : undefined,
+        followup: i === 0 ? { turn_id: "continued", sequence: 12, through: 13, finished_at: stamp, session_id: "review-2",
+          previous_verdict: "needs_user", evidence: "The phone log confirms all navigation tests passed." } : undefined,
         summary: i === 0 ? "The iPad test log is missing. Attach it before approving the release." : undefined },
     }));
     return envelope({ view, events });
@@ -1350,6 +1362,28 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       session = host.sessions.get(id);
     if (!session) return failure("Session missing.", 404);
     if (!action) return envelope(session.runtime);
+    if (action === "runtime/preview" && method === "POST") {
+      if (host.fault === "runtime-preview-failed") return failure("Preview unavailable", 409);
+      const main = id === "sess_main_agent";
+      const source = main ? host.main.current_runtime! : {
+        agent: "codex", model: session.runtime.model, reasoning_effort: session.runtime.reasoning_effort,
+      };
+      const label = (value: MainRuntime) => value.agent === "codex"
+        ? `Codex · ${value.model} · ${value.reasoning_effort}`
+        : `Zotigo · ${value.profile} · anthropic (api.example.com) · claude-opus-5-5`;
+      const direct = main && host.fault !== "runtime-long" && host.fault !== "runtime-rejected";
+      host.previewCount = (host.previewCount ?? 0) + 1;
+      return envelope({
+        source, target: body, source_label: label(source as MainRuntime), target_label: label(body as MainRuntime),
+        mode: direct ? "direct" : "summary", visible_messages: direct ? 3 : 19, has_existing_summary: !direct,
+        revision: "a".repeat(64), operation_id: String(host.previewCount).padStart(32, "0"),
+      });
+    }
+    if (action === "runtime/cancel" && method === "POST") {
+      if (!host.lastHandoff || host.lastHandoff.operation_id !== body.operation_id) return failure("Invalid operation", 409);
+      host.cancelledSwitch = host.lastHandoff.operation_id;
+      return envelope({ cancelled: true });
+    }
     if (action === "triggers") return envelope({ items: [{ id: "notification-1", title: "Build checks", on_fire: "Summarize the build results when the checks finish.", expires_at: "2099-11-12T10:00:00Z", state: host.cancelledNotifications?.has(id) ? "cancelled" : "pending" }] });
     if (action === "triggers/notification-1" && method === "DELETE") {
       (host.cancelledNotifications ??= new Set()).add(id);
@@ -1549,10 +1583,14 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       session.runtime.state = "running";
     }
     if (action === "runtime" && method === "POST" && body.agent === "zotigo") {
-      if (host.fault === "runtime-rejected")
-        return failure("Summary failed. Codex is still active.", 409, "conflict");
+      host.lastHandoff = (body as MainRuntime).handoff;
+      if (host.fault === "runtime-rejected") return failure("handoff_failed: provider", 409, "handoff_failed");
       session.runtime.runtime_switching = true;
       await host.runtimeSwitch;
+      if (host.lastHandoff && host.cancelledSwitch === host.lastHandoff.operation_id) {
+        session.runtime.runtime_switching = false;
+        return failure("handoff_cancelled: cancelled", 409, "handoff_cancelled");
+      }
       const profile = String(body.profile);
       session.runtime = { ...session.runtime, agent: "zotigo", model: undefined, reasoning_effort: undefined,
         profile, runtime_switching: false, context_usage: undefined };
@@ -1748,6 +1786,9 @@ export const preview = {
     const calls = hosts[key].updateCalls ?? [];
     hosts[key].updateCalls = [];
     return calls;
+  },
+  lastHandoff(key: "home" | "work") {
+    return hosts[key].lastHandoff;
   },
   holdRuntimeSwitch(key: "home" | "work") {
     const host = hosts[key];

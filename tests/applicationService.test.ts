@@ -6,12 +6,63 @@ import { once } from "node:events";
 import { createApplicationService, provisionalSessionTitle, type NativeServices } from "../backend/applicationService";
 import { getDaemonConfig, setDaemonBaseUrl } from "../backend/zotigod";
 import { createClientApi } from "../shared/clientApi";
+import { handoffTarget } from "../shared/runtimeSwitches";
 import { createSelectionStore } from "../shared/catalogSelection";
 
 function platform(overrides: Partial<NativeServices> = {}): NativeServices {
   const unexpected = async () => { throw new Error("Unexpected native operation"); };
   return { openPath: unexpected, openExternal: unexpected, downloadImage: unexpected, ...overrides };
 }
+
+test("runtime handoff preserves the chosen method through Desktop and Web RPC, including Main Agent", async () => {
+  const source = { agent: "zotigo", profile: "local" } as const;
+  const target = { agent: "codex", model: "model", reasoning_effort: "high" } as const;
+  const preview = {
+    mode: "summary", visible_messages: 12, has_existing_summary: true, revision: "rev", operation_id: "op",
+    source, target, source_label: "Local", target_label: "Codex",
+  };
+  const calls: unknown[] = [];
+  const daemon = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    calls.push([request.method, request.url, JSON.parse(Buffer.concat(chunks).toString())]);
+    if (request.url === "/sessions/a/runtime" || request.url === "/main-agent/settings") {
+      response.writeHead(409, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ code: "handoff_failed", message: "handoff_failed: provider" }));
+      return;
+    }
+    response.end(JSON.stringify({ code: "ok", data: request.url?.endsWith("/cancel") ? { cancelled: true } : preview }));
+  });
+  daemon.listen(0, "127.0.0.1");
+  await once(daemon, "listening");
+  const address = daemon.address();
+  assert.ok(address && typeof address !== "string");
+  const connection = { id: "handoff", name: "fixture", baseUrl: `http://127.0.0.1:${address.port}`, token: "" };
+  const service = createApplicationService(platform(), () => {});
+  const api = createClientApi({
+    invoke: async <T>(channel: string, ...args: unknown[]) => {
+      const result = await withConnection(connection, () => service.invoke(channel, JSON.parse(JSON.stringify(args))));
+      if (!result.ok) throw new Error(result.error);
+      return result.value as T;
+    },
+    onFileEvent: () => () => {}, onSessionEvent: () => () => {},
+  });
+  try {
+    const approved = handoffTarget(await api.previewSessionRuntime("a", target), "target");
+    await assert.rejects(api.switchSessionRuntime("a", approved), /handoff_failed: provider/);
+    await api.cancelSessionRuntime("a", "op");
+    const main = handoffTarget(await api.previewSessionRuntime("sess_main_agent", target), "source");
+    await assert.rejects(api.mainSettings({ switch_runtime: main }), /handoff_failed: provider/);
+    assert.deepEqual(calls, [
+      ["POST", "/sessions/a/runtime/preview", target], ["POST", "/sessions/a/runtime", approved],
+      ["POST", "/sessions/a/runtime/cancel", { operation_id: "op" }],
+      ["POST", "/sessions/sess_main_agent/runtime/preview", target], ["PATCH", "/main-agent/settings", { switch_runtime: main }],
+    ]);
+  } finally {
+    service.dispose();
+    daemon.close();
+  }
+});
 
 test("explicit settings destinations override the workbench host without changing its context", async () => {
   const fs = await import("node:fs/promises");

@@ -24,6 +24,35 @@ function boardDOM(context: TestContext) {
   return { dom, root };
 }
 
+test("task evidence separates the latest review, the original review and manual closure", async context => {
+  const { root } = boardDOM(context);
+  const created = new Date().toISOString();
+  const client: Pick<ClientApi, "mainOverview"> = {
+    async mainOverview(query) {
+      const task = { created, source: "turn", version: 1, goal: "Verify release" };
+      return {
+        tasks: { t: [{ ...task, id: "t", state: "active" }], done: [{ ...task, id: "done", version: 2, state: "closed" }] },
+        turns: [],
+        events: ["t", "done"].map(id => ({ id, task: id, version: 1, created, title: "Check build", review: {}, retries: 0,
+          state: "reviewed", verdict: "partial", summary: "Pending a tablet check", outcome: "turn_failed",
+          followup: { turn: "continued", through: 52, sequence: 50, batch: "batch2", finished: created, evidence: "Phone logs verified.",
+            previousVerdict: "needs_user", previousSummary: query?.view === "task" ? "Which device?" : undefined } })),
+      };
+    },
+  };
+  await act(async () => root.render(<MainTasks active client={client} onOpen={async () => {}} />));
+  const active = document.querySelector('.main-review[data-column="attention"]')!;
+  assert.ok(active.textContent?.includes(t("main.verdict.partial")));
+  assert.ok(active.textContent?.includes("Phone logs verified."));
+  assert.ok(!active.textContent?.includes(t("main.executionFailed")));
+  assert.equal(active.querySelector(".task-receipt time")?.getAttribute("datetime"), created);
+  const closed = document.querySelector('.main-review[data-column="closed"]')!;
+  assert.ok(closed.textContent?.includes(t("main.closedTask")));
+  assert.ok(!closed.textContent?.includes("Phone logs verified."));
+  await act(async () => active.querySelector<HTMLButtonElement>(".task-links button[aria-expanded]")!.click());
+  assert.ok(active.querySelector(".task-history")?.textContent?.includes("Which device?"));
+});
+
 test("expanded history refreshes old executions and partial costs without overlapping requests", async context => {
   const { dom, root } = boardDOM(context);
   let poll!: () => void;

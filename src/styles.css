@@ -3745,6 +3745,99 @@ p {
 
 .confirm-action-dialog::backdrop { background: rgb(0 0 0 / 0.52); }
 
+.handoff-options {
+  margin: 16px 0 0;
+  color-scheme: dark;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.handoff-options legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.handoff-options label {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px;
+  margin-bottom: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+.handoff-options label:hover { background: var(--border); }
+.handoff-options label:has(:checked) {
+  border-color: var(--color-border-focus);
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
+}
+.handoff-options label:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 1px; }
+.handoff-options input {
+  width: 15px;
+  min-height: 15px;
+  height: 15px;
+  margin: 2px 0;
+  padding: 0;
+  accent-color: var(--blue);
+  flex: none;
+  cursor: pointer;
+  outline: none;
+}
+.handoff-options strong { font-size: 13px; font-weight: 600; }
+.handoff-options small { display: block; margin-top: 3px; line-height: 1.45; color: var(--text-muted); font-size: 12px; }
+.handoff-progress { flex-wrap: wrap; color: var(--text-muted); overflow-wrap: anywhere; }
+.handoff-notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid var(--border-heavy);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.settings-card .handoff-progress { margin: 12px; }
+.settings-card .handoff-notice {
+  margin: 0;
+  padding: 0 17px 12px;
+  border: 0;
+  background: transparent;
+}
+.handoff-notice > svg { color: var(--orange); margin-top: 2px; }
+.handoff-notice details { margin-top: 8px; color: var(--text-muted); font-size: 12px; }
+.handoff-notice summary { cursor: pointer; }
+.handoff-recovery { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.handoff-recovery button {
+  min-height: 32px;
+  max-width: 100%;
+  border-color: var(--border-heavy);
+  background: transparent;
+}
+.handoff-recovery .handoff-reselect {
+  background: var(--gray-600);
+  border-color: var(--border);
+  font-weight: 500;
+}
+.handoff-recovery .handoff-reselect:hover:not(:disabled) { background: var(--gray-550); }
+.handoff-dismiss {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  margin: -5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+@media (max-width: 680px), (pointer: coarse) {
+  html[data-platform="web"] :is(.confirm-action-dialog, .handoff-notice, .handoff-progress) button,
+  html[data-platform="web"] .handoff-notice summary { min-height: 44px; min-width: 44px; }
+  html[data-platform="web"] .handoff-notice details { margin-top: 2px; }
+  html[data-platform="web"] .handoff-notice summary { line-height: 44px; }
+  html[data-platform="web"] .confirm-action-dialog { width: min(520px, calc(100vw - 24px)); padding: 16px; }
+}
+
 .rename-conversation-dialog {
   width: min(440px, calc(100vw - 48px));
   border: 1px solid var(--border);
