@@ -13,12 +13,13 @@ import { BottomSheet } from "../../components/BottomSheet";
 import { CompletionNotifications } from "../../components/CompletionNotifications";
 import { PolicyChoices } from "../../components/ComposerFrame";
 import { ConversationActions } from "../../components/ConversationActions";
-import { RuntimePicker, runtimeSwitchStep } from "../../components/RuntimePicker";
+import { RuntimePicker } from "../../components/RuntimePicker";
+import { useRuntimeSwitchStep, type Recovery } from "../../components/RuntimeHandoff";
 import { SubagentStack, SubagentTranscript, type SubagentContentProps } from "../../components/SubagentSheet";
 import { Action, Loading, Notice, errorText, space, styles } from "../../components/ui";
 import type { DaemonClient } from "../../core/client";
 
-export type OptionPane = "session" | "model" | "policy" | "context" | "notifications" | { id: string; round: number };
+export type OptionPane = Recovery | "session" | "model" | "policy" | "context" | "notifications" | { id: string; round: number };
 
 /**
  * The conversation's one sheet for rare actions: conversation actions, model,
@@ -220,22 +221,20 @@ export function ConversationOptions({
       />
     </>
   );
+  const failure = runtimeSwitches(client).snapshot().get(id);
+  const recovering = (pane === "retry" || pane === "reselect") && failure?.phase === "failed";
+  const step = useRuntimeSwitchStep({
+    id,
+    current: session?.agent === "codex" ? "Codex · " + modelValue : "Zotigo · " + (session?.profile || modelValue),
+    pending: recovering ? { ...failure, recovery: pane } : pane === "model" ? pending : undefined,
+    disabled: busy || running || !session || (!recovering && (!eligible || !switchReady)),
+    onBack: recovering ? onClose : () => setPending(undefined),
+    onClose,
+  });
   return (
     <BottomSheet
       anchorRef={anchorRef}
-      navigation={current === "model" ? {
-        step: pending && runtimeSwitchStep({
-          current: session?.agent === "codex" ? "Codex · " + modelValue : "Zotigo · " + (session?.profile || modelValue),
-          label: pending.label,
-          disabled: busy || !eligible || !switchReady,
-          onBack: () => setPending(undefined),
-          onConfirm: () => {
-            onClose();
-            void runtimeSwitches(client).run(id, pending.label, pending.target,
-              () => client.switchSessionRuntime(id, pending.target), () => client.session(id));
-          },
-        }),
-      } : undefined}
+      navigation={current === "model" || recovering ? { step } : undefined}
       visible={visible}
       scroll={current !== "model" && typeof current !== "object"}
       stack={current === "session" && <SubagentStack {...subagentProps} actions={actions} />}

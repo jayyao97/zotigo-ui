@@ -8,9 +8,10 @@ import ListChecks from "lucide-react-native/icons/list-checks";
 import Sparkles from "lucide-react-native/icons/sparkles";
 import { t } from "@zotigo/shared/i18n/index";
 import { initialMainChange, initialMainPicker, mainInboxControl, mainRuntimePicker, type MainSlot, type RuntimeOption } from "@zotigo/shared/mainRuntime";
-import { mainAccessOptions, type MainAccess, type MainRuntime, type MainSettingsChange } from "@zotigo/shared/mainAgent";
+import { mainAccessOptions, type MainAccess, type MainSettingsChange } from "@zotigo/shared/mainAgent";
 import { approvalPolicyLabel } from "@zotigo/shared/approvalPolicy";
-import { RuntimePicker, RuntimeSwitchError, runtimeSwitchStep } from "../../components/RuntimePicker";
+import { RuntimePicker } from "../../components/RuntimePicker";
+import { RuntimeSwitchCancel, RuntimeSwitchError, useRuntimeSwitchStep, type PendingSwitch } from "../../components/RuntimeHandoff";
 import { BottomSheet, ChoiceRow } from "../../components/BottomSheet";
 import { Action, IconButton, ListGroup, ListRow, Loading, Notice, Screen, Section, colors, space } from "../../components/ui";
 import type { Routes } from "../../navigation";
@@ -79,12 +80,15 @@ export function MainSettingsScreen() {
   const settingsColumn = useRef<View>(null);
   const [picker, choose] = useState<MainSlot>();
   const [access, setAccess] = useState<MainAccess>();
-  const [pending, setPending] = useState<{ label: string; target: MainRuntime }>();
+  const [pending, setPending] = useState<PendingSwitch>();
   const closePicker = () => {
     choose(undefined);
     setPending(undefined);
   };
   const data = settings.data;
+  useEffect(() => {
+    void switches.reconcile(mainSessionId, handoff, data?.current_runtime, () => client.session(mainSessionId));
+  }, [client, data?.current_runtime, handoff, switches]);
   const models = useCatalogLoad(useCallback(async () => {
     if (!data?.runtime_selection) return undefined;
     return (await client.modelCatalog()).agents.find(a => a.id === "codex")?.models ?? [];
@@ -97,13 +101,20 @@ export function MainSettingsScreen() {
       if (action.isCurrent()) await settings.refresh();
     }
   });
-  if (!data) return <Screen>{settings.error ? <>
+  const current = data && mainRuntimePicker(data, "initial", profiles.data?.profiles ?? [], models.data ?? []);
+  const step = useRuntimeSwitchStep({
+    id: mainSessionId, pending,
+    current: current?.label ?? "",
+    disabled: action.busy || switching || !data?.enabled || !data.current_runtime,
+    onBack: pending?.recovery ? closePicker : () => setPending(undefined),
+    onClose: closePicker,
+  });
+  if (!data || !current) return <Screen>{settings.error ? <>
     <Notice error text={settings.error} />
     <Action label={t("app.retry2")} onPress={settings.refresh} />
   </> : <Loading />}</Screen>;
   const labels = { initial: t("main.profile"), review: t("main.reviewProfile"), context: t("main.contextProfile") };
   const choices = (slot: MainSlot) => mainRuntimePicker(data, slot, profiles.data?.profiles ?? [], models.data ?? []);
-  const current = choices("initial");
   const initial = picker === "initial" && !current.switching && !data.current_profile
     ? initialMainPicker(data, models.data ?? []) : null;
   const catalogHint = data.runtime_selection && !models.data?.length
@@ -130,7 +141,11 @@ export function MainSettingsScreen() {
   return <Screen>
     {!!error && <Notice error text={error} />}
     {handoff?.phase === "failed" && (
-      <RuntimeSwitchError label={handoff.label} error={handoff.error} onDismiss={() => switches.dismiss(mainSessionId)} />
+      <RuntimeSwitchError state={handoff} disabled={action.busy || !data.enabled} onDismiss={() => switches.dismiss(mainSessionId)}
+        onRecover={recovery => {
+          choose("initial");
+          setPending({ ...handoff, recovery });
+        }} />
     )}
     {!!(settings.error || profiles.error || models.error) && <Action label={t("app.retry2")} onPress={() => {
       void profiles.refresh();
@@ -144,7 +159,8 @@ export function MainSettingsScreen() {
           {current.switching || data.current_profile ? <ListRow title={labels.initial} subtitle={current.label} /> : profile("initial")}
           {switching
             ? <ListRow title={t("runtime.switchingTo", { model: handoff.label })} titleLines={0}
-                right={<ActivityIndicator color={colors.muted} />} />
+                right={<ActivityIndicator color={colors.muted} />}
+                accessory={<RuntimeSwitchCancel id={mainSessionId} state={handoff} />} />
             : data.enabled && current.switching && current.options.length > 0 &&
               <ListRow title={t("main.switchRuntime")} titleLines={0} disabled={action.busy} onPress={() => choose("initial")} />}
         </ListGroup>
@@ -178,20 +194,7 @@ export function MainSettingsScreen() {
     </BottomSheet>}
     {picker && <BottomSheet visible scroll={!initial} anchorRef={settingsColumn} title={picker === "initial" && current.switching ? t("main.switchRuntime") : labels[picker]}
       onClose={closePicker}
-      navigation={{ step: pending && runtimeSwitchStep({
-        current: current.label, label: pending.label,
-        inbox: data.inbox_enabled,
-        followers: (!!data.context_enabled && !data.context_profile && !data.context_codex)
-          || (data.review_enabled && !data.review_profile && !data.review_codex),
-        disabled: action.busy || switching || !data.enabled || !current.switching,
-        onBack: () => setPending(undefined),
-        onConfirm: () => {
-          closePicker();
-          void switches.run(mainSessionId, pending.label, pending.target,
-            () => client.changeMainSettings({ switch_runtime: pending.target }),
-            async () => (await client.mainSettings()).current_runtime);
-        },
-      }) }}>
+      navigation={{ step }}>
       {initial ? <RuntimePicker agents={initial.agents} value={initial.value}
         profiles={profiles.data} profilesLoading={profiles.loading}
         defaultProfileLabel={t("main.defaultProfile")} disabled={action.busy || switching}

@@ -1,13 +1,15 @@
 import { useLocale } from "./i18n";
 import { t } from "../shared/i18n/index";
-import { useId, useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 
-export function ConfirmActionDialog({ title, description, action, busy, error, destructive = true, onCancel, onConfirm }: {
+export function ConfirmActionDialog({ title, description, action, busy, error, destructive = true, confirmDisabled, children, onCancel, onConfirm }: {
   title: string;
   description: string;
   action: string;
   destructive?: boolean;
   busy: boolean;
+  confirmDisabled?: boolean;
+  children?: ReactNode;
   error?: string | null;
   onCancel: () => void;
   onConfirm: () => void;
@@ -59,10 +61,11 @@ export function ConfirmActionDialog({ title, description, action, busy, error, d
     >
       <header><h2 id={titleID}>{title}</h2></header>
       <p id={descriptionID} className="archive-workspace-copy">{description}</p>
+      {children}
       {error && <p role="alert" className="dialog-error">{error}</p>}
       <footer>
         <button ref={cancel} type="button" className="dialog-cancel" disabled={busy} onClick={onCancel}>{t("app.cancel")}</button>
-        <button type="button" className={destructive ? "dialog-submit destructive" : "dialog-submit"} disabled={busy} onClick={onConfirm}>{busy ? t("confirmActionDialog.working") : action}</button>
+        <button type="button" className={destructive ? "dialog-submit destructive" : "dialog-submit"} disabled={busy || confirmDisabled} onClick={onConfirm}>{busy ? t("confirmActionDialog.working") : action}</button>
       </footer>
     </dialog>
   );

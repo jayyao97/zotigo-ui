@@ -1,5 +1,4 @@
 import Check from "lucide-react-native/icons/check";
-import X from "lucide-react-native/icons/x";
 import { stateLabel } from "@zotigo/shared/i18n/display";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
@@ -22,75 +21,7 @@ import {
 import { useDaemon } from "../platform/context";
 import { useModelFavorites } from "../platform/preferences";
 import { ChoiceRow } from "./BottomSheet";
-import { Action, colors, IconButton, ListGroup, Loading, Notice, space, styles, type } from "./ui";
-
-// Keep both steps in the same native Modal. Dismissing one presentation
-// while opening another can leave the confirmation unreachable on iOS.
-export function runtimeSwitchStep({
-  current, label, followers, inbox, disabled, onConfirm, onBack,
-}: {
-  current: string;
-  label: string;
-  followers?: boolean;
-  inbox?: boolean;
-  disabled: boolean;
-  onConfirm: () => void;
-  onBack: () => void;
-}) {
-  return {
-    title: t("main.switchRuntime"),
-    backLabel: t("mobile.backToModels"),
-    onBack,
-    action: <Action primary="toolbar" label={t("main.switchAction")} disabled={disabled} onPress={onConfirm} />,
-    content: <>
-      <ListGroup>
-        <RuntimeRow title={t("mobile.runtimeCurrent")} value={current} />
-        <RuntimeRow title={t("mobile.runtimeTarget")} value={label} target />
-      </ListGroup>
-      <Text style={[styles.muted, { paddingHorizontal: space.xs }]}>
-        {t("mobile.runtimeSummary")}{followers ? " " + t("mobile.runtimeFollowers") : ""}
-        {inbox ? " " + t("main.inboxSwitch") : ""}
-      </Text>
-    </>,
-  };
-}
-
-function RuntimeRow({ title, value, target }: { title: string; value: string; target?: boolean }) {
-  const { fontScale, width } = useWindowDimensions();
-  const stacked = width < 360 || fontScale > 1.15;
-  return (
-    <View accessible style={{
-      flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "center",
-      gap: stacked ? space.xs : space.md, paddingHorizontal: space.lg, paddingVertical: space.md,
-    }}>
-      <Text style={[styles.muted, type.callout]}>{title}</Text>
-      <Text style={[styles.text, !stacked && { flex: 1, textAlign: "right" }, target && { fontWeight: "600" }]}>
-        {value}
-      </Text>
-    </View>
-  );
-}
-
-export function RuntimeSwitchError({ label, error, onDismiss }: {
-  label: string;
-  error: string;
-  onDismiss: () => void;
-}) {
-  useLocale();
-  return (
-    <ListGroup>
-      <View style={{
-        flexDirection: "row", alignItems: "flex-start", paddingLeft: space.lg,
-        paddingRight: space.xs, paddingVertical: space.xs, gap: space.sm,
-      }}>
-        <View style={{ flex: 1 }}>
-          <Notice error text={t("runtime.switchFailed", { model: label, error })} />
-        </View>
-        <IconButton icon={X} color={colors.muted} label={t("app.dismiss")} onPress={onDismiss} />
-      </View>
-    </ListGroup>
-  );
-}
+import { Action, colors, Loading, Notice, space, styles } from "./ui";
 
 export function RuntimePicker({
   agents,

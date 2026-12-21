@@ -32,6 +32,8 @@ export {
   changeSessionApprovalPolicy,
   submitSessionApproval,
   submitSessionInteraction,
+  previewSessionRuntime,
+  cancelSessionRuntime,
   switchSessionRuntime,
   changeSessionCodexSettings,
   getSession,

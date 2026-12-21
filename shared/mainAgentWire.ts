@@ -1,4 +1,5 @@
 import { reviewStates, type MainEvent, type MainSettings, type MainRuntime, type MainOverview } from "./mainAgent";
+import type { HandoffPreview } from "./runtimeSwitches";
 import { expectBoolean, expectArray, expectNumber, expectOptionalBoolean, expectOptionalNumber, expectOptionalString, expectRecord, expectString } from "./daemonValidation";
 
 function usage(value: unknown) {
@@ -142,6 +143,65 @@ export function parseSessionRuntime(value: unknown): MainRuntime {
   throw new Error("Unknown session runtime");
 }
 
+function required(value: unknown, name: string) {
+  const field = expectString(value, name);
+  if (!field.trim()) throw new Error(`Missing ${name}`);
+  return field;
+}
+
+export function parseRuntimeSwitch(value: unknown): MainRuntime {
+  const runtime = parseSessionRuntime(value);
+  const input = expectRecord(value, "runtime switch");
+  if (input.handoff === undefined) return runtime;
+  const choice = expectRecord(input.handoff, "handoff");
+  const strategy = choice.strategy;
+  if (strategy !== "source" && strategy !== "target" && strategy !== "existing_context" && strategy !== "direct") {
+    throw new Error("Invalid handoff strategy");
+  }
+  return { ...runtime, handoff: {
+    strategy,
+    operation_id: required(choice.operation_id, "handoff operation"),
+    revision: required(choice.revision, "handoff revision"),
+  } };
+}
+
+export function parseHandoffPreview(value: unknown): HandoffPreview {
+  const data = expectRecord(value, "handoff preview");
+  const mode = data.mode;
+  if (mode !== "direct" && mode !== "summary") throw new Error("Invalid handoff mode");
+  const count = expectNumber(data.visible_messages, "visible messages");
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid visible message count");
+  // A legacy session can lack model metadata. Only the destination must
+  // be complete to recover without invoking the original provider.
+  const source = expectRecord(data.source, "handoff source");
+  const target = parseSessionRuntime(data.target);
+  if (target.agent === "codex") {
+    required(target.model, "target model");
+    required(target.reasoning_effort, "target reasoning effort");
+  } else required(target.profile, "target profile");
+  let background: HandoffPreview["background"];
+  if (data.background !== undefined) {
+    const scope = expectRecord(data.background, "background handoff");
+    const summaries = expectBoolean(scope.summaries, "summary follower");
+    const reviews = expectBoolean(scope.reviews, "review follower");
+    const reminders = expectBoolean(scope.reminders, "reminder follower");
+    background = { summaries, reviews, reminders };
+    if (summaries || reviews || reminders) background.label = required(scope.label, "background recipient");
+  }
+  return {
+    ...(background && { background }),
+    mode,
+    visible_messages: count,
+    has_existing_summary: expectBoolean(data.has_existing_summary, "existing summary"),
+    operation_id: required(data.operation_id, "handoff operation"),
+    revision: required(data.revision, "handoff revision"),
+    source_label: required(data.source_label, "source label"),
+    target_label: required(data.target_label, "target label"),
+    source: parseSessionRuntime({ profile: "", model: "", reasoning_effort: "", ...source }),
+    target,
+  };
+}
+
 export function parseMainSettings(value: unknown): MainSettings {
   const data = expectRecord(value, "main agent settings");
   return {
@@ -154,6 +214,9 @@ export function parseMainSettings(value: unknown): MainSettings {
     } : {}),
     ...(data.default_dispatch_notify === undefined ? {} : {
       default_dispatch_notify: expectBoolean(data.default_dispatch_notify, "default dispatch reports"),
+    }),
+    ...(data.runtime_handoff_choice === undefined ? {} : {
+      runtime_handoff_choice: expectBoolean(data.runtime_handoff_choice, "runtime handoff choice"),
     }),
     ...(data.runtime_selection === undefined ? {} : {
       runtime_selection: expectBoolean(data.runtime_selection, "runtime selection"),

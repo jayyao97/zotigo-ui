@@ -1,13 +1,14 @@
 import { mainLaunchKey, prefersMainLaunch } from "./app/mainLaunch";
 import { mainSessionId, runtimeSwitches } from "../shared/runtimeSwitches";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { mainAccessOptions, type MainAccess, type MainSettings, type MainSettingsChange } from "../shared/mainAgent";
+import { mainAccessOptions, type MainAccess, type MainRuntime, type MainSettings, type MainSettingsChange } from "../shared/mainAgent";
 import { approvalPolicyLabel } from "../shared/approvalPolicy";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
+import { RuntimeHandoffDialog, RuntimeHandoffStatus, type SwitchRequest } from "./RuntimeHandoff";
 import { RuntimeSettingsPicker } from "./conversation/ConversationComposer";
 import { useSavedModelFavorites, type ModelFavorite } from "./modelFavorites";
 import { compatibleReasoningEffort } from "../shared/modelSelection";
-import { initialMainChange, initialMainPicker, mainInboxControl, mainRuntimePicker, type MainSlot, type RuntimeOption } from "../shared/mainRuntime";
+import { initialMainChange, initialMainPicker, mainInboxControl, mainRuntimePicker, type MainSlot } from "../shared/mainRuntime";
 import type { AgentCatalogEntry, AgentModel, RuntimeProfile } from "../shared/zotigod";
 import { t } from "../shared/i18n/index";
 import { errorMessage } from "./app/appHelpers";
@@ -24,13 +25,16 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
   const accessHelp = t(access === "bypass_permissions" ? "main.fullHelp" : "main.autoHelp");
   const [catalogReady, setCatalogReady] = useState(false);
   const [models, setModels] = useState<AgentModel[]>([]);
-  const [pending, setPending] = useState<RuntimeOption>();
+  const [pending, setPending] = useState<SwitchRequest>();
   const [profiles, setProfiles] = useState<RuntimeProfile[]>([]);
   const [error, setError] = useState("");
   const [saving, setBusy] = useState(false);
   const switches = runtimeSwitches(api);
   const handoff = useSyncExternalStore(switches.subscribe, switches.snapshot).get(mainSessionId);
   const switching = handoff?.phase === "running";
+  useEffect(() => {
+    void switches.reconcile(mainSessionId, handoff, settings?.current_runtime, () => api.getSession(mainSessionId));
+  }, [api, handoff, settings?.current_runtime, switches]);
   const busy = saving || switching;
   const [launch, setLaunch] = useState(() => prefersMainLaunch(hostId));
   useEffect(() => {
@@ -73,11 +77,11 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
     finally { setBusy(false); }
   }
 
-  function confirmSwitch(option: RuntimeOption) {
+  function confirmSwitch(target: MainRuntime) {
     setPending(undefined);
-    if (!("switch_runtime" in option.change)) return;
-    void switches.run(mainSessionId, option.label, option.change.switch_runtime,
-      () => api.mainSettings(option.change), async () => (await api.mainSettings()).current_runtime);
+    if (!pending || busy || !settings?.enabled) return;
+    void switches.run(mainSessionId, pending.label, target,
+      () => api.mainSettings({ switch_runtime: target }), async () => (await api.mainSettings()).current_runtime);
   }
 
   function initialPicker(data: MainSettings) {
@@ -112,7 +116,10 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
     return <select className="main-model-select" aria-label={title} title={label} value={selected} disabled={busy}
       onChange={e => {
         const option = options[Number(e.target.value)];
-        if (switching) { setError(""); setPending(option); }
+        if (switching && "switch_runtime" in option.change) {
+          setError("");
+          setPending({ id: mainSessionId, label: option.label, target: option.change.switch_runtime, choice: !!settings.runtime_handoff_choice });
+        }
         else void save(option.change);
       }}>
       {selected < 0 && <option disabled value={-1}>{switching ? t("main.switchRuntime") : label}</option>}
@@ -123,7 +130,7 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
   const current = settings && (settings.current_runtime || settings.current_profile)
     ? mainRuntimePicker(settings, "initial", profiles, models) : null;
   const inbox = settings && mainInboxControl(settings);
-  const switchHelp = t("main.switchHelp") + (settings?.inbox_enabled ? " " + t("main.inboxSwitch") : "");
+  const switchHelp = t(settings?.runtime_handoff_choice ? "handoff.settingsHelp" : "main.switchHelp") + (settings?.inbox_enabled ? " " + t("main.inboxSwitch") : "");
   const catalogHint = settings?.runtime_selection && models.length === 0
     ? t(catalogReady ? "main.codexUnavailable" : "main.codexLoading") : "";
   return <>
@@ -133,13 +140,8 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
       action={t("main.enableWithAccess", { access: approvalPolicyLabel(access) })} busy={busy} error={error}
       onCancel={() => setConfirmAccess(false)}
       onConfirm={() => { setConfirmAccess(false); void save({ enabled: true, initial_approval_policy: access }); }} />}
-    {pending && <ConfirmActionDialog destructive={false} title={t("main.switchTitle", { model: pending.label })}
-      description={switchHelp} action={t("main.switchAction")} busy={busy} error={error}
-      onCancel={() => { setPending(undefined); setError(""); }} onConfirm={() => confirmSwitch(pending)} />}
-    {handoff?.phase === "failed" && <div className="message-delivery" role="alert">
-      <span>{t("runtime.switchFailed", { model: handoff.label, error: handoff.error })}</span>
-      <button type="button" onClick={() => switches.dismiss(mainSessionId)}>{t("app.dismiss")}</button>
-    </div>}
+    {pending && <RuntimeHandoffDialog request={pending} inbox={settings?.inbox_enabled} disabled={busy || !settings?.enabled}
+      onClose={() => setPending(undefined)} onConfirm={confirmSwitch} />}
     {error && !pending && <p role="alert">{error}</p>}
     {!settings && !error && <p>{t("activity.loading")}</p>}
     {settings && <section className="settings-section">
@@ -180,9 +182,10 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
         </div>}
         {settings.enabled && current?.switching && current.options.length > 0 && <label className="settings-row">
           <span><strong>{t("main.switchRuntime")}</strong><small>{switchHelp}</small></span>
-          {switching ? <span role="status">{t("runtime.switchingTo", { model: handoff.label })}</span>
-            : profile("initial", t("main.switchRuntime"))}
+          {profile("initial", t("main.switchRuntime"))}
         </label>}
+        {handoff && <RuntimeHandoffStatus id={mainSessionId} state={handoff}
+          recover={settings.enabled && !busy && settings.runtime_handoff_choice ? setPending : undefined} />}
         {settings.context_enabled !== undefined && <>
           <label className="settings-row">
             <span><strong>{t("main.contextEnable")}</strong><small>{t("main.contextHelp")}</small></span>

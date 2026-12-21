@@ -2,7 +2,9 @@ import type { TokenUsage } from "./zotigod";
 import { addDays } from "./usageModel";
 
 export interface MainCodex { model: string; reasoning_effort: string }
-export type MainRuntime = { agent: "codex" } & MainCodex | { agent: "zotigo"; profile: string };
+export type MainRuntime = ({ agent: "codex" } & MainCodex | { agent: "zotigo"; profile: string }) & {
+  handoff?: import("./runtimeSwitches").HandoffChoice;
+};
 
 export interface MainSettings {
   inbox_supported?: boolean;
@@ -10,6 +12,7 @@ export interface MainSettings {
   default_dispatch_notify?: boolean;
   choose_initial_approval?: boolean;
   runtime_selection?: boolean;
+  runtime_handoff_choice?: boolean;
   current_runtime?: MainRuntime;
   initial_codex?: MainCodex;
   review_codex?: MainCodex;
@@ -24,7 +27,7 @@ export interface MainSettings {
 }
 export const mainAccessOptions = ["bypass_permissions", "auto"] as const;
 export type MainAccess = typeof mainAccessOptions[number];
-export type MainSettingsChange = Partial<Omit<MainSettings, "inbox_supported" | "default_dispatch_notify" | "choose_initial_approval" | "current_profile" | "runtime_selection" | "current_runtime">>
+export type MainSettingsChange = Partial<Omit<MainSettings, "inbox_supported" | "default_dispatch_notify" | "choose_initial_approval" | "current_profile" | "runtime_selection" | "runtime_handoff_choice" | "current_runtime">>
   | { enabled: true; initial_approval_policy: MainAccess }
   | { switch_runtime: MainRuntime };
 

@@ -11,7 +11,8 @@ import { loadSessionIntoState, mergeSessionPage, mergeCatalogStructure } from ".
 import { discardUsageCache } from "./usage/useUsageData";
 import { observeLongTasks, traceInteraction, traceNextPaint } from "./performanceDiagnostics";
 import { runtimeSwitches, mainSessionId } from "../shared/runtimeSwitches";
-import { CalendarClock, LayoutGrid, LoaderCircle } from "lucide-react";
+import { CalendarClock, LayoutGrid } from "lucide-react";
+import { RuntimeHandoffDialog, RuntimeHandoffStatus, type SwitchRequest } from "./RuntimeHandoff";
 import { WorkspacePanelHome } from "./WorkspacePanelHome";
 import { PendingInteractionNotice } from "./conversation/PendingInteractionNotice";
 import { useLocale } from "./i18n";
@@ -586,7 +587,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   // Null until known; Desktop only suggests titles itself for daemons that do not name sessions.
   const [mainEnabled, setMainEnabled] = useState<boolean | null>(null);
   const [supportsSwitch, setSupportsSwitch] = useState(false);
-  const [pendingSwitch, setPendingSwitch] = useState<{ id: string; choice: ModelFavorite }>();
+  const [supportsHandoff, setSupportsHandoff] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<SwitchRequest>();
   const switches = runtimeSwitches(client);
   const handoffs = useSyncExternalStore(switches.subscribe, switches.snapshot);
   const [mainConfigurable, setMainConfigurable] = useState(false);
@@ -848,7 +850,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     if (selectedSession) {
       if (favorite.agent !== selectedAgent) {
         if (allowSwitch) {
-          setPendingSwitch({ id: selectedSession.id, choice: favorite });
+          setPendingSwitch({ id: selectedSession.id, choice: supportsHandoff, ...runtimeTarget(favorite) });
         }
         return;
       }
@@ -1108,9 +1110,17 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const selectedActiveTurnId = selectedActiveTurn?.turn?.id ?? null;
   const hasActiveTurn = sessionAllowsActiveTurn(selectedSession?.state) && selectedActiveTurn !== null;
   const handoff = selectedBinding && handoffs.get(selectedBinding.daemon_session_id);
+  useEffect(() => {
+    if (!selectedSession || !handoff) return;
+    const id = selectedSession.id;
+    void switches.reconcile(id, handoff, selectedSession, () => client.getSession(id));
+  }, [selectedSession, handoff, switches, client]);
   const switching = handoff?.phase === "running" || !!selectedSession?.runtime_switching;
-  const allowSwitch = !switching && supportsSwitch && !!selectedConversation?.workspace_id && !hasActiveTurn &&
-    canSwitchSession(selectedSession) && (selectedAgent === "codex" ? !profilesUnavailable : !!codexModels.length);
+  // A failed transfer already has a target. Its new preview should not depend
+  // on reloading the entire model catalog.
+  const allowHandoff = !switching && !hasActiveTurn && (isMainSession ? !!mainEnabled :
+    supportsSwitch && !!selectedConversation?.workspace_id && canSwitchSession(selectedSession));
+  const allowSwitch = !isMainSession && allowHandoff && (selectedAgent === "codex" ? !profilesUnavailable : !!codexModels.length);
   useEffect(() => { setPendingSwitch(undefined); }, [clientScope, selectedSession?.id]);
   const timelineItems = useMemo(
     () => orderDisplayInputs(anchorPromptTimeline([
@@ -1310,6 +1320,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           if (!live || lookup !== featureLookup) return;
           setDaemonNamesSessions(features.includes("session_titles"));
           setSupportsSwitch(features.includes("session_runtime_switch"));
+          setSupportsHandoff(features.includes("runtime_handoff_choice"));
           setMainConfigurable(features.includes("main_agent_settings"));
           setMainEnabled(features.includes("main_agent"));
           launchMain("features", features.includes("main_agent"));
@@ -2429,15 +2440,15 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     rememberModelSelection({ agent: "codex", model: modelId, reasoningEffort: compatibleReasoningEffort(model?.supported_reasoning_efforts ?? [], draftCodexReasoningEffort) });
   }
 
-  async function confirmRuntimeSwitch() {
+  async function confirmRuntimeSwitch(target: SwitchRequest["target"]) {
     setPendingSwitch(undefined);
-    if (!pendingSwitch || pendingSwitch.id !== selectedSession?.id || !allowSwitch) return;
-    const { id, choice } = pendingSwitch;
-    const { target, label } = runtimeTarget(choice);
+    if (!pendingSwitch || pendingSwitch.id !== selectedSession?.id || !allowHandoff) return;
+    const { id, label } = pendingSwitch;
     if (searchWindow) closeSearchWindow();
     setStickToBottom(true);
     scheduleConversationScrollToBottom();
     await switches.run(id, label, target, async () => {
+      if (id === mainSessionId) return client.mainSettings({ switch_runtime: target });
       const updated = await client.switchSessionRuntime(id, target);
       setSessions(current => upsertSession(current, updated));
     }, async () => {
@@ -4017,17 +4028,10 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                 runtimeAvailable={true}
               />
             )}
-            {selectedBinding && !searchWindow && (switching ? (
-              <div className="timeline-divider" role="status">
-                <LoaderCircle className="attachment-spinner" size={15} aria-hidden />
-                <span>{handoff ? t("runtime.switchingTo", { model: handoff.label }) : t("runtime.switching")}</span>
-              </div>
-            ) : handoff?.phase === "failed" && (
-              <div className="message-delivery" role="alert">
-                <span>{t("runtime.switchFailed", { model: handoff.label, error: handoff.error })}</span>
-                <button type="button" onClick={() => switches.dismiss(selectedBinding.daemon_session_id)}>{t("app.dismiss")}</button>
-              </div>
-            ))}
+            {selectedBinding && !searchWindow && (switching || handoff) && <RuntimeHandoffStatus
+              id={selectedBinding.daemon_session_id} state={handoff ?? undefined}
+              remoteRunning={selectedSession?.runtime_switching}
+              recover={supportsHandoff && allowHandoff ? setPendingSwitch : undefined} />}
           </article>
         </div>
 
@@ -4387,10 +4391,9 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         />
       )}
 
-      {pendingSwitch && pendingSwitch.id === selectedSession?.id && <ConfirmActionDialog destructive={false}
-        title={t("main.switchTitle", { model: runtimeTarget(pendingSwitch.choice).label })}
-        description={t("runtime.switchHelp")} action={t("main.switchAction")} busy={false}
-        onCancel={() => setPendingSwitch(undefined)} onConfirm={() => void confirmRuntimeSwitch()} />}
+      {pendingSwitch && pendingSwitch.id === selectedSession?.id && <RuntimeHandoffDialog
+        request={pendingSwitch} disabled={!allowHandoff}
+        onClose={() => setPendingSwitch(undefined)} onConfirm={confirmRuntimeSwitch} />}
       {archiveTarget && <ConfirmActionDialog title={t("app.archive2", { p0: archiveTarget.title })} description={t("app.historyIsKeptAnyChannelBindingWillBe") + " " + t("archives.hint")} action={t("app.archiveSessionAction")} busy={archivingSession} error={sidebarActionError} onCancel={() => setArchiveTarget(null)} onConfirm={() => void confirmArchiveSession()} />}
 
       {removeSourceTarget && (

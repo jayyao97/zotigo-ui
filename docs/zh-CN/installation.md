@@ -6,7 +6,7 @@
 
 如需主助手提醒其他会话中的重要进展，请更新客户端和 daemon。连接旧主机时不显示此开关。先打开一次主会话并开启自动摘要，再单独开启提醒。
 
-切换运行时或让主助手使用 Codex 需更新客户端和 daemon，并在 daemon 所在主机上安装和登录 Codex。旧主机保留原有的 Profile 选项。两端更新后，重新打开会话时也能看到正在进行的交接。
+切换运行时或让主助手使用 Codex 需更新客户端和 daemon，并在 daemon 所在主机上安装和登录 Codex。旧主机保留原有的 Profile 选项。两端更新后，重新打开会话时也能看到正在进行的交接。 选择交接方式和取消进行中的交接需要 daemon 支持 `runtime_handoff_choice`。仅支持 `session_runtime_switch` 的主机沿用原确认流程，长对话由当前模型生成摘要。
 
 UI 安装器构建 Desktop（默认）或 Web，并通过运行 daemon 仓库自身的安装器来安装匹配的本地 `zotigod`。两种客户端也都可以连接已保存的远程 daemon；参见 [主机](usage.md#主机)。
 

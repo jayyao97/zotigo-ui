@@ -1,5 +1,5 @@
 import type { MainQuery, MainRuntime, MainSettingsChange } from "@zotigo/shared/mainAgent";
-import { parseMainOverview, parseMainSettings } from "@zotigo/shared/mainAgentWire";
+import { parseMainOverview, parseMainSettings, parseHandoffPreview } from "@zotigo/shared/mainAgentWire";
 import { expectRecord, expectString } from "@zotigo/shared/daemonValidation";
 import { readArchives, restorePath, type ArchivePage, type RestoreStep } from "@zotigo/shared/archives";
 import { t } from "@zotigo/shared/i18n/index";
@@ -152,6 +152,7 @@ export class DaemonClient {
   }
   private catalogChanged(method: string, path: string) {
     if (method === "GET") return;
+    if (/\/runtime\/(preview|cancel)$/.test(path)) return;
     // Read-state and title suggestions change nothing in the list; files,
     // channels and settings are not part of it.
     if (!/^\/(sessions|projects|workspaces|catalog|repositories|main-agent)(\/|$|\?)/.test(path)) return;
@@ -453,6 +454,14 @@ export class DaemonClient {
     );
     return sessions.some(item => sessionId(item) === id && !!item.organization?.workspace_id);
   }
+  supportsRuntimeHandoff = async (signal?: AbortSignal) =>
+    !!(await this.health(signal)).features?.includes("runtime_handoff_choice");
+  previewSessionRuntime = async (id: string, target: MainRuntime) =>
+    parseHandoffPreview(await this.request(`/sessions/${enc(id)}/runtime/preview`, "POST", target, undefined, 15000));
+  cancelSessionRuntime = async (id: string, operationId: string): Promise<void> => {
+    const result = await this.request(`/sessions/${enc(id)}/runtime/cancel`, "POST", { operation_id: operationId }, undefined, 15000);
+    if (expectRecord(result, "cancel runtime switch").cancelled !== true) throw new Error("Cancellation unconfirmed");
+  };
   switchSessionRuntime = (id: string, target: MainRuntime) =>
     this.request<D.ZotigoSession>(`/sessions/${enc(id)}/runtime`, "POST", target, undefined, 105000);
   changeMainSettings = async (change: MainSettingsChange) =>

@@ -25,6 +25,10 @@ __ZOTIGO_PREVIEW__.disconnect("home"); // close current SSE to exercise reconnec
 __ZOTIGO_PREVIEW__.fault("home", "none"); // recover
 __ZOTIGO_PREVIEW__.fault("home", "save-conflict"); // save preserves editor draft
 __ZOTIGO_PREVIEW__.fault("home", "unauthorized");
+__ZOTIGO_PREVIEW__.fault("home", "runtime-long"); // offer all three handoff methods in Main Agent
+__ZOTIGO_PREVIEW__.fault("home", "runtime-preview-failed"); // disable Switch until a fresh preview
+__ZOTIGO_PREVIEW__.fault("home", "runtime-rejected"); // show summary failure and recovery actions
+__ZOTIGO_PREVIEW__.lastHandoff("home"); // method, revision and operation ID from the last explicit switch
 __ZOTIGO_PREVIEW__.fault("home", "send-rejected"); // HTTP 400 preserves editable draft
 __ZOTIGO_PREVIEW__.snapshot("home").lastSubmission; // exact body / request ID / accepted status
 ```

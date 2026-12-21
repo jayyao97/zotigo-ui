@@ -1,7 +1,40 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DaemonClient } from "../src/core/client";
+import { handoffTarget } from "@zotigo/shared/runtimeSwitches";
 const json = (data: unknown) => Response.json({ code: "ok", data });
+
+test("mobile handoff checks capabilities and sends one approved request without automatic retry", async () => {
+  const target = { agent: "zotigo", profile: "local" } as const;
+  const calls: unknown[] = [];
+  let supported = false;
+  const client = new DaemonClient(
+    { id: "h", name: "H", baseUrl: "https://h.test", token: "" },
+    async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path === "/health") return json({ features: supported ? ["runtime_handoff_choice"] : [] });
+      calls.push([init?.method, path, JSON.parse(String(init?.body))]);
+      if (path.endsWith("/preview")) return json({
+        mode: "summary", visible_messages: 13, has_existing_summary: false, revision: "rev", operation_id: "op",
+        source: { agent: "codex", model: "model", reasoning_effort: "high" }, target,
+        source_label: "Codex", target_label: "Local",
+      });
+      if (path.endsWith("/cancel")) return json({ cancelled: true });
+      return Response.json({ code: "handoff_changed", message: "handoff_changed: refresh" }, { status: 409 });
+    },
+  );
+  assert.equal(await client.supportsRuntimeHandoff(), false);
+  supported = true;
+  assert.equal(await client.supportsRuntimeHandoff(), true);
+  const approved = handoffTarget(await client.previewSessionRuntime("a", target), "existing_context");
+  await assert.rejects(client.switchSessionRuntime("a", approved), /handoff_changed/);
+  await client.cancelSessionRuntime("a", "op");
+  assert.deepEqual(calls, [
+    ["POST", "/sessions/a/runtime/preview", target], ["POST", "/sessions/a/runtime", approved],
+    ["POST", "/sessions/a/runtime/cancel", { operation_id: "op" }],
+  ]);
+  client.dispose();
+});
 
 test("model catalog automatically prepares empty discovery, caches per connection and refreshes explicitly", async () => {
   let prepares = 0;

@@ -6,7 +6,7 @@ The [Main Agent preview](usage.md#main-agent-preview) requires a compatible daem
 
 For optional reminders about activity in other conversations, update both the client and daemon. Older hosts hide the switch. Open the main conversation once and enable automatic summaries before turning reminders on.
 
-To switch runtimes or use Codex for Main Agent, update both the client and the daemon. Install and sign into Codex on the daemon host. Older hosts keep the profile picker. Update both ends to see ongoing handoffs when reopening a conversation.
+To switch runtimes or use Codex for Main Agent, update both the client and the daemon. Install and sign into Codex on the daemon host. Older hosts keep the profile picker. Update both ends to see ongoing handoffs when reopening a conversation. Choosing who summarizes and cancelling an active transfer require a daemon advertising `runtime_handoff_choice`. Hosts with only `session_runtime_switch` retain the original confirmation and current-model summary.
 
 The UI installer builds Desktop (default) or Web, and installs the matching local `zotigod` by running the daemon repository's own installer. Both clients can also connect to saved remote daemons; see [Hosts](usage.md#hosts).
 
