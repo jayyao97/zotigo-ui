@@ -9,7 +9,7 @@ import Archive from "lucide-react-native/icons/archive";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import { t } from "@zotigo/shared/i18n/index";
-import { boardColumn, mainQuery, mainUsageRows, mainUsageSum, taskCards, taskStatusKey,
+import { mainQuery, mainUsageRows, mainUsageSum, taskCards, taskHighlight, taskStatusKey,
   type MainQuery, type TaskCard } from "@zotigo/shared/mainAgent";
 import { addDays, formatLongDate, systemTimeZone, todayIn } from "@zotigo/shared/usageModel";
 import { Action, EmptyState, IconButton, ListGroup, ListRow, Loading, Notice, Screen, Section, Segmented,
@@ -55,7 +55,8 @@ const taskIcons = { attention: CircleAlert, progress: Clock, results: ClipboardL
 function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; toggle: () => void }) {
   const nav = useNavigation<NativeStackNavigationProp<Routes>>();
   const current = card.current;
-  const event = card.events.find(e => boardColumn(e) === card.column) ?? card.events[0];
+  const locale = useLocale();
+  const event = taskHighlight(card);
   const title = current?.goal || event?.title || t("main.details");
   const status = !event ? t(current?.state === "active" ? "main.awaiting" :
     current?.state === "closed" ? "main.closedTask" : "main.state.cancelled")
@@ -67,8 +68,16 @@ function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; t
       {!!current?.acceptance && <Section title={t("main.criteria")}><Text selectable style={styles.text}>{current.acceptance}</Text></Section>}
       {card.events.map(item => <View key={item.id} style={{ gap: space.sm }}>
         {(item.title !== title || card.events.length > 1) && <Text style={styles.muted}>{item.title} · {t(taskStatusKey(item))}</Text>}
-        {!!item.handoff && <Text selectable style={styles.text}>{item.handoff}</Text>}
+        {item.followup && <Text style={styles.muted}>{t("main.followup", { time: new Date(item.followup.finished).toLocaleString(locale) })}</Text>}
         {!!item.summary && <Text selectable style={styles.text}>{item.summary}</Text>}
+        {item.followup && <>
+          <Text style={styles.muted}>{t("main.followupEvidence")}</Text>
+          <Text selectable style={styles.text}>{item.followup.evidence}</Text>
+          {item.followup.previousVerdict && <Text style={styles.muted}>
+            {t("main.initialReview")} · {t(`main.verdict.${item.followup.previousVerdict}`)}
+          </Text>}
+        </>}
+        {!!item.handoff && <Text selectable style={styles.text}>{item.handoff}</Text>}
         {item.state === "recorded" && item.error === "policy" ? <Notice text={t("main.policyRecorded")} />
           : !!item.error && <Notice error text={item.error} />}
         {!!item.target && <Action block label={t("main.openTarget", { title: item.title })}

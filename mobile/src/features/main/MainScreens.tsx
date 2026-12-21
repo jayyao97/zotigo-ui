@@ -175,7 +175,8 @@ export function MainSettingsScreen() {
       {inbox && <Section footer={inbox.help}>
         <ListGroup>{toggle("inbox_enabled", t("main.inboxEnable"), inbox.disabled)}</ListGroup>
       </Section>}
-      <Section footer={t(data.default_dispatch_notify ? "main.reviewHelp" : "main.reviewHelpLegacy") + " " + t("main.reviewProfileHelp")}>
+      <Section footer={t(data.task_followup_review ? "main.reviewHelpFollowup"
+        : data.default_dispatch_notify ? "main.reviewHelp" : "main.reviewHelpLegacy") + " " + t("main.reviewProfileHelp")}>
         <ListGroup>{toggle("review_enabled", t("main.reviewEnable"))}{profile("review")}</ListGroup>
       </Section>
     </View>

@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mainRuntimePicker } from "../shared/mainRuntime";
 import { parseMainSettings, parseMainOverview } from "../backend/daemon/mainAgent";
-import { taskStatusKey, boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, type MainEvent } from "../shared/mainAgent";
+import { taskStatusKey, boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, taskHighlight, type MainEvent } from "../shared/mainAgent";
 
 test("older daemons do not advertise an initial access choice", () => {
   const data = { enabled: false, current_profile: "", initial_profile: "", review_enabled: false, review_profile: "" };
   assert.equal(parseMainSettings(data).choose_initial_approval, undefined);
   assert.equal(parseMainSettings(data).default_dispatch_notify, undefined);
+  assert.equal(parseMainSettings(data).task_followup_review, undefined);
+  assert.equal(parseMainSettings({ ...data, task_followup_review: true }).task_followup_review, true);
+  assert.throws(() => parseMainSettings({ ...data, task_followup_review: "true" }));
   assert.equal(parseMainSettings({ ...data, default_dispatch_notify: true }).default_dispatch_notify, true);
   assert.equal(parseMainSettings({ ...data, choose_initial_approval: true }).choose_initial_approval, true);
   assert.throws(() => parseMainSettings({ ...data, choose_initial_approval: "true" }));
@@ -59,6 +62,59 @@ test("a report request alone does not keep a completed task in attention", () =>
     const [card] = taskCards(data);
     assert.equal(card.column, column);
     assert.equal(taskStatusKey(card.events[0]), status);
+  }
+});
+
+test("follow-up evidence supersedes an old execution failure without rewriting the original usage date", () => {
+  const created_at = "2026-12-20T18:00:00Z";
+  const finished_at = "2026-12-21T10:12:00Z";
+  const task = { id: "task_x", version: 1, goal: "Verify the installation", state: "active", created_at, source_turn: "main" };
+  const review = { task_id: task.id, version: 1, state: "reviewed", verdict: "partial", created_at, calls: 1, retries: 0,
+    outcome: "turn_failed", target_turn: "first", session_id: "review1", started_at: created_at, finished_at: created_at };
+  const followup = { turn_id: "continued", through: 53, sequence: 51, evidence: "Created item confirmed by readback.",
+    previous_verdict: "needs_user", previous_summary: "Please pick a project.", session_id: "review2", finished_at };
+  const event = { id: "receipt", title: "Test", review: { ...review, followup } };
+  const range = { view: "board" as const, since: "2026-12-21T00:00:00Z", until: "2026-12-22T00:00:00Z" };
+  const data = parseMainOverview({ tasks: { task_x: [task] }, events: [event] });
+  const [partial] = taskCards(data, range);
+  const [row] = data.events;
+  assert.equal(row.followup?.evidence, followup.evidence);
+  assert.equal(row.followup?.previousVerdict, "needs_user");
+  assert.equal(row.followup?.previousSummary, followup.previous_summary);
+  assert.equal(row.targetTurn, "first");
+  assert.equal(row.batch, "review1");
+  assert.equal(row.finished, created_at);
+  assert.equal(partial.created, finished_at);
+  assert.equal(partial.column, "attention");
+  assert.equal(taskStatusKey(row), "main.verdict.partial");
+  assert.deepEqual(mainUsageRows(data, range), []);
+  data.events.unshift({ ...row, id: "sibling", outcome: "turn_completed", followup: undefined, verdict: "blocked" });
+  assert.equal(taskHighlight(taskCards(data)[0]), row);
+  row.verdict = "verified";
+  assert.equal(taskStatusKey(row), "main.verdict.verified");
+  assert.equal(taskCards(data)[0].column, "attention", "an unresolved sibling remains visible");
+  row.notification = "pending";
+  assert.equal(taskHighlight(taskCards(data)[0]), data.events[0], "a pending delivery cannot conceal a blocker");
+  data.events.reverse();
+  const [pending, sibling] = data.events;
+  sibling.verdict = "needs_user";
+  assert.equal(taskHighlight(taskCards(data)[0]), sibling, "a user's decision wins regardless of receipt order");
+  pending.notification = "delivered";
+  data.events.reverse();
+  data.events[0].state = "recorded";
+  data.events[0].verdict = undefined;
+  assert.equal(taskHighlight(taskCards(data)[0]), data.events[0], "an unreviewed result cannot be labelled verified");
+  assert.equal(taskStatusKey({ ...row, state: "cancelled" }), "main.state.cancelled");
+  data.events[0].state = "reviewed";
+  data.events[0].verdict = "verified";
+  assert.equal(taskCards(data)[0].column, "results");
+  for (const state of ["closed", "cancelled"] as const) {
+    data.tasks!.task_x[0].state = state;
+    assert.equal(taskCards(data)[0].column, "closed");
+    assert.equal(taskHighlight(taskCards(data)[0]), undefined);
+  }
+  for (const bad of [{ sequence: 54 }, { finished_at: "bad" }, { evidence: "" }]) {
+    assert.throws(() => parseMainOverview({ events: [{ ...event, review: { ...review, followup: { ...followup, ...bad } } }] }));
   }
 });
 

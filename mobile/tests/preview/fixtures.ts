@@ -538,7 +538,7 @@ function makeHost(work: boolean): HostState {
     ];
   }
   return {
-    main: { enabled: !work, initial_profile: "", current_profile: "balanced", review_enabled: false, default_dispatch_notify: true,
+    main: { enabled: !work, initial_profile: "", current_profile: "balanced", review_enabled: false, default_dispatch_notify: true, task_followup_review: true,
       runtime_selection: true, runtime_handoff_choice: true, current_runtime: { agent: "zotigo", profile: "balanced" },
       review_profile: "", context_enabled: false, context_profile: "", inbox_supported: true, inbox_enabled: false },
     fault: "none",
@@ -836,7 +836,9 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
         calls: 2, missing: 0, failures: 0, usage }] }] });
     const events = ["Check release evidence", "Review mobile navigation", "Verify usage totals", "Export diagnostics"].map((title, i) => ({
       id: "event-" + i, title, target: "session-1", review: { task_id: "plan", created_at: stamp, calls: 0, retries: 0,
-        state: ["reviewed", "waiting", "recorded", "recorded"][i], outcome: i === 3 ? "turn_failed" : undefined, verdict: i === 0 ? "blocked" : undefined,
+        state: ["reviewed", "waiting", "recorded", "recorded"][i], outcome: i === 3 ? "turn_failed" : undefined, verdict: i === 0 ? "partial" : undefined,
+        followup: i === 0 ? { turn_id: "continued", sequence: 12, through: 13, finished_at: stamp, session_id: "review-2",
+          previous_verdict: "needs_user", evidence: "The phone log confirms all navigation tests passed." } : undefined,
         summary: i === 0 ? "The iPad test log is missing. Attach it before approving the release." : undefined },
     }));
     return envelope({ view, events });

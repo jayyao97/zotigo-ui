@@ -1,4 +1,4 @@
-import { reviewStates, type MainEvent, type MainSettings, type MainRuntime, type MainOverview } from "./mainAgent";
+import { reviewStates, reviewVerdicts, type MainEvent, type MainSettings, type MainRuntime, type MainOverview } from "./mainAgent";
 import type { HandoffPreview } from "./runtimeSwitches";
 import { expectBoolean, expectArray, expectNumber, expectOptionalBoolean, expectOptionalNumber, expectOptionalString, expectRecord, expectString } from "./daemonValidation";
 
@@ -32,6 +32,24 @@ function generations(value: unknown) {
   });
 }
 
+function parseFollowup(value: unknown): MainEvent["followup"] {
+  if (value == null) return;
+  const row = expectRecord(value, "task follow-up");
+  const finished = required(row.finished_at, "follow-up end");
+  const sequence = expectNumber(row.sequence, "evidence sequence");
+  const through = expectNumber(row.through, "follow-up terminal");
+  if (!Number.isFinite(Date.parse(finished)) || !Number.isSafeInteger(sequence) || sequence < 1 ||
+      !Number.isSafeInteger(through) || through <= sequence) throw new Error("Invalid follow-up evidence");
+  return {
+    finished, sequence, through,
+    turn: required(row.turn_id, "follow-up turn"),
+    batch: required(row.session_id, "follow-up batch"),
+    evidence: required(row.evidence, "follow-up evidence"),
+    previousVerdict: reviewVerdicts.find(v => v === row.previous_verdict),
+    previousSummary: expectOptionalString(row.previous_summary, "initial assessment"),
+  };
+}
+
 function parseEvent(value: unknown): MainEvent {
   const item = expectRecord(value, "main agent event");
   const row = expectRecord(item.review, "review");
@@ -48,7 +66,8 @@ function parseEvent(value: unknown): MainEvent {
     source: expectOptionalString(row.source_turn, "source turn"),
     version: expectOptionalNumber(row.version, "task version"),
     callback: expectOptionalString(item.untrusted_callback, "external result"),
-    verdict: (["verified", "blocked", "needs_user", "uncertain"] as const).find(v => v === row.verdict),
+    verdict: reviewVerdicts.find(v => v === row.verdict),
+    followup: parseFollowup(row.followup),
     state,
     created: expectString(row.created_at, "created"),
     fired: expectOptionalString(row.fired_at, "fired"),
@@ -214,6 +233,9 @@ export function parseMainSettings(value: unknown): MainSettings {
     } : {}),
     ...(data.default_dispatch_notify === undefined ? {} : {
       default_dispatch_notify: expectBoolean(data.default_dispatch_notify, "default dispatch reports"),
+    }),
+    ...(data.task_followup_review === undefined ? {} : {
+      task_followup_review: expectBoolean(data.task_followup_review, "task follow-up review"),
     }),
     ...(data.runtime_handoff_choice === undefined ? {} : {
       runtime_handoff_choice: expectBoolean(data.runtime_handoff_choice, "runtime handoff choice"),

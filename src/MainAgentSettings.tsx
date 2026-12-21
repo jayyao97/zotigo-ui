@@ -204,7 +204,8 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
           </label>}
         </>}
         <label className="settings-row">
-          <span><strong>{t("main.reviewEnable")}</strong><small>{t(settings.default_dispatch_notify ? "main.reviewHelp" : "main.reviewHelpLegacy")}</small></span>
+          <span><strong>{t("main.reviewEnable")}</strong><small>{t(settings.task_followup_review ? "main.reviewHelpFollowup"
+            : settings.default_dispatch_notify ? "main.reviewHelp" : "main.reviewHelpLegacy")}</small></span>
           <input className="main-switch" type="checkbox" role="switch" checked={settings.review_enabled} disabled={busy || !settings.enabled}
             onChange={e => void save({ review_enabled: e.target.checked })} />
         </label>

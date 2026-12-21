@@ -114,11 +114,10 @@ summary as reference material. It can retrieve earlier text with
 Main Agent summaries and reviews can follow the main conversation or use
 a separate model.
 
-Ordinary session completion
-does not trigger review. Tracked results appear on the board without a model
-call by default. Opt into automatic review for newly registered tasks only.
-Switching
-off Main Agent also disables summaries and reviews. Changes persist on this host without
+By default, tracked results appear on the board without a model call.
+Automatic review applies to newly registered tasks. It does not evaluate
+ordinary conversations without a tracked task. Turning off Main Agent
+also disables summaries and reviews. Changes persist on this host without
 a restart. History and previously dispatched work remain.
 
 On compatible hosts, first enable asks you to confirm **Full access** or
@@ -134,6 +133,22 @@ match from the reviewer. The update appears in the original conversation after r
 even if you leave it. Copy and fork actions stay with the original answer.
 With review off, only the board updates. Enabling review applies to new
 registrations. Changing access during a task can also prevent its report.
+
+On hosts that support follow-up reviews, continue in the delegated session
+if a review found missing information or a blocker. After the assistant
+replies and the session is quiet for 30 seconds, automatic review can send
+the latest task criteria and excerpts of your later messages and the
+assistant’s replies to the selected review model. Those excerpts may
+include unrelated topics. This uses additional tokens even if session
+summaries and chat reminders are off. The reviewer checks whether the reply
+contains evidence for the current assignment. Your message alone cannot
+verify the work. The review does not dispatch work or run tools.
+Silent and conditional reporting preferences still apply.
+
+Expand the task to see the latest assessment, time and quoted evidence.
+Partial progress stays under **Needs attention**. A manual close is
+separate from a verified result. Daily usage includes the additional
+review calls. The original review retains its own usage.
 
 When you send a new local message, Main Agent can see recent excerpts from
 other active workspaces on this daemon, including sessions you started
@@ -195,12 +210,12 @@ The following report controls apply to Desktop and Web.
 
 Switching between conversation, board and usage preserves the selected dates, board filters and expanded details while the host stays open.
 
-The board opens on the last seven days of registrations and revisions.
+The board opens on the last seven days of registrations, revisions and follow-up reviews.
 Use the period menu for 30 days or **Single day**. Single day reveals the
 calendar, previous and next day buttons, and **Today**. Switch between
 **By status** and **By day** without changing the date or status filter.
-Each card shows current status. Its date follows the last registration or
-revision within the selected period, even if the task changed later.
+Each card shows current status. Its date follows the last registration,
+revision or follow-up review within the selected period, even if the task changed later.
 Expand a task to see its full goal, criteria and individual session results.
 **All alerts** temporarily ignores both filters. Select it again to restore them. A reviewed task still needs verification. Select a linked
 task to inspect its session or handle approvals. Queue-mode results appear here without taking

@@ -10,6 +10,7 @@ export interface MainSettings {
   inbox_supported?: boolean;
   inbox_enabled?: boolean;
   default_dispatch_notify?: boolean;
+  task_followup_review?: boolean;
   choose_initial_approval?: boolean;
   runtime_selection?: boolean;
   runtime_handoff_choice?: boolean;
@@ -27,7 +28,7 @@ export interface MainSettings {
 }
 export const mainAccessOptions = ["bypass_permissions", "auto"] as const;
 export type MainAccess = typeof mainAccessOptions[number];
-export type MainSettingsChange = Partial<Omit<MainSettings, "inbox_supported" | "default_dispatch_notify" | "choose_initial_approval" | "current_profile" | "runtime_selection" | "runtime_handoff_choice" | "current_runtime">>
+export type MainSettingsChange = Partial<Omit<MainSettings, "inbox_supported" | "default_dispatch_notify" | "task_followup_review" | "choose_initial_approval" | "current_profile" | "runtime_selection" | "runtime_handoff_choice" | "current_runtime">>
   | { enabled: true; initial_approval_policy: MainAccess }
   | { switch_runtime: MainRuntime };
 
@@ -44,6 +45,8 @@ export function mainQuery(view: MainQuery["view"], day: string, days = 1): MainQ
 }
 
 export const reviewStates = ["waiting", "queued", "running", "recorded", "reviewed", "failed", "interrupted", "cancelled", "expired"] as const;
+export const reviewVerdicts = ["verified", "blocked", "needs_user", "uncertain", "partial"] as const;
+type Verdict = typeof reviewVerdicts[number];
 export type ReviewState = typeof reviewStates[number];
 
 export interface MainCost {
@@ -68,7 +71,17 @@ export interface MainEvent {
   source?: string;
   version?: number;
   callback?: string;
-  verdict?: "verified" | "blocked" | "needs_user" | "uncertain";
+  verdict?: Verdict;
+  followup?: {
+    turn: string;
+    sequence: number;
+    through: number;
+    evidence: string;
+    finished: string;
+    batch: string;
+    previousVerdict?: Verdict;
+    previousSummary?: string;
+  };
   state: ReviewState;
   created: string;
   fired?: string;
@@ -171,14 +184,15 @@ export function boardColumn(event: MainEvent): typeof boardColumns[number] {
   if (event.notification === "pending") return "attention";
   if (event.verdict && event.verdict !== "verified") return "attention";
   if (event.state === "failed" || event.state === "interrupted" || event.activity === "paused" ||
-      event.activity === "offline" || event.outcome === "turn_failed" || event.outcome === "turn_interrupted") return "attention";
+      event.activity === "offline" || (!event.followup && (event.outcome === "turn_failed" || event.outcome === "turn_interrupted"))) return "attention";
   return event.state === "reviewed" || event.state === "recorded" ? "results" : "progress";
 }
 
 // A stored receipt describes the review pipeline. Its executor can still have failed.
 export function taskStatusKey(event: MainEvent) {
-  if (event.outcome === "turn_failed") return "main.executionFailed";
-  if (event.outcome === "turn_interrupted") return "main.executionInterrupted";
+  if (event.state === "cancelled" || event.state === "expired") return `main.state.${event.state}` as const;
+  if (!event.followup && event.outcome === "turn_failed") return "main.executionFailed";
+  if (!event.followup && event.outcome === "turn_interrupted") return "main.executionInterrupted";
   if (event.state === "recorded" && event.error === "policy") return "main.policyRecorded";
   if (event.activity) return `main.activity.${event.activity}` as const;
   if (event.notification === "pending" && event.verdict === "verified") return "main.completionAlert";
@@ -192,6 +206,24 @@ export interface TaskCard {
   current?: TaskVersion;
   events: MainEvent[];
   column: typeof boardColumns[number];
+}
+
+// Prefer the latest relevant update without letting a successful part conceal
+// an unresolved sibling or replacing the original batch's accounting date.
+export function taskHighlight(card: TaskCard) {
+  let best: MainEvent | undefined;
+  for (const event of card.events) {
+    if (boardColumn(event) !== card.column) continue;
+    // An outstanding issue takes precedence over a verified result awaiting
+    // delivery. Likewise, a recorded result must not be labelled verified.
+    if (!best || (best.verdict === "verified" && event.verdict !== "verified")) {
+      best = event;
+      continue;
+    }
+    if (best.verdict !== "verified" && event.verdict === "verified") continue;
+    if (event.followup && (!best.followup || Date.parse(event.followup.finished) > Date.parse(best.followup.finished))) best = event;
+  }
+  return best ?? card.events[0];
 }
 
 export function taskCards(data: MainOverview, range?: MainQuery): TaskCard[] {
@@ -214,6 +246,8 @@ export function taskCards(data: MainOverview, range?: MainQuery): TaskCard[] {
       card.created = event.created;
     }
     if (current && (current.version !== event.version || current.state !== "active")) continue;
+    const updated = event.followup?.finished;
+    if (updated && !current?.boardAt && inRange(updated) && (!inRange(card.created) || Date.parse(updated) > Date.parse(card.created))) card.created = updated;
     card.events.push(event);
     const next = boardColumn(event);
     if (next === "attention" || card.column === "closed" || (next === "progress" && card.column === "results")) card.column = next;
