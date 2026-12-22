@@ -115,7 +115,7 @@ logs, LAN and HTTPS setups, and uninstalling.
 - Desktop and Web show the profile name before you confirm deletion in **Settings → Models**.
 - Model favorites shared by Desktop, Web and Mobile on the same daemon.
 - Open the bell on Desktop, Web or iOS to see unread and recent sessions across projects.
-- Settings for models, token usage, in-app updates (stable or development
+- Settings for models, token usage, in-app updates (stable, development or Git branch
   channel; iOS updates the connected daemon) and interface language
   (English and 简体中文).
 - Search palette, find in conversation, and translation of selected text.

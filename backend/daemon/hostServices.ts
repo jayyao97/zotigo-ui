@@ -11,10 +11,12 @@ export async function updateDaemon(
   action: UpdateAction,
   channel?: UpdateChannel,
   interruptBackgroundTasks?: boolean,
+  expectedCommit?: string,
 ) {
   try {
     const body: Record<string, unknown> = { action };
     if (channel !== undefined) body.channel = channel;
+    if (expectedCommit) body.expected_commit = expectedCommit;
     if (interruptBackgroundTasks) body.interrupt_background_tasks = true;
     return parseUpdateStatus(await requestJSON("/updates", action === "status" ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}));
   } catch (error) {

@@ -213,11 +213,13 @@ test("the client reads and drives /updates with the owner token", async () => {
   await client.updates("channel", { channel: "stable" });
   await client.updates("apply", { interruptBackgroundTasks: true });
   await client.updates("check");
+  await client.updates("check", { expectedCommit: "a".repeat(40) });
   assert.deepEqual(requests.map(({ url, method, body }) => [url, method, body]), [
     ["https://home.test/updates", "GET", undefined],
     ["https://home.test/updates", "POST", { action: "channel", channel: "stable" }],
     ["https://home.test/updates", "POST", { action: "apply", interrupt_background_tasks: true }],
     ["https://home.test/updates", "POST", { action: "check" }],
+    ["https://home.test/updates", "POST", { action: "check", expected_commit: "a".repeat(40) }],
   ]);
   assert.ok(requests.every((request) => request.auth === "Bearer secret"));
   // A read with a short allowance gives up on a daemon that does not answer.
@@ -273,4 +275,32 @@ test("an update already running elsewhere is not an error to report", async () =
   known.record(done, new Error("x"));
   known.clear();
   assert.equal(known.get(done), undefined);
+});
+
+test("branch prepare and activation use the displayed SHA even when versions match", async () => {
+  const commit = "b".repeat(40);
+  const candidate: UpdateStatus = {...base,channel:"branch:topic/test",target:{version:base.version,commit}};
+  const calls:string[]=[];
+  const options=flow(async(action,input)=>{
+    calls.push(action);
+    if(action==="status") return candidate;
+    assert.equal(input?.expectedCommit,commit);
+    if(action==="prepare") return {...candidate,phase:"ready"};
+    return {...candidate,phase:"completed",commit,target:undefined};
+  }).options;
+  await assert.rejects(runDaemonUpdate({...options,expectedCommit:"a".repeat(40)}),/changed/);
+  assert.deepEqual(calls,["status"]);
+  assert.equal((await runDaemonUpdate({...options,expectedCommit:commit})).installed,true);
+});
+
+test("a replacement branch build cannot inherit the previous update approval", async () => {
+  const commit = "a".repeat(40);
+  const selected: UpdateStatus = { ...base, channel: "branch:topic", target: { version: base.version, commit } };
+  const calls: string[] = [];
+  const { options } = flow(async (action) => {
+    calls.push(action);
+    return action === "status" ? selected : { ...selected, phase: "ready", target: { version: base.version, commit: "b".repeat(40) } };
+  });
+  await assert.rejects(runDaemonUpdate({ ...options, expectedCommit: commit }), /changed/);
+  assert.deepEqual(calls, ["status","prepare"]);
 });

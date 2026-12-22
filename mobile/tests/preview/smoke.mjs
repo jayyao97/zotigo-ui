@@ -463,6 +463,8 @@ try {
   await evaluate(`window.releaseCheck(); true`);
   await wait(`!!${updateButton} && ${updateButton}.getAttribute('aria-disabled') !== 'true'`, 'Update is available once the check answered');
   await shot('02f-daemon-update');
+  await click('Update channel'); await tapSheet('Git branch'); await bodyIncludes('feature/desktop');
+  await shot('02f-branches'); await tapSheet('Update channel'); await tapSheet('Close sheet'); await delay(400);
   // Cancel while it waits: one request, however often it is tapped; the
   // update stays prepared. As the daemon, an accepted cancel answers
   // "waiting" and its worker returns to "ready" afterwards: the button stays

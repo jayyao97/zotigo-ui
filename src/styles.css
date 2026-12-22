@@ -5317,6 +5317,12 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
 .main-switch:checked::before { transform: translateX(14px); }
 .main-switch:disabled { opacity: .45; cursor: default; }
 .settings-row > span { min-width: 0; }
+.settings-row.update-source small, .settings-row.update-branch small { overflow-wrap: anywhere; }
+.settings-row.update-branch { flex-wrap: wrap; gap: 12px; }
+.settings-row.update-branch > span { flex: 1 1 270px; }
+.settings-row.update-branch select { max-width: min(260px, 100%); text-overflow: ellipsis; }
+.update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-row.update-branch label { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
 .settings-row .runtime-settings-wrap { min-width: 0; max-width: 100%; }
 .settings-row .runtime-settings-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-row strong,
@@ -5519,6 +5525,8 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
   .settings-content h1 { margin-bottom: 28px; }
   .settings-page-header { flex-wrap: wrap; gap: 12px; margin-bottom: 28px; }
   .settings-row { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .settings-row.update-branch > span { flex: none; width: 100%; }
+  .settings-row.update-branch :is(select, button) { min-height: 44px; }
   .channels-detail > header { min-height: 58px; padding-inline: 16px; }
   .channels-detail-scroll { padding: 10px 16px 56px; }
 }

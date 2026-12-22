@@ -459,7 +459,7 @@ Models, Usage and Versions and updates each have a host picker. It starts on the
 | General | Interface language (English or 简体中文), default send mode, translation language, thinking display, channel activity in the sidebar, session sync, connections (hosts), performance diagnostics |
 | Models | Model profiles on a chosen host, connection test, favourite models, Codex model refresh |
 | Usage | Token activity on a chosen host over time, filterable by model and source (Channels or not), with per-session rankings. Sessions open from the ranking only when it shows the workbench host |
-| Versions and updates | Installed client and daemon versions, stable or development channel, check, prepare and apply updates |
+| Versions and updates | Installed client and daemon versions, stable, development or Git branch channel, check, prepare and apply updates |
 
 In **Settings → Models**, choose **Edit**, enter a **Display name** and save. Leave it blank to use the profile name. For example, you can label `claude-opus-5-5` as “Work” while existing sessions, defaults and favorites still reference `claude-opus-5-5`. This leaves the actual model unchanged.
 

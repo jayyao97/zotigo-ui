@@ -74,6 +74,9 @@ toolchain_manifest="$daemon_source/scripts/toolchains.tsv"
 . "$daemon_source/scripts/toolchains.sh"
 ensure_go "$daemon_source"
 ensure_node
+if [ "${ZOTIGO_PREPARE_BRANCH:-}" = 1 ]; then
+  "$node_executable" -e 'if (require(process.argv[1]).branch_updates !== true) process.exit(1)' "$daemon_source/update.json" || fail 'The pinned daemon does not support Git branch updates.'
+fi
 ensure_pnpm "$source_dir"
 source_identity
 version=$("$node_executable" -p 'require(process.argv[1]).version' "$source_dir/package.json")

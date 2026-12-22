@@ -58,7 +58,7 @@ export function createClientApi(transport: ClientTransport): ClientApi {
     getProfiles: (workingDirectory, scope, hostId) => invoke("daemon:get-profiles", workingDirectory, scope, hostId),
     modelFavorites: (hostId, change) => invoke("daemon:model-favorites", hostId, change),
     getModelSettings: (hostId) => invoke("daemon:get-model-settings", hostId),
-    updateComponent: (target, action, channel, hostId, interruptBackgroundTasks) => invoke("updates:component", target, action, channel, hostId, interruptBackgroundTasks),
+    updateComponent: (target, action, channel, hostId, interruptBackgroundTasks, expectedCommit) => invoke("updates:component", target, action, channel, hostId, interruptBackgroundTasks, expectedCommit),
     updateModelSettings: (change, hostId) => invoke("daemon:update-model-settings", change, hostId),
     testModelSettings: (change, hostId) => invoke("daemon:test-model-settings", change, hostId),
     listSkills: (sessionId, forceReload) => invoke("daemon:list-skills", sessionId, forceReload),

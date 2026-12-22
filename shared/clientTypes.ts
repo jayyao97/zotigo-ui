@@ -366,7 +366,7 @@ export interface ClientApi {
   getProfiles(workingDirectory?: string, scope?: "global", hostId?: string): Promise<ProfilesResponse>;
   modelFavorites(hostId: string, change?: import("./modelFavorites").FavoritesChange): Promise<import("./modelFavorites").ModelFavorite[]>;
   getModelSettings(hostId?: string): Promise<import("./modelSettings").ModelSettings>;
-  updateComponent(target: "client" | "daemon", action: import("./updates").UpdateAction, channel?: import("./updates").UpdateChannel, hostId?: string, interruptBackgroundTasks?: boolean): Promise<import("./updates").UpdateStatus>;
+  updateComponent(target: "client" | "daemon", action: import("./updates").UpdateAction, channel?: import("./updates").UpdateChannel, hostId?: string, interruptBackgroundTasks?: boolean, expectedCommit?: string): Promise<import("./updates").UpdateStatus>;
   updateModelSettings(change: import("./modelSettings").SettingsUpdate, hostId?: string): Promise<import("./modelSettings").ModelSettings>;
   testModelSettings(change: import("./modelSettings").ModelSettingsChange, hostId?: string): Promise<import("./modelSettings").ModelTestResult>;
   listSkills(sessionId?: string, forceReload?: boolean): Promise<SkillsResponse>;

@@ -666,7 +666,7 @@ function answerUpdate(host: HostState, method: string, body: Record<string, unkn
   }
   const target = { version: "0.0.5-dev.8", commit: "8f3c2a1b9d0e4f5a" };
   const status = host.update ??= {
-    component: "daemon", version: "0.0.5-dev.7", commit: "2b7d9e0c4a1f3e6d", custom: false,
+    component: "daemon", branch_updates: true, version: "0.0.5-dev.7", commit: "2b7d9e0c4a1f3e6d", custom: false,
     channel: "development", phase: "idle", checked_at: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(), target,
   };
   const steps = ["waiting", "applying", "verifying", "completed"] as const;
@@ -676,6 +676,7 @@ function answerUpdate(host: HostState, method: string, body: Record<string, unkn
     if (status.phase === "completed" && status.target) Object.assign(status, target, { target: undefined });
     return envelope({ ...status });
   }
+  if (body.action === "branches") return envelope({ ...status, branches: ["feature/desktop", "master"] });
   if (body.action === "channel") status.channel = body.channel as "stable" | "development";
   if (body.action === "check") status.checked_at = new Date().toISOString();
   if (body.action === "prepare") status.phase = "ready";

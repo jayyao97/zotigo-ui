@@ -55,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/jayyao97/zotigo-ui/master/install.s
 | `--prefix PATH` | Install prefix (default `~/.local/share/zotigo`, or `ZOTIGO_INSTALL_PREFIX`) |
 | `--no-service` | Do not register or start services |
 
-Without `--version`, the installer selects the numerically highest stable `vX.Y.Z` tag, excluding development tags such as `v0.0.4-dev.57`. It resolves the selected Git object before fetching source and executing that revision's installer. No stable tag means a clear error, not installation of a development branch. After installation, **Settings → Versions and updates** can follow the stable or development channel.
+Without `--version`, the installer selects the numerically highest stable `vX.Y.Z` tag, excluding development tags such as `v0.0.4-dev.57`. It resolves the selected Git object before fetching source and executing that revision's installer. No stable tag means a clear error, not installation of a development branch. After installation, **Settings → Versions and updates** can follow the stable, development or Git branch channel.
 
 Tags are immutable. `daemon-version` in that UI revision pins a daemon tag or full commit containing the compatible installer and API. GitHub Releases and a latest-version service are not required. The UI release version lives in `package.json`; both Desktop packaging and Web/Desktop installation records read that value. To release, update it, commit it, and publish the matching tag (for example, `0.0.1` → `v0.0.1`). The daemon maintains its own version constant; the two repositories do not need matching version numbers. Each component records its release version, source commit, and dirty state separately in `current/INSTALLATION`. An installer-managed daemon is reused only when its recorded commit matches the pin, both source trees are clean, and its reported release version matches the record. Missing/older records require reinstallation; finish tasks and stop the daemon before replacement. This first installer uses exact pairing rather than inferring compatibility from arbitrary versions.
 
@@ -195,3 +195,11 @@ Desktop image redirects are restricted to configured daemon image paths.
 
 For user services to survive the last SSH logout, run `loginctl enable-linger "$USER"`
 (on hosts where permission is granted), then verify `loginctl show-user "$USER" -p Linger`.
+
+## Install from a Git branch
+
+In **Settings → Versions and updates**, select the host, choose **Git branch**, select a trusted branch and check it. Checking reads metadata only. Updating runs unpublished code with your account and uses the current installation and data. No second app or daemon is created. Use only branches pushed to the official repositories. The updater and target manifest must support branch updates. Older installations need a one-time upgrade to a supporting release.
+
+On Desktop and Web, select the client branch first. By default the local daemon follows the full commit in that UI branch’s `daemon-version` when the default connection uses loopback and the daemon supports this channel. An explicitly selected independent daemon branch is preserved by default. Both repositories may use different branch names. If both components change, choose **Update all**. A mismatched check blocks the pair until you recheck. Preparation finishes for both before activation. The daemon updates first. If client activation fails, the updated daemon stays installed. Each remote daemon uses its own channel. Mobile updates only the connected daemon.
+
+Compare the displayed commit IDs even when version numbers match. A later push requires another check. If the branch is deleted, choose another channel. To return to a published build, select Stable or Development and apply the offered update, which may have the same or an earlier version. An identical clean commit needs no rebuild. Protocol, API and data compatibility checks still apply. Going back to an older release can remove the branch picker.
