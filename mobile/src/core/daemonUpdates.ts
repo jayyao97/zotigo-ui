@@ -1,12 +1,12 @@
 import { t } from "@zotigo/shared/i18n/index";
-import type { AffectedBackgroundTask, UpdateChannel, UpdateStatus } from "@zotigo/shared/updates";
+import { branchCommit, type AffectedBackgroundTask, type UpdateChannel, type UpdateStatus } from "@zotigo/shared/updates";
 import { ApiError } from "./client";
 
-export type DaemonUpdateAction = "status" | "check" | "channel" | "prepare" | "apply" | "cancel";
+export type DaemonUpdateAction = "status" | "branches" | "check" | "channel" | "prepare" | "apply" | "cancel";
 /** `GET /updates` for `status`, otherwise `POST /updates`. */
 export type DaemonUpdateRequest = (
   action: DaemonUpdateAction,
-  options?: { channel?: UpdateChannel; interruptBackgroundTasks?: boolean; timeout?: number },
+  options?: { channel?: UpdateChannel; expectedCommit?: string; interruptBackgroundTasks?: boolean; timeout?: number },
 ) => Promise<UpdateStatus>;
 
 /** Status reads while an update runs, as on Desktop. */
@@ -59,6 +59,7 @@ export interface FollowOptions {
 }
 
 export interface UpdateFlow extends FollowOptions {
+  expectedCommit?: string;
   /** Running Codex background commands end when the daemon restarts. */
   confirmInterrupt: (tasks: AffectedBackgroundTask[]) => Promise<boolean>;
 }
@@ -150,10 +151,11 @@ export async function runDaemonUpdate(flow: UpdateFlow): Promise<UpdateOutcome> 
   let value = await flow.request("status");
   check();
   flow.onStatus(value);
+  if (branchCommit(value) !== flow.expectedCommit) throw new Error(t("updates.changed"));
   if (activeUpdatePhase(value)) throw new UpdateAlreadyRunning(t("updates.alreadyRunning"));
   if (!value.target && value.phase !== "ready") return { installed: false, status: value };
   if (value.phase !== "ready") {
-    value = await flow.request("prepare");
+    value = await flow.request("prepare", flow.expectedCommit ? { expectedCommit: flow.expectedCommit } : undefined);
     check();
     flow.onStatus(value);
     if (value.phase === "preparing") {
@@ -162,6 +164,7 @@ export async function runDaemonUpdate(flow: UpdateFlow): Promise<UpdateOutcome> 
     }
   }
   if (value.phase !== "ready" || !value.target) throw new Error(value.error || t("mobileUi.updateNotPrepared"));
+  if (branchCommit(value) !== flow.expectedCommit) throw new Error(t("updates.changed"));
   const target = value.target;
   const confirm = async (tasks: AffectedBackgroundTask[]) => {
     check();
@@ -174,7 +177,7 @@ export async function runDaemonUpdate(flow: UpdateFlow): Promise<UpdateOutcome> 
   const apply = async () => {
     check();
     try {
-      return await flow.request("apply", { interruptBackgroundTasks: interrupt });
+      return await flow.request("apply", { interruptBackgroundTasks: interrupt, ...(flow.expectedCommit ? { expectedCommit: flow.expectedCommit } : {}) });
     } catch (error) {
       if (refused(error)) throw error;
       // A gateway error or a dropped connection: the daemon may already be
@@ -198,6 +201,7 @@ export async function runDaemonUpdate(flow: UpdateFlow): Promise<UpdateOutcome> 
     // A background command started after the status read: ask once more.
     check();
     const latest = await flow.request("status");
+    if (branchCommit(latest) !== flow.expectedCommit) throw new Error(t("updates.changed"));
     await confirm(latest.affected_background_tasks ?? []);
     interrupt = true;
     value = await apply();

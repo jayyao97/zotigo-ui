@@ -1,6 +1,6 @@
 import type { HostProfile } from "../shared/hosts";
 import type { ClientApi } from "../shared/clientTypes";
-import { isBackgroundTasksConflictError, type AffectedBackgroundTask, type UpdateStatus } from "../shared/updates";
+import { branchCommit, isBackgroundTasksConflictError, type AffectedBackgroundTask, type UpdateStatus } from "../shared/updates";
 import { t } from "../shared/i18n";
 
 export interface UpdateMachine { id: string; host?: HostProfile; includeClient: boolean; }
@@ -30,6 +30,15 @@ export function markUpdate(key: string, running: boolean) {
   if (running) runningUpdates.add(key); else runningUpdates.delete(key);
   for (const listener of listeners) listener();
 }
+export function pairIssue(client?: UpdateStatus, daemon?: UpdateStatus) {
+  if (!daemon?.channel.startsWith("paired:")) return;
+  if (!client || client.channel !== "branch:" + daemon.channel.slice(7)
+    || !client.checked_ref || client.checked_ref !== daemon.checked_ref
+    || client.daemon_commit !== (daemon.target?.commit ?? daemon.commit)
+    || client.checked_ref !== (client.target?.commit ?? client.commit)) return "updates.pairMismatch";
+  if (client.target && daemon.target) return "updates.pairAll";
+}
+
 export interface MachineJob { running: boolean; error?: string; completed?: boolean; }
 const jobs = new Map<string, MachineJob>();
 export const machineJob = (hostId: string) => jobs.get(hostId);
@@ -47,6 +56,7 @@ export async function updateMachine(
   beforeClientApply: () => boolean,
   pause: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 2000)),
   confirmBackgroundInterrupt?: BackgroundInterruptConfirmer,
+  displayed?: Partial<Record<"client" | "daemon", UpdateStatus>>,
 ) {
   const hostId = machine.host?.id;
   const targets: Array<"daemon" | "client"> = [...(machine.host ? ["daemon" as const] : []), ...(machine.includeClient ? ["client" as const] : [])];
@@ -55,12 +65,14 @@ export async function updateMachine(
   for (const target of targets) markUpdate(key(target), true);
   publish(machine.id, {running:true});
   let current: "daemon" | "client" = "daemon";
+  const prepared = new Map<"daemon" | "client", UpdateStatus>();
   const request = (
     target: "daemon" | "client",
     action: "status" | "prepare" | "apply",
     interruptBackgroundTasks?: boolean,
   ) =>
-    api.updateComponent(target, action, undefined, target === "daemon" ? hostId : undefined, interruptBackgroundTasks || undefined);
+    api.updateComponent(target, action, undefined, target === "daemon" ? hostId : undefined, interruptBackgroundTasks || undefined,
+      action === "status" ? undefined : branchCommit(prepared.get(target)));
   async function poll(target: "daemon" | "client", done: (s: UpdateStatus) => boolean) {
     let failures = 0;
     while (true) {
@@ -81,13 +93,17 @@ export async function updateMachine(
       : false;
   }
   try {
-    const prepared = new Map<"daemon" | "client", UpdateStatus>();
     // Read every member before preparing any: an unavailable module blocks the batch.
     for (const target of targets) {
       current = target;
       const value = await request(target,"status");
       if (active(value)) throw new Error(t("updates.alreadyRunning"));
+      if (displayed && (branchCommit(displayed[target]) !== branchCommit(value)
+        || displayed[target]?.channel !== value.channel)) throw new Error(t("updates.changed"));
       prepared.set(target,value);
+    }
+    if (machine.includeClient && pairIssue(prepared.get("client"), prepared.get("daemon")) === "updates.pairMismatch") {
+      throw new Error(t("updates.pairMismatch"));
     }
     for (const target of targets) {
       current = target;
@@ -96,6 +112,7 @@ export async function updateMachine(
       if (value.phase !== "ready") value = await request(target,"prepare");
       if (value.phase === "preparing") value = await poll(target, s => s.phase !== "preparing");
       if (value.phase !== "ready" || !value.target) throw new Error(value.error || t("updates.notPrepared"));
+      if (branchCommit(prepared.get(target)) !== branchCommit(value)) throw new Error(t("updates.changed"));
       prepared.set(target,value);
     }
     // Updater completion follows version/PID/authenticated health verification.
@@ -117,6 +134,7 @@ export async function updateMachine(
         if (target === "daemon" && !interrupt && isBackgroundTasksConflictError(applyErr)) {
           // A background command started after the status read; ask once, then apply.
           const latest = await request(target, "status");
+          if (branchCommit(latest) !== branchCommit(ready)) throw new Error(t("updates.changed"));
           if (!(await confirmInterrupt(latest.affected_background_tasks ?? []))) throw new Error(t("updates.backgroundInterruptCancelled"));
           try { value = await request(target, "apply", true); }
           catch { value = await poll(target, s => !active(s)); }

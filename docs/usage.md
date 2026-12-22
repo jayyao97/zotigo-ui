@@ -255,7 +255,7 @@ can limit coverage. The page does not estimate currency amounts.
 
 Task reports and session updates have separate dated headings. Use **View original** for a cited message or **View conversation** for the exchange near completion. The preview reads stored text without opening the target conversation or acknowledging its unread messages. **Open session** takes you into the live conversation. A report with several sources can have several links. Older reports may only have a heading.
 
-A dispatch row records the submission status at that time. Select **View task** for the assignment, acceptance criteria and result. In an execution session, **Related tasks** shows up to 20 recent linked assignments on hosts advertising main_agent_links. One conversation can cover several tasks. An assignment can be older than the current version. Previewing it never reruns it. Links in assistant replies navigate only within the selected host.
+A dispatch row records the submission status at that time. Select **View task** for the assignment, acceptance criteria and result. Open **Session details → Related tasks** in the execution session (**… → Related tasks** on mobile). The list opens on unfinished assignments, including blocked and partial results. Choose **Ended** or **All** to inspect earlier work. Each page shows up to five tasks, one per task ID. Older hosts show at most 20 assignments and may include completed work under Open. One conversation can cover several tasks. An assignment can be older than the current version. Previewing it never reruns it. Links in assistant replies navigate only within the selected host.
 
 ## Workspace session order
 
@@ -458,8 +458,8 @@ Models, Usage and Versions and updates each have a host picker. It starts on the
 | --- | --- |
 | General | Interface language (English or 简体中文), default send mode, translation language, thinking display, channel activity in the sidebar, session sync, connections (hosts), performance diagnostics |
 | Models | Model profiles on a chosen host, connection test, favourite models, Codex model refresh |
-| Usage | Token activity on a chosen host over time, filterable by model and source (Channels or not), with per-session rankings. Sessions open from the ranking only when it shows the workbench host |
-| Versions and updates | Installed client and daemon versions, stable or development channel, check, prepare and apply updates |
+| Usage | Token activity on a chosen host over time, filterable by model and source (Channels or not), with per-session rankings. Period details default to **By profile** on supported hosts. Each row calculates its own cache hit rate and shows a dash if no cache reads were recorded. Switch to **By model** for the original breakdown. Zotigo groups by profile key and shows the current label, adding the key to distinguish duplicate labels. Codex groups by recorded model with a Codex badge, including a separate unknown-model row when needed. Unassigned usage lacks reliable attribution. Sessions open from the ranking only when it shows the workbench host |
+| Versions and updates | Installed client and daemon versions, stable, development or Git branch channel, check, prepare and apply updates |
 
 In **Settings → Models**, choose **Edit**, enter a **Display name** and save. Leave it blank to use the profile name. For example, you can label `claude-opus-5-5` as “Work” while existing sessions, defaults and favorites still reference `claude-opus-5-5`. This leaves the actual model unchanged.
 
@@ -496,7 +496,7 @@ The Feishu Channel connection settings on Desktop, Web and mobile accept a trust
 
 Open **Overview** in Main Agent. Desktop and Web show a collapsible section above the chat. On mobile, tap the overview row. Pick up where you left off shows a recent question near the saved position, when available. Tap it for the original exchange. Opening the full conversation changes your reply destination. Opening a preview keeps your draft and read state in place.
 
-* The bookmark beside a message lets you **Save for later** or **Set reading position**. An explicit position takes precedence over the automatically remembered one. Clear it to resume automatic tracking.
+* The bookmark beside a message lets you **Save for later**, **In one hour** or **Set reading position**. In one hour saves directly to Later and moves the message back to To do on this device when due, without sending a notification. An explicit position takes precedence over the automatically remembered one. Clear it to resume automatic tracking.
 * Activity has Recent, Unread, To do and Later. To do includes live approvals, blocking questions, explicitly saved messages and delivered task decisions. Approvals and questions must be answered in their original session. Handling a saved message or decision leaves its task and read state unchanged. The clock moves an item to Later for one hour. Bring it back at any time. These marks and positions are local to this client and host.
 * Type @ at the start of a word in an existing conversation. Pick a matching workspace session, task or message in loaded history. On Desktop use arrow keys and Tab. The reference is added to the editable draft. The label and identifier become part of the prompt when sent.
 * Describe several assignments together or use **Multiple assignments** to start a list. Give each item its own destination, constraints and desired report. The model decides how to split them and can ask for clarification. Check the individual receipts. An uncertain submission requires verification before retrying. The retry control prepares an editable request for just that failed call. It never resubmits the batch.

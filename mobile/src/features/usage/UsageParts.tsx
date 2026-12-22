@@ -7,7 +7,7 @@ import { cacheHitRate, type UsageActivity, type UsageSession, type UsageSessionP
 import {
   addDays, addTotals, cumulativeTotals, daysBetween, emptyTotals, formatDayLabel, formatLongDate, formatMonth, formatPercent,
   formatTokens, heatmapCells, heatmapWeekTotals, intensityLevels, matchesTimeZone, monthColumns, timeZoneOption,
-  type HeatmapCell, type TimeZoneOption,
+  usageRows, type UsageGroup, type HeatmapCell, type TimeZoneOption,
 } from "@zotigo/shared/usageModel";
 import { useLocale } from "../../platform/i18n";
 import { BottomSheet, ChoiceRow } from "../../components/BottomSheet";
@@ -214,17 +214,20 @@ export function SelectionChip({ range, data, onClear }: { range: Range; data?: U
   );
 }
 
-export function ModelList({ data }: { data?: UsageActivity }) {
+export function ModelList({ data, group }: { data?: UsageActivity; group: UsageGroup }) {
   const locale = useLocale();
   if (!data) return null;
+  const rows = usageRows(data, group);
   return (
     <ListGroup>
-      {data.byModel.length === 0
+      {rows.length === 0
         ? <ListRow title={t("usage.noUsageInPeriod")} />
-        : data.byModel.map((entry) => (
+        : rows.map((entry) => (
           <ListRow
-            key={`${entry.model}\u0000${entry.runtime}`}
-            title={`${entry.model || t("usage.unknownModel")}${entry.runtime === "codex" ? ` · ${t("app.codex")}` : ""}`}
+            key={entry.key}
+            titleLines={group === "profile" && data.byProfile ? 0 : 1}
+            subtitleLines={0}
+            title={`${entry.label}${entry.codex ? ` · ${t("app.codex")}` : ""}${entry.detail ? ` · ${entry.detail}` : ""}`}
             subtitle={`${t("usage.input")} ${formatTokens(entry.input, locale)} · ${t("usage.cacheRead")} ${formatTokens(entry.cacheRead, locale)} · ${t("usage.output")} ${formatTokens(entry.output, locale)} · ${t("usage.hitShort", { rate: formatPercent(cacheHitRate(entry)) })}`}
             value={formatTokens(entry.total, locale)}
           />

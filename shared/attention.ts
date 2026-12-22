@@ -146,7 +146,7 @@ export class Personal {
     this.failed = true;
     this.publish({ ...this.data });
   }
-  change(action: "save" | "resume" | "last" | "follow" | "done" | "later" | "now" | "clear", key: string) {
+  change(action: "save" | "saveLater" | "resume" | "last" | "follow" | "done" | "later" | "now" | "clear", key: string) {
     const write = async () => {
       if (this.failed) return;
       // Other windows can write between actions. Merge inside their shared lock.
@@ -159,7 +159,7 @@ export class Personal {
         if (action === "follow" && key.startsWith(main) && d.last && !d.last.startsWith(main)) return;
         d.last = key;
       }
-      if (action === "save") {
+      if (action === "save" || action === "saveLater") {
         d.pins[key] = Date.now();
         delete d.until[key];
       }
@@ -171,7 +171,7 @@ export class Personal {
           delete d.until[key];
         } else d.until[key] = -1;
       }
-      if (action === "later") d.until[key] = Date.now() + 3600000;
+      if (action === "later" || action === "saveLater") d.until[key] = Date.now() + 3600000;
       if (action === "now") delete d.until[key];
       await this.storage.set(this.key, JSON.stringify(d));
       this.publish(d);

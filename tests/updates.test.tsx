@@ -216,6 +216,19 @@ test("reopening updates preserves a running job's terminal state and clears conn
     assert.doesNotMatch(document.body.textContent!,/connection refused/);
     const all=[...document.querySelectorAll<HTMLButtonElement>("button")].find(button=>button.textContent==="Update all")!;
     assert.equal(all.disabled,false,"successful refresh must allow retry after a temporary outage");
+    // A failed manual status retry must also recover on the next successful read.
+    await act(async()=>root.render(null));
+    offline=true;
+    await act(async()=>render());
+    const retry=[...document.querySelectorAll("section button")].find(b=>b.textContent==="Check for updates") as HTMLButtonElement;
+    const before=calls.length;
+    await act(async()=>retry.click());
+    assert.equal(calls[before],"daemon:status");
+    assert.match(document.body.textContent!,/connection refused/);
+    offline=false;
+    await act(async()=>{markUpdate("daemon:local",true);});
+    await act(async()=>{markUpdate("daemon:local",false);});
+    assert.doesNotMatch(document.body.textContent!,/connection refused/);
     hosts=[{...hosts[0],baseUrl:"https://remote.example:8766"}];
     await act(async()=>render());
     const picker=document.querySelector<HTMLSelectElement>('[aria-label="Update target"]')!;
@@ -234,7 +247,8 @@ test("reopening updates preserves a running job's terminal state and clears conn
   }
 });
 
-test("single-card prepare auto-apply handles 409 background_tasks_active and applies after acknowledgement",async()=>{
+for (const changed of [false, true]) test("single-card prepare handles 409 and " +
+  (changed ? "rejects a different target" : "applies after acknowledgement"),async()=>{
   const dom=new JSDOM('<div id="root"></div>',{url:"https://zotigo.test"});
   const globals={window:dom.window,document:dom.window.document,Event:dom.window.Event,IS_REACT_ACT_ENVIRONMENT:true};
   const previous=Object.fromEntries(Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
@@ -253,6 +267,7 @@ test("single-card prepare auto-apply handles 409 background_tasks_active and app
       if(!interrupt){
         // Listener appeared right after prepare finished, before auto-apply landed.
         daemonState={...daemonState,affected_background_tasks:[{session_id:"s9",item_id:"exec-late",session_title:"Fresh watcher"}]};
+        if (changed) daemonState.target = {version:"1.0.2",commit:"other"};
         throw new Error("background_tasks_active: confirm interrupt_background_tasks");
       }
       acknowledged=true;
@@ -275,6 +290,12 @@ test("single-card prepare auto-apply handles 409 background_tasks_active and app
 
     // Confirmation dialog must appear with the newly detected watcher and NO raw error alert.
     const dialog=visibleSection.querySelector('[role="alertdialog"]');
+    if (changed) {
+      assert.equal(dialog,null);
+      assert.match(visibleSection.textContent!,/selected commit changed/);
+      assert.equal(acknowledged,false);
+      return;
+    }
     assert.ok(dialog,"expected confirmation dialog after prepare auto-apply 409");
     assert.match(dialog!.textContent!,/Fresh watcher/);
     assert.equal(visibleSection.querySelector('[role="alert"]'),null);
@@ -289,4 +310,70 @@ test("single-card prepare auto-apply handles 409 background_tasks_active and app
     for(const [key,descriptor] of Object.entries(previous)){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}
     dom.window.close();
   }
+});
+
+test("the client branch picker checks a pinned local daemon without installing or changing remote hosts", async () => {
+  const dom = new JSDOM('<div id="root"></div>', {url:"https://zotigo.test"});
+  const globals = {window:dom.window, document:dom.window.document, Event:dom.window.Event, IS_REACT_ACT_ENVIRONMENT:true};
+  const saved = Object.keys(globals).map(key => [key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
+  for (const [key,value] of Object.entries(globals)) Object.defineProperty(globalThis,key,{value,configurable:true});
+  const root = createRoot(document.getElementById("root")!);
+  const hosts = [{id:"local",name:"Local",baseUrl:"http://localhost:8766",hasToken:true},{id:"remote",name:"Remote",baseUrl:"https://remote.test",hasToken:true}];
+  let refusePair = false;
+  const sources: string[] = [];
+  const calls: string[] = [];
+  const states = new Map<string,UpdateStatus>();
+  const api = {updateComponent: async (target,action,channel,hostId) => {
+    calls.push(action);
+    const key = hostId ?? target;
+    const item: UpdateStatus = states.get(key) ?? {...status, branch_updates:true, component:target==="client"?"desktop":"daemon"};
+    if (action === "branches") return {...item,branches:["topic/ui"]};
+    if (action === "channel" && channel) {
+      sources.push(key + ":" + channel);
+      if (key === "local" && refusePair) throw new Error("busy local daemon");
+      item.channel = channel;
+    }
+    if (action === "check") {
+      item.checked_ref = "a".repeat(40);
+      item.daemon_commit = "b".repeat(40);
+      item.target = {version:item.version,commit:target==="client"?item.checked_ref:item.daemon_commit};
+    }
+    states.set(key,item);
+    return {...item};
+  }} as ClientApi;
+  async function select(label:string,value:string) {
+    const picker = document.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!;
+    await act(async()=>{ picker.value=value; picker.dispatchEvent(new Event("change",{bubbles:true})); });
+  }
+  try {
+    await act(async()=>root.render(<ClientContext.Provider value={{api,kind:"desktop"}}><UpdateSettings hosts={hosts} api={api}/></ClientContext.Provider>));
+    await select("Desktop · this computer · Update channel","git");
+    await select("Branch","topic/ui");
+    assert.deepEqual(sources,[]);
+    await act(async()=>[...document.querySelectorAll("button")].find(button=>button.textContent==="Check branch")!.click());
+    assert.deepEqual(sources,["client:branch:topic/ui","local:paired:topic/ui"]);
+    assert.ok(!calls.some(action=>action==="prepare" || action==="apply"));
+    assert.match(document.body.textContent!,/aaaaaaaaaaaa/);
+    assert.match(document.body.textContent!,/bbbbbbbbbbbb/);
+    assert.match(document.body.textContent!,/Use Update all/);
+    await select("Desktop · this computer · Update channel","development");
+    assert.deepEqual(sources.slice(-2),["client:development","local:development"]);
+    refusePair = true;
+    await select("Desktop · this computer · Update channel","git");
+    await select("Branch","topic/ui");
+    await act(async()=>[...document.querySelectorAll("button")].find(button=>button.textContent==="Check branch")!.click());
+    assert.match(document.body.textContent!, /busy local daemon/);
+  } finally {
+    await act(async()=>root.unmount());
+    for (const [key,descriptor] of saved) if (descriptor) Object.defineProperty(globalThis,key,descriptor); else Reflect.deleteProperty(globalThis,key);
+    dom.window.close();
+  }
+});
+
+test("branch wire formats exclude refspecs and untrusted repositories", () => {
+  for (const value of ["branch:--help","branch:../foo","branch:a:b","branch:foo/*","paired:","branch:https://host/repo"])
+    assert.throws(()=>parseUpdateRequest("channel",value));
+  assert.equal(parseUpdateRequest("channel","branch:topic/ui").channel,"branch:topic/ui");
+  assert.throws(()=>parseUpdateStatus({...status,branches:["bad ref"]}));
+  assert.throws(()=>parseUpdateStatus({...status,channel:"branch:test",target:{version:"1.0.0",commit:"HEAD"}}));
 });

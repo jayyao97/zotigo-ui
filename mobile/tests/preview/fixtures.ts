@@ -614,6 +614,12 @@ function usageActivity(query: URLSearchParams) {
     tracking_since: `${first}T03:00:00Z`,
     range,
     all_time: usageSum(all),
+    by_profile: range.total ? [
+      { profile_name: "studio-primary", display_name: "Studio", runtime: "zotigo", ...usageTotals(Math.round(range.total * 0.4)) },
+      { profile_name: "studio-backup", display_name: "Studio", runtime: "zotigo", ...usageTotals(Math.round(range.total * 0.3)) },
+      { profile_name: "", runtime: "codex", model: "gpt-5.3-codex", ...usageTotals(Math.round(range.total * 0.25)) },
+      { profile_name: "", runtime: "unknown", ...usageTotals(Math.round(range.total * 0.05)) },
+    ] : [],
     by_model: range.total ? [
       { model: "claude-opus-4", runtime: "zotigo", ...usageTotals(Math.round(range.total * 0.7)) },
       { model: "gpt-5.3-codex", runtime: "codex", ...usageTotals(Math.round(range.total * 0.25)) },
@@ -666,7 +672,7 @@ function answerUpdate(host: HostState, method: string, body: Record<string, unkn
   }
   const target = { version: "0.0.5-dev.8", commit: "8f3c2a1b9d0e4f5a" };
   const status = host.update ??= {
-    component: "daemon", version: "0.0.5-dev.7", commit: "2b7d9e0c4a1f3e6d", custom: false,
+    component: "daemon", branch_updates: true, version: "0.0.5-dev.7", commit: "2b7d9e0c4a1f3e6d", custom: false,
     channel: "development", phase: "idle", checked_at: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(), target,
   };
   const steps = ["waiting", "applying", "verifying", "completed"] as const;
@@ -676,6 +682,7 @@ function answerUpdate(host: HostState, method: string, body: Record<string, unkn
     if (status.phase === "completed" && status.target) Object.assign(status, target, { target: undefined });
     return envelope({ ...status });
   }
+  if (body.action === "branches") return envelope({ ...status, branches: ["feature/desktop", "master"] });
   if (body.action === "channel") status.channel = body.channel as "stable" | "development";
   if (body.action === "check") status.checked_at = new Date().toISOString();
   if (body.action === "prepare") status.phase = "ready";
@@ -834,8 +841,18 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     if (method === "POST") return envelope({ session_id: "sess_main_agent" });
     const view = url.searchParams.get("view");
     const stamp = new Date().toISOString();
-    if (view === "related" || view === "task") {
-      const matched = url.searchParams.get("session_id") === "sess_release" || url.searchParams.get("task_id") === "task_release";
+    if (view === "related") {
+      const linked = url.searchParams.get("session_id") === "sess_release";
+      const matched = linked && url.searchParams.get("filter") !== "open";
+      const page = matched && !Number(url.searchParams.get("offset"));
+      return envelope({
+        view, turns: [], events: [], related_total: matched ? 1 : 0,
+        tasks: page ? { task_release: [{ id: "task_release", version: 1, goal: "Check iPad navigation",
+          source_turn: "release", state: "active", created_at: stamp, related_status: "verified" }] } : {},
+      });
+    }
+    if (view === "task") {
+      const matched = url.searchParams.get("task_id") === "task_release";
       return envelope({view,turns:[],tasks:matched ? {task_release:[{id:"task_release",version:1,goal:"Check iPad navigation",source_turn:"release",state:"active",created_at:stamp,acceptance:"Keep the conversation and draft on rotation."}]} : {},
         events:matched ? [{id:"event",title:"Check iPad navigation",target:"sess_release",review:{task_id:"task_release",version:1,created_at:stamp,state:"reviewed",verdict:"verified",target_sequence:3,calls:1,retries:0}}] : []});
     }

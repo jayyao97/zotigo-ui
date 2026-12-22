@@ -162,3 +162,15 @@ test("machine update confirms affected background tasks and handles late 409 con
   assert.deepEqual(calls,[["daemon","status",undefined],["daemon","apply",undefined],["daemon","status",undefined],["daemon","apply",true]]);
   assert.equal(machineJob("remote")?.completed,true);
 });
+
+test("paired updates reject branch drift before preparing either component",async()=>{
+  const f=fixture();
+  Object.assign(f.states.client,{channel:"branch:work",checked_ref:"new",daemon_commit:"new"});
+  Object.assign(f.states.daemon,{channel:"paired:work",checked_ref:"older"});
+  await updateMachine(f.api,localMachine,()=>true,noWait);
+  assert.match(machineJob(localMachine.id)?.error??"",/different revisions/);
+  assert.ok(f.calls.every(call=>call.endsWith(":status")));
+  f.states.daemon.checked_ref="new";
+  await updateMachine(f.api,localMachine,()=>true,noWait);
+  assert.equal(machineJob(localMachine.id)?.completed,true);
+});

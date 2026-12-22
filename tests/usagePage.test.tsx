@@ -86,6 +86,7 @@ test("usage page renders overview, models and ranked sessions", async () => {
     const { api, activityCalls, sessionCalls } = fakeApi();
     await render(api, id => opened.push(id));
     const text = document.body.textContent ?? "";
+    assert.doesNotMatch(text, /按配置/, "legacy daemon has model data only");
     assert.match(text, /300万/);
     assert.match(text, /15万/);
     assert.match(text, /80%/);
@@ -304,6 +305,45 @@ test("discarding a host drops its cached usage and ignores requests already in f
     await unmount();
     await render(never);
     assert.equal(shown(), false);
+  } finally {
+    await unmount();
+    restore();
+  }
+});
+
+test("usage switches locally between model/runtime and stable profile identities", async () => {
+  const restore = installDom();
+  discardUsageCache();
+  setLocale("en");
+  try {
+    const { api, activityCalls } = fakeApi({ activity: activity({ byProfile: [
+      { profileName: "first", displayName: "Studio", runtime: "zotigo", ...totals(60000, 48000, 60000) },
+      { profileName: "", runtime: "codex", model: "alpha", ...totals(30000) },
+      { profileName: "", runtime: "codex", model: "beta", ...totals(15000) },
+      { profileName: "", runtime: "codex", ...totals(5000) },
+      { profileName: "second", displayName: "Studio", runtime: "zotigo", ...totals(20000) },
+      { profileName: "removed", runtime: "zotigo", ...totals(6000) },
+      { profileName: "unique", displayName: "Daily", runtime: "zotigo", ...totals(4000) },
+      { profileName: "", runtime: "unknown", ...totals(10000) },
+    ] }) });
+    await render(api);
+    const calls = activityCalls.length;
+    const select = async (label: string) => act(async () => {
+      [...document.querySelectorAll("button")].find(e => e.textContent === label)!.click();
+    });
+    const active = () => document.querySelector('#usage-models-heading + [role="group"] [aria-pressed="true"]')?.textContent;
+    assert.equal(active(), "By profile");
+    const rates = [...document.querySelectorAll("tbody tr td:last-child")].map(cell => cell.textContent);
+    assert.equal(rates[0], "80%");
+    assert.equal(rates[4], "—");
+    assert.deepEqual([...document.querySelectorAll("tbody tr td:first-child")].map(e => e.textContent),
+      ["Studiofirst", "alphaCodex", "betaCodex", "Unknown modelCodex", "Studiosecond", "removed", "Daily", "Unassigned"]);
+    await select("By model");
+    assert.equal(active(), "By model");
+    assert.equal(document.querySelectorAll("tbody tr").length, 2);
+    await select("By profile");
+    assert.equal(document.querySelectorAll("tbody tr").length, 8);
+    assert.equal(activityCalls.length, calls);
   } finally {
     await unmount();
     restore();

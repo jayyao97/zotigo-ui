@@ -187,3 +187,24 @@ test("an incomplete live index keeps valid requests and flags the missing source
   assert.deepEqual(partial.pending, parseIndex(data).pending);
   assert.equal(parseIndex(data).partial, undefined);
 });
+
+test("a fresh bookmark can go straight to Later and returns exactly once at the deadline", async () => {
+  const { open } = fixture();
+  const store = open();
+  const key = anchor({ session: "sess_a", sequence: 17 });
+  const index = parseIndex({ pending: [], links: [] });
+  await store.change("saveLater", key);
+  const restored = open();
+  await restored.change("last", "#session-sess_b/4");
+  const marks = restored.snapshot();
+  const deadline = marks.until[key];
+  assert.ok(marks.pins[key] && deadline >= marks.pins[key] + 3600000);
+  assert.equal(inbox(index, marks, deadline - 1).due.length, 0);
+  assert.equal(inbox(index, marks, deadline - 1).later[0].key, key);
+  assert.equal(inbox(index, marks, deadline).later.length, 0);
+  assert.deepEqual(inbox(index, marks, deadline).due.map(e => e.key), [key]);
+  await restored.change("now", key);
+  assert.equal(inbox(index, restored.snapshot(), Date.now()).due.length, 1);
+  await restored.change("done", key);
+  assert.equal(inbox(index, restored.snapshot(), deadline).due.length, 0);
+});

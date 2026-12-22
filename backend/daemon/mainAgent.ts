@@ -25,7 +25,12 @@ export async function mainOverview(query?: unknown): Promise<MainOverview> {
   const view = expectString(input.view, "view");
   if (view === "related" || view === "task" || view === "attention") {
     const params = new URLSearchParams({ view });
-    if (view === "related") params.set("session_id", expectString(input.session_id, "session"));
+    if (view === "related") {
+      params.set("session_id", expectString(input.session_id, "session"));
+      for (const key of ["filter", "offset", "limit"]) {
+        if (input[key] !== undefined) params.set(key, expectString(input[key], key));
+      }
+    }
     if (view === "task") params.set("task_id", expectString(input.task, "task"));
     const data = expectRecord(await requestJSON("/main-agent?" + params), "main agent");
     if (data.view !== view) throw new Error("Unsupported Main Agent view");

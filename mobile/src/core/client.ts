@@ -480,16 +480,17 @@ export class DaemonClient {
   };
   /** The daemon's own update job (`/updates`); the owner token is required. */
   updates = async (
-    action: "status" | "check" | "channel" | "prepare" | "apply" | "cancel",
-    { channel, interruptBackgroundTasks, timeout }: { channel?: UpdateChannel; interruptBackgroundTasks?: boolean; timeout?: number } = {},
+    action: "status" | "branches" | "check" | "channel" | "prepare" | "apply" | "cancel",
+    { channel, expectedCommit, interruptBackgroundTasks, timeout }: { channel?: UpdateChannel; expectedCommit?: string; interruptBackgroundTasks?: boolean; timeout?: number } = {},
   ): Promise<UpdateStatus> => {
     const body: Record<string, unknown> = { action };
+    if (expectedCommit) body.expected_commit = expectedCommit;
     if (action === "channel") body.channel = channel;
     if (interruptBackgroundTasks) body.interrupt_background_tasks = true;
     return parseUpdateStatus(
       action === "status"
         ? await this.request("/updates", "GET", undefined, undefined, timeout)
-        : await this.request("/updates", "POST", body, undefined, timeout),
+        : await this.request("/updates", "POST", body, undefined, timeout ?? 55000),
     );
   };
   agents = () => this.request<D.AgentCatalogResponse>("/agents");

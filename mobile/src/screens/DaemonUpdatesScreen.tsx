@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { t } from "@zotigo/shared/i18n/index";
-import type { AffectedBackgroundTask, UpdateChannel, UpdateStatus } from "@zotigo/shared/updates";
+import { branchCommit, updateLabel, type AffectedBackgroundTask, type UpdateChannel, type UpdateStatus } from "@zotigo/shared/updates";
 import { SettingsPage } from "../components/SettingsLayout";
 import { BottomSheet, ChoiceRow } from "../components/BottomSheet";
 import { Action, ListGroup, ListRow, Loading, Notice, Section, errorText } from "../components/ui";
@@ -65,6 +65,7 @@ export function DaemonUpdatesScreen() {
   const [busy, setBusy] = useState(false);
   const [running, setRunning] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
+  const [branches, setBranches] = useState<string[]>();
   const [choosingChannel, setChoosingChannel] = useState(false);
   const [readRevision, setReadRevision] = useState(0);
   const alive = useRef(true);
@@ -190,6 +191,7 @@ export function DaemonUpdatesScreen() {
         // mismatch needs saying, since the daemon reports that as completed.
         await runDaemonUpdate({
           request: client.updates,
+          expectedCommit: branchCommit(status),
           confirmInterrupt,
           onStatus: (value) => { if (!stopped()) setStatus(value); },
           onReconnecting: (value) => { if (!stopped()) setReconnecting(value); },
@@ -207,7 +209,7 @@ export function DaemonUpdatesScreen() {
         if (live()) { setRunning(false); setReconnecting(false); }
       }
     });
-  const check = () => perform(async () => setStatus(await client.updates("check")));
+  const check = () => perform(async () => setStatus(await client.updates("check", { expectedCommit: branchCommit(status) })));
   // Cancelling only applies while the update waits for running work. The
   // flow running here then reports it; otherwise the watcher sees "ready".
   // One cancel at a time. The daemon accepts it and answers still "waiting";
@@ -246,9 +248,9 @@ export function DaemonUpdatesScreen() {
   const phase = status && (failure ? t("updates.phase.failed")
     : status.phase === "idle" && status.checked_at ? t("updates.checked") : t(`updates.phase.${status.phase}`));
   const available = status?.target
-    ? t("updates.available", { version: status.target.version })
+    ? t("updates.available", { version: updateLabel(status)! })
     : status?.checked_at ? t("updates.latest") : t("updates.unchecked");
-  const locked = busy || opening || running || (!!status && (activeUpdatePhase(status) || status.phase === "ready"));
+  const locked = busy || opening || running || (!!status && activeUpdatePhase(status));
   // The watcher stops after an error (or two minutes without the daemon); reading again restarts it.
   const stalled = !!error && !busy && !running;
   return (
@@ -262,15 +264,18 @@ export function DaemonUpdatesScreen() {
             />
             <ListRow
               title={t("updates.channel")}
-              subtitle={t("updates.channelHelp")}
-              value={t(status.channel === "stable" ? "updates.stable" : "updates.development")}
+              subtitle={status.channel.includes(":") ? status.channel.slice(7) : t("updates.channelHelp")}
+              value={status.channel.includes(":") ? t(status.channel.startsWith("paired:") ? "updates.paired" : "updates.git") : t(status.channel === "stable" ? "updates.stable" : "updates.development")}
               disabled={locked}
-              onPress={() => setChoosingChannel(true)}
+              onPress={() => { setBranches(undefined); setChoosingChannel(true); }}
             />
             <ListRow title={phase!} subtitle={available} />
           </ListGroup>
         </Section>
       )}
+      {status?.branch_build && <Notice text={t("updates.branchBuild")} />}
+      {status?.channel.includes(":") && <Notice text={t("updates.branchHelp")} />}
+      {branchCommit(status) && action === "update" && !locked && <Action label={t("updates.recheck")} onPress={() => void check()} />}
       {reconnecting && <Notice text={t("updates.reconnecting")} />}
       {status?.error && status.phase === "failed" && <Notice text={status.error} error />}
       {failure && <Notice text={failure.message} error />}
@@ -279,8 +284,17 @@ export function DaemonUpdatesScreen() {
       {!stalled && action === "cancel" && <Action label={t("updates.cancel")} disabled={cancelling} onPress={cancel} />}
       {!stalled && action === "update" && <Action primary label={t("updates.now")} disabled={busy || opening} onPress={() => void update()} />}
       {!stalled && action === "check" && <Action label={t("updates.check")} disabled={busy || opening} onPress={() => void check()} />}
-      <BottomSheet visible={choosingChannel} title={t("updates.channel")} onClose={() => setChoosingChannel(false)}>
-        {(["stable", "development"] as const).map((channel) => (
+      <BottomSheet visible={choosingChannel} title={t(branches ? "updates.chooseBranch" : "updates.channel")}
+        back={branches ? { label: t("updates.channel"), onPress: () => setBranches(undefined) } : undefined} onClose={() => setChoosingChannel(false)}>
+        {status?.branch_updates && !branches && <ChoiceRow title={busy ? t("updates.loadingBranches") : t("updates.git")} subtitle={t("updates.branchHelp")}
+          disabled={busy} onPress={() => void perform(async () => {
+            try { setBranches((await client.updates("branches")).branches ?? []); }
+            catch (err) { setChoosingChannel(false); throw err; }
+          })} />}
+        {branches?.length === 0 && <Notice text={t("updates.noBranches")} />}
+        {branches?.map(name => <ChoiceRow key={name} title={name} selected={status?.channel === "branch:" + name}
+          onPress={() => changeChannel(`branch:${name}`)} />)}
+        {!branches && (["stable", "development"] as const).map((channel) => (
           <ChoiceRow
             key={channel}
             title={t(channel === "stable" ? "updates.stable" : "updates.development")}

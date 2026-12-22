@@ -55,7 +55,7 @@ curl -fsSL https://raw.githubusercontent.com/jayyao97/zotigo-ui/master/install.s
 | `--prefix PATH` | 安装前缀（默认 `~/.local/share/zotigo`，或 `ZOTIGO_INSTALL_PREFIX`） |
 | `--no-service` | 不注册、不启动服务 |
 
-不指定 `--version` 时，安装器选择数值最大的正式版 `vX.Y.Z` tag，排除 `v0.0.4-dev.57` 这类开发 tag。它会先解析选中的 Git 对象，再拉取源码并执行该 revision 的安装器。如果没有正式版 tag，会明确报错，而不是安装某个开发分支。安装完成后，可以在 **设置 → 版本与更新** 中跟随正式版或开发版更新渠道。
+不指定 `--version` 时，安装器选择数值最大的正式版 `vX.Y.Z` tag，排除 `v0.0.4-dev.57` 这类开发 tag。它会先解析选中的 Git 对象，再拉取源码并执行该 revision 的安装器。如果没有正式版 tag，会明确报错，而不是安装某个开发分支。安装完成后，可以在 **设置 → 版本与更新** 中跟随正式版、开发版或 Git 分支更新渠道。
 
 Tag 不可变。该 UI revision 中的 `daemon-version` 固定了一个 daemon tag 或完整 commit，其中包含兼容的安装器和 API。不需要 GitHub Releases，也不需要最新版本查询服务。UI 的发布版本写在 `package.json` 中；Desktop 打包以及 Web/Desktop 的安装记录都读取这个值。发布时，更新该值并提交，然后发布对应的 tag（例如 `0.0.1` → `v0.0.1`）。daemon 维护自己的版本常量；两个仓库的版本号不需要一致。每个组件在 `current/INSTALLATION` 中分别记录自己的发布版本、源码 commit 和 dirty 状态。只有当记录的 commit 与固定值一致、两边源码树都是干净的、且 daemon 报告的发布版本与记录一致时，安装器管理的 daemon 才会被复用。缺少记录或记录较旧时需要重新安装；替换前请先结束任务并停止 daemon。这个首版安装器采用精确配对，不会根据任意版本号推断兼容性。
 
@@ -172,3 +172,11 @@ ZOTIGO_WEB_ALLOW_HTTP=1
 新安装的 Desktop 客户端使用 `PREFIX/config/desktop.json`；开发环境和旧版安装使用 `ZOTIGOD_URL` 和 `ZOTIGOD_AUTH_TOKEN_FILE` 环境变量；token 文件必须位于 Desktop 所在的主机上。token 由后端读取，永远不会通过 UI 配置 API 返回。API 调用、事件流、图片预览和下载都会携带 daemon 凭据。请求不会跟随 API 重定向；Desktop 的图片重定向仅限于已配置的 daemon 图片路径。
 
 如需让用户服务在最后一次 SSH 退出登录后继续运行，执行 `loginctl enable-linger "$USER"`（需要主机授予该权限），然后用 `loginctl show-user "$USER" -p Linger` 确认。
+
+## 从 Git 分支更新
+
+打开**设置 → 版本与更新**，选择主机，在更新渠道中选择 **Git 分支**，选定可信分支后检查。检查只读取元数据。点击更新会以当前账号构建和运行未发布的代码，沿用当前安装和数据，不增加第二个 App 或 daemon。仅支持已推送到官方仓库的分支。更新器和目标版本清单都要支持分支更新，旧版需先升级到支持该功能的版本。
+
+Desktop 和 Web 上先选择客户端分支。默认连接使用本机回环地址且 daemon 支持分支更新时，默认跟随该 UI 分支 `daemon-version` 中指定的完整提交。已单独选择 daemon 分支时默认保留该选择。两端分支可以不同名。两个组件都有变化时点**升级全部**。若检查结果不匹配，需重新检查。两端都准备好后先升级 daemon，再升级客户端。若客户端激活失败，已升级的 daemon 会保留。远程主机的 daemon 独立选择渠道。移动端只能更新当前连接的 daemon。
+
+版本号相同时仍需核对提交 ID。分支有新推送后请重新检查。分支已删除时可改选其他渠道。要回到已发布版本，切回正式版或开发版再应用更新，目标版本号可能相同或更低。干净构建与目标提交相同时无需重装。协议、API 和数据兼容性检查仍然有效。退回旧版后可能不再提供分支入口。

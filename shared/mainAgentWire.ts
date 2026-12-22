@@ -1,4 +1,4 @@
-import { reviewStates, reviewVerdicts, type MainEvent, type MainSettings, type MainRuntime, type MainOverview } from "./mainAgent";
+import { relatedStatuses, reviewStates, reviewVerdicts, type MainEvent, type MainSettings, type MainRuntime, type MainOverview } from "./mainAgent";
 import type { HandoffPreview } from "./runtimeSwitches";
 import { expectBoolean, expectArray, expectNumber, expectOptionalBoolean, expectOptionalNumber, expectOptionalString, expectRecord, expectString } from "./daemonValidation";
 
@@ -99,12 +99,14 @@ function parseEvent(value: unknown): MainEvent {
 export function parseMainOverview(value: unknown): MainOverview {
   const data = expectRecord(value, "main agent overview");
   return {
+    relatedTotal: expectOptionalNumber(data.related_total, "related total"),
     tasks: Object.fromEntries(Object.entries(expectRecord(data.tasks ?? {}, "tasks")).map(([id, history]) => [
       id, expectArray(history, "versions").map(value => {
         const v = expectRecord(value, "task version");
         const state = (["active", "cancelled", "closed"] as const).find(s => s === v.state);
         if (!state || id !== v.id) throw new Error("Invalid task version");
         return {
+          relatedStatus: relatedStatuses.find(s => v.related_status === s),
           id, state, version: expectNumber(v.version, "version"), goal: expectString(v.goal, "goal"),
           source: expectString(v.source_turn, "source turn"), created: expectString(v.created_at, "created"),
           boardAt: expectOptionalString(v.board_at, "board date"),

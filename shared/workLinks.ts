@@ -1,5 +1,5 @@
 import { t, getLocale } from "./i18n/index";
-import { taskCards, taskHighlight, taskStatusKey, type MainOverview } from "./mainAgent";
+import { taskCards, taskHighlight, taskStatusKey, type MainOverview, type TaskVersion } from "./mainAgent";
 import { mainSessionId } from "./runtimeSwitches";
 import type { DisplayItem, SessionItemsResponse } from "./zotigod";
 
@@ -20,7 +20,10 @@ export type Dispatch = {
   status: "accepted" | "queued" | "outcome_unknown";
   title?: string;
 };
-export type WorkQuery = { view: "related"; session_id: string } | { view: "task"; task_id: string };
+export const relatedFilters = ["open", "ended", "all"] as const;
+export type RelatedFilter = typeof relatedFilters[number];
+export type RelatedQuery = { view: "related"; session_id: string; filter?: RelatedFilter; limit?: string; offset?: string };
+export type WorkQuery = RelatedQuery | { view: "task"; task_id: string };
 
 const sessionID = /^sess_(?!review_)[a-zA-Z0-9_-]{1,200}$/;
 const taskID = /^task_[a-zA-Z0-9_-]{1,95}$/;
@@ -145,10 +148,39 @@ export function taskRefreshSequence(items: DisplayItem[]) {
   return 0;
 }
 
+export const relatedPageSize = 5;
+export function relatedQuery(session_id: string, filter: RelatedFilter, page: number): RelatedQuery {
+  return { view: "related", session_id, filter, limit: String(relatedPageSize), offset: String(page * relatedPageSize) };
+}
+
 export function relatedTasks(data: MainOverview) {
-  return Object.values(data.tasks ?? {})
-    .flatMap(([v]) => (v && taskID.test(v.id) ? [v] : []))
-    .sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+  const rows = new Map<string, TaskVersion>();
+  for (const history of Object.values(data.tasks ?? {})) {
+    for (const v of history) {
+      if (taskID.test(v.id) && (rows.get(v.id)?.version ?? -1) < v.version) rows.set(v.id, v);
+    }
+  }
+  return [...rows.values()].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+}
+
+// Older hosts ignore pagination and do not expose the outcome. Keep their
+// bounded index browsable without implying an assignment is still running.
+export function relatedPage(data: MainOverview, filter: RelatedFilter, page: number) {
+  const legacy = data.relatedTotal === undefined;
+  const rows = relatedTasks(data).filter(row => {
+    if (!legacy || filter === "all") return true;
+    return (filter === "open") === (row.state === "active");
+  });
+  const total = data.relatedTotal ?? rows.length;
+  const last = Math.max(0, Math.ceil(total / relatedPageSize) - 1);
+  return { total, last, legacy, rows: legacy ? rows.slice(page * relatedPageSize, (page + 1) * relatedPageSize) : rows };
+}
+
+export function relatedSubtitle(row: TaskVersion) {
+  const status = row.relatedStatus ?? (row.state === "active" ? "unknown" : row.state);
+  const date = new Date(row.created);
+  const time = Number.isFinite(date.getTime()) ? date.toLocaleString(getLocale(), { dateStyle: "short", timeStyle: "short" }) : "";
+  return [t(`work.status.${status}`), time, t("main.version", { version: row.version }), "#" + row.id.replace(/^task_/, "").slice(-8)].filter(Boolean).join(" · ");
 }
 
 type Reader = {

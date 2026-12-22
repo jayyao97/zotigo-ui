@@ -53,6 +53,7 @@ export function ConversationOptions({
   openFile,
   onSelection,
   onOpenFiles,
+  onRelated,
   onOpenSchedules,
   onOpenProfiles,
   onFork,
@@ -84,6 +85,7 @@ export function ConversationOptions({
   onReadState: (version: number | null) => Promise<unknown>;
   onOpenFiles: () => void;
   /** Closes this sheet before leaving: a native Modal would stay over the next screen. */
+  onRelated?: () => void;
   onOpenSchedules: (id: string) => void;
   onOpenProfiles: () => void;
   /** Forks the whole conversation; a retry after an uncertain failure reuses its request. */
@@ -114,6 +116,15 @@ export function ConversationOptions({
     openFile: path => openAfterDismiss(() => openFile(path)),
     onSelection: value => openAfterDismiss(() => onSelection(value)),
   };
+  const [links, setLinks] = useState(false);
+  useEffect(() => {
+    if (pane !== "session" || !onRelated) return;
+    const controller = new AbortController();
+    void client.health(controller.signal).then(result => {
+      if (!controller.signal.aborted) setLinks(!!result.features?.includes("main_agent_links"));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [client, pane, !!onRelated]);
   const [pinned, setPinned] = useState<boolean | null>(null);
   const [agents, setAgents] = useState<AgentCatalogResponse>();
   const [pending, setPending] = useState<ReturnType<typeof runtimeTarget>>();
@@ -213,6 +224,7 @@ export function ConversationOptions({
         onFiles={onOpenFiles}
         subagentCount={threads?.size ?? 0}
         onSubagents={openList}
+        onRelated={links && onRelated ? () => openAfterDismiss(onRelated) : undefined}
         onNotifications={() => onPane("notifications")}
         onContext={() => onPane("context")}
         onFork={() => void run(async () => onForked(await onFork()))}

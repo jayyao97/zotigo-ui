@@ -94,7 +94,7 @@ logs, LAN and HTTPS setups, and uninstalling.
 
 - [Main Agent preview](docs/usage.md#main-agent-preview) for Desktop, Web and iOS. Enable it per host in Settings → Main Agent. Main Agent uses recent dialogue across workspaces. Confirm initial access on first enable. Summaries and reviews are separate opt-ins. With automatic review enabled, new delegations report back in chat by default. You can ask for silence or set a condition. On compatible hosts, new evidence from your follow-up in the delegated session can update an unresolved task on the board. Switch between the main conversation, the task board and daily usage by stage. Desktop and Web also support grouping tasks by day. On launch, enabled hosts open the main conversation. Projects stay in the sidebar on wide screens. On iPhone, tap Back to reach the project list. You can switch between Zotigo and Codex while the main conversation is idle.
 - Open Overview in Main Agent to resume a discussion or triage pending decisions. Use @ in the conversation editor to reference a session, task or message. Activity separates unread, saved and snoozed work.
-- Open a linked conversation, preview original messages, or inspect a task directly from Main Agent reports. Related tasks also appear in the execution session on compatible hosts.
+- Open a linked conversation, preview original messages, or inspect a task directly from Main Agent reports. On compatible hosts, open Session details (… on mobile) to browse related tasks by status. Use a message bookmark to defer an item for one hour.
 - With automatic summaries enabled, you can opt into reminders about important updates in your other conversations. Main Agent considers flagged updates together and tracks the extra model calls in daily usage.
 - Ordinary workspace sessions can also switch runtimes from the model picker. You can keep chatting in other sessions during the handoff. Short conversations transfer directly. For longer conversations you can summarize with the current or target model, or carry over excerpts and any existing summary without a new model call.
 - Restore projects, workspaces and sessions from the past 30 days in Settings → Archive management.
@@ -115,7 +115,7 @@ logs, LAN and HTTPS setups, and uninstalling.
 - Desktop and Web show the profile name before you confirm deletion in **Settings → Models**.
 - Model favorites shared by Desktop, Web and Mobile on the same daemon.
 - Open the bell on Desktop, Web or iOS to see unread and recent sessions across projects.
-- Settings for models, token usage, in-app updates (stable or development
+- Settings for models, token usage, in-app updates (stable, development or Git branch
   channel; iOS updates the connected daemon) and interface language
   (English and 简体中文).
 - Search palette, find in conversation, and translation of selected text.

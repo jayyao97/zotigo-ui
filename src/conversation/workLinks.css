@@ -1,13 +1,13 @@
-.timeline-divider.work-report { gap: 8px; color: var(--text-muted); margin-bottom: 10px; }
+.timeline-divider.work-report { gap: 8px; color: var(--text-muted); margin: 14px 0 6px; }
 .work-report time, .work-actions span, .work-adjacent { color: var(--text-muted); font-size: 12px; }
 .work-actions, .work-preview header, .work-preview footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .work-actions { margin: 4px 0 12px; }
-.work-preview header button, .work-related summary, .work-related button {
+.work-preview header button {
   display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 8px;
   border: 0; background: transparent; border-radius: 8px; color: var(--text-muted);
   cursor: pointer; font-size: 13px; overflow-wrap: anywhere; text-align: start;
 }
-.work-preview header button:hover, .work-related summary:hover, .work-related button:hover { color: var(--text); background: var(--surface-row); }
+.work-preview header button:hover { color: var(--text); background: var(--surface-row); }
 .work-actions > button, .work-preview .work-button, .task-receipt .work-button {
   display: inline-flex;
   align-items: center;
@@ -28,11 +28,7 @@
 .work-button svg { flex: none; }
 .work-actions .desk-mark > button { min-width: 32px; }
 .work-preview section .work-button, .task-receipt .work-button { margin: 8px 6px 0 0; }
-.work-related { position: relative; flex-shrink: 0; }
-.work-related summary { list-style: none; }
-.work-related summary::-webkit-details-marker { display: none; }
-.work-related > div { position: absolute; right: 0; z-index: 6; width: min(320px,70vw); padding: 6px; max-height: 45vh; overflow: auto; box-shadow: 0 8px 20px #0004; }
-.work-preview, .work-related > div { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.work-preview { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .work-preview { margin: auto; padding: 0; width: min(520px,92vw); max-height: 82dvh; }
 .work-preview::backdrop { background: rgb(0 0 0 / 48%); }
 .work-preview header, .work-preview footer { justify-content: space-between; padding: 10px 16px; font-size: 14px; font-weight: 500; }
@@ -40,27 +36,21 @@
 .work-preview section { padding: 12px 20px; overflow-wrap: anywhere; line-height: 1.55; max-height: 55dvh; overflow: auto; border-block: 1px solid var(--border); }
 .work-preview section p { white-space: pre-wrap; margin: 8px 0; }
 .work-adjacent { max-height: 6em; overflow: auto; }
-.work-related button { display: flex; width: 100%; }
 @media (pointer: coarse) {
   .work-actions > button, .work-actions .desk-mark > button, .work-preview .work-button, .work-preview header button,
-  .task-receipt .work-button, .work-related summary, .work-related button { min-height: 44px; min-width: 44px; }
+  .task-receipt .work-button { min-height: 44px; min-width: 44px; }
 }
-.work-report > span { min-width: 0; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.work-report > .report-title { min-width: 0; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .work-report > time { flex-shrink: 0; }
 @media (max-width: 540px) {
   .work-report { flex-wrap: wrap; }
-  .work-report > span { order: 1; max-width: 100%; width: 100%; }
-}
-@media (max-width: 600px) {
-  .work-related summary { justify-content: center; }
-  .work-related summary span { display: none; }
-  .work-related > div { position: fixed; top: var(--toolbar, 46px); right: 12px; width: calc(100vw - 24px); }
+  .work-report > .report-title { order: 1; max-width: 100%; width: 100%; }
 }
 .desk { padding: 6px 10px; font-size:13px; color:var(--text); }
 .desk small,.desk-more,.desk-mark { color:var(--text-muted);font-size:12px; }
 .desk button,.desk-mark button,.desk-progress {color:inherit;cursor:pointer;border:0;border-radius:8px;background:transparent;padding:6px;min-height:32px;font:inherit;}
 .desk button:hover,.desk button[aria-pressed=true],.desk-mark button:hover {background:var(--surface-row);color:var(--text)}
-.desk-tabs,.desk-top,.desk-more,.desk-line,.desk-mark,.desk-mark span {display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.desk-tabs,.desk-top,.desk-more,.desk-line,.desk-mark {display:flex;align-items:center;gap:3px;flex-wrap:wrap}
 .desk-tabs {margin-bottom:8px}
 .desk-tabs button {flex:auto;font-size:12px;}
 .desk-mark {display:inline-flex;}
@@ -73,4 +63,50 @@
 .desk-mentions {max-height:26vh;overflow:auto;}
 .desk-progress {background:var(--surface-row);color:var(--text);display:block;margin:0 auto 8px;font-size:13px;padding:6px 12px;border-radius:18px}
 @media(pointer:coarse){.desk button,.desk-mark button,.desk-progress{min-height:44px;min-width:44px}}
-.composer-shell .desk-progress{pointer-events:auto}.overview{margin:0 auto;flex-shrink:0}.desk-mark span{background:var(--surface);border-radius:6px}.desk-mark span button{width:auto;flex:auto;white-space:nowrap;font-size:12px}.desk-mark button{display:inline-flex;align-items:center;justify-content:center}
+.composer-shell .desk-progress{pointer-events:auto}.overview{margin:0 auto;flex-shrink:0}.desk-mark button{display:inline-flex;align-items:center;justify-content:center}
+
+.report-response .desk-mark { opacity: 0; }
+.report-response:is(:hover, :focus-within, .is-latest) .desk-mark,
+.report-response .desk-mark:has([aria-expanded=true]),
+.turn-actions:has(.desk-mark [aria-expanded=true]) { opacity: 1; }
+.work-report > .desk-mark { order: 2; }
+.work-report { flex-wrap: wrap; }
+.report-response .work-actions { margin: 6px 0 0; }
+.report-response + .report-response .work-report { margin-top: 0; }
+@media (hover: none), (pointer: coarse) {
+  .report-response .desk-mark { opacity: 1; }
+}
+
+.bookmark-menu {
+  position: fixed; z-index: 150; width: max-content; max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px); overflow: auto; padding: 5px;
+  color: var(--text); background: var(--surface-elevated);
+  border: 1px solid var(--border-heavy); border-radius: 12px; box-shadow: var(--shadow-xl);
+}
+.bookmark-menu button, .related-tasks button {
+  font: inherit; font-size: 13px; color: inherit; cursor: pointer;
+  background: transparent; border: 0; border-radius: 8px; padding: 6px 10px; min-height: 32px;
+}
+.bookmark-menu button {
+  display: flex; align-items: center; gap: 10px; min-width: 168px; width: 100%; text-align: start;
+}
+.bookmark-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
+.bookmark-menu button:is(:hover,:focus-visible), .related-tasks button:enabled:hover,
+.related-tasks button[aria-pressed=true] { background: var(--surface-row); color: var(--text); }
+.related-tasks { padding: 0 8px 8px; border-top: 1px solid var(--border); color: var(--text); }
+.related-tasks .related-heading { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 38px; margin-top: 4px; padding-inline: 6px; }
+.related-heading span { margin-right: auto; }
+.related-heading small { font-size: 12px; color: var(--text-muted); }
+.related-heading[aria-expanded=false] svg:last-child { transform: rotate(-90deg); }
+.related-tasks:has(.related-heading[aria-expanded=false]) { padding-bottom: 4px; }
+.related-filters, .related-pages { display: flex; gap: 4px; align-items: center; justify-content: space-between; font-size: 12px; }
+.related-filters { background: rgb(127 127 127 / 8%); border-radius: 10px; padding: 2px; margin-bottom: 4px; }
+.related-filters button { flex: 1; color: var(--text-muted); padding-inline: 2px; }
+.related-tasks button:disabled { opacity: .4; cursor: default; }
+.related-tasks .related-row { display: grid; gap: 4px; width: 100%; text-align: start; padding: 8px 6px; overflow-wrap: anywhere; }
+.related-row span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.related-row small, .related-tasks p { color: var(--text-muted); font-size: 12px; }
+.related-tasks p { margin: 10px 6px; }
+@media (pointer:coarse) {
+  .bookmark-menu button, .related-tasks button, .related-tasks .related-heading { min-height: 44px; }
+}

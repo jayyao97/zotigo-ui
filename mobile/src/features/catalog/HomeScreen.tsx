@@ -476,7 +476,8 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
       {activity&&(tab==="due"||tab==="later")?<FlatList data={tab==="due"?desk.due:desk.later}
         keyExtractor={e=>e.key} renderItem={({item})=><EntryRow row={item} desk={desk} show={show}/>}
         ListHeaderComponent={<Notice text={t(desk.personal.failed?"desk.failed":desk.error?"desk.error":desk.index?.partial?"desk.partial":"desk.device")}/>}
-        ListEmptyComponent={<Notice text={t("desk.empty")}/>}/>:<View style={{ flex: 1, overflow: "hidden" }}>
+        ListEmptyComponent={<Notice text={t(tab==="later"?"desk.laterEmpty":"desk.empty")}/>}
+        ListFooterComponent={tab==="later"&&desk.later.length>0?<Notice text={t("desk.laterInfo")}/>:null}/>:<View style={{ flex: 1, overflow: "hidden" }}>
         <FlatList
           key={activity ? "activity:" + mode : "home"}
           CellRendererComponent={Cell}

@@ -33,6 +33,18 @@ export async function usageActivity(request: Request, query: UsageQuery): Promis
         const model = record(item);
         return { ...totals(model, `by_model[${index}]`), model: text(model.model, "model"), runtime: text(model.runtime, "runtime") };
       }),
+      ...(value.by_profile == null ? {} : {
+        byProfile: list(value.by_profile, "by_profile").map((item, index) => {
+          const row = record(item);
+          return {
+            ...totals(row, `by_profile[${index}]`),
+            runtime: text(row.runtime, "runtime"),
+            profileName: text(row.profile_name, "profile_name"),
+            model: typeof row.model === "string" ? row.model : undefined,
+            displayName: typeof row.display_name === "string" ? row.display_name : undefined,
+          };
+        }),
+      }),
       days: list(value.days, "days").map((item, index) => {
         const day = record(item);
         return { ...totals(day, `days[${index}]`), date: text(day.date, "date") };

@@ -127,7 +127,7 @@ import {
 } from "./applicationInput";
 
 export interface NativeServices {
-  updateClient?(action: UpdateAction, channel?: UpdateChannel): Promise<UpdateStatus>;
+  updateClient?(action: UpdateAction, channel?: UpdateChannel, expectedCommit?: string): Promise<UpdateStatus>;
   openPath(path: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   downloadImage(url: string): void | Promise<void>;
@@ -217,12 +217,14 @@ addWorkspaceSourceToCatalog,
     ? run() : withHost(assertNonEmptyString(hostId, "hostId"), run);
   handle("daemon:model-favorites", (hostId, change) => withHost(assertNonEmptyString(hostId, "hostId"), () => modelFavorites(change)));
   handle("daemon:get-model-settings", (hostId) => settingsHost(hostId, () => getModelSettings()));
-  handle("updates:component", (target, action, channel, hostId, interruptBackgroundTasks) => {
+  handle("updates:component", (target, action, channel, hostId, interruptBackgroundTasks, expectedCommit) => {
+    const commit = expectedCommit ?? undefined;
+    if (commit !== undefined && (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit))) throw new Error("Invalid update commit");
     const request = parseUpdateRequest(action, channel);
-    if (target === "daemon") return settingsHost(hostId, () => updateDaemon(request.action, request.channel, interruptBackgroundTasks === true));
+    if (target === "daemon") return settingsHost(hostId, () => updateDaemon(request.action, request.channel, interruptBackgroundTasks === true, commit));
     if (target !== "client") throw new Error("Invalid update target");
     if (!platform.updateClient) throw new Error("Client updates are unavailable in this installation.");
-    return platform.updateClient(request.action, request.channel);
+    return platform.updateClient(request.action, request.channel, commit);
   });
   handle("daemon:update-model-settings", (change, hostId) => settingsHost(hostId, () => updateModelSettings(parseSettingsUpdate(change))));
   handle("daemon:test-model-settings", (change, hostId) => settingsHost(hostId, () => testModelSettings(parseModelSettingsChange(change))));

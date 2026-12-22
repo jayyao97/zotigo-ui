@@ -1,18 +1,22 @@
 import { SaveMark } from "./Attention";
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import Bell from "lucide-react-native/icons/bell";
 import { t } from "@zotigo/shared/i18n/index";
 import {
   mainReport,
   reportTime,
-  relatedTasks,
+  relatedFilters,
+  relatedPage,
+  relatedQuery,
+  relatedSubtitle,
+  type RelatedFilter,
   type Dispatch,
   type WorkLink,
 } from "@zotigo/shared/workLinks";
 import type { DisplayItem } from "@zotigo/shared/zotigod";
 import { WorkPreview, type ConversationSheet } from "./WorkPreview";
-import { Action, ListRow, colors, space, styles } from "../../components/ui";
+import { Action, ListRow, Loading, Notice, Segmented, colors, space, styles } from "../../components/ui";
 import { useDaemon } from "../../platform/context";
 import { useCatalogLoad } from "../catalog/hooks";
 
@@ -38,6 +42,7 @@ export function ReportHeading({ item, id }: { item: DisplayItem; id: string }) {
       <Bell size={15} color={colors.muted} />
       <Text style={styles.muted}>{t(report.kind === "task" ? "work.report" : "work.inbox")}</Text>
       <Text style={styles.muted}>{reportTime(item)}</Text>
+      {!report.task_id && !report.sources?.length && <SaveMark session={id} item={item} />}
       {!!report.title && (
         <Text numberOfLines={2} style={styles.text}>
           {report.title}
@@ -50,7 +55,7 @@ export function ReportHeading({ item, id }: { item: DisplayItem; id: string }) {
 export function ReportLinks({ item, id, show }: { item: DisplayItem; id: string; show: Show }) {
   const report = mainReport(id, item);
   const sources = report?.sources ?? [];
-  if (!report) return null;
+  if (!report || (!report.task_id && !sources.length)) return null;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: space.sm }}>
       {sources.map((s, i) => (
@@ -102,35 +107,102 @@ export function DispatchLinks({ rows, show }: { rows: Dispatch[]; show: Show }) 
 }
 
 export function RelatedTasks({ id, sheet, revision }: { id: string; sheet: ConversationSheet; revision: number }) {
-  const client = useDaemon();
-  const load = useCatalogLoad(
-    useCallback(
-      async (signal: AbortSignal) => {
-        if (!(await client.health(signal)).features?.includes("main_agent_links")) return [];
-        return relatedTasks(await client.mainOverview({ view: "related", session_id: id }, signal));
-      },
-      [client, id, revision],
-    ),
+  const [filter, setFilter] = useState<RelatedFilter>("open");
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    if (!sheet.listOpen) {
+      setPage(0);
+      setFilter("open");
+    }
+  }, [sheet.listOpen]);
+  return (
+    <WorkPreview {...sheet} listTitle={sheet.listOpen ? t("work.related") : undefined}>
+      <Segmented
+        value={filter}
+        label={t("work.related")}
+        choices={relatedFilters.map((value) => ({ value, label: t(`work.filter.${value}`) }))}
+        onChange={(value) => {
+          setFilter(value);
+          setPage(0);
+        }}
+      />
+      <Assignments
+        key={filter + page}
+        id={id}
+        revision={revision}
+        filter={filter}
+        page={page}
+        go={setPage}
+        show={sheet.show}
+      />
+    </WorkPreview>
   );
+}
+
+function Assignments({
+  id,
+  revision,
+  filter,
+  page,
+  go,
+  show,
+}: {
+  id: string;
+  revision: number;
+  filter: RelatedFilter;
+  page: number;
+  go: (n: number) => void;
+  show: Show;
+}) {
+  const client = useDaemon();
+  const { data, error, refresh } = useCatalogLoad(
+    useCallback(
+      async (signal: AbortSignal) =>
+        relatedPage(await client.mainOverview(relatedQuery(id, filter, page), signal), filter, page),
+      [client, id, revision, filter, page],
+    ),
+    true,
+  );
+  useEffect(() => {
+    if (data && page > data.last) go(data.last);
+  }, [page, data, go]);
+  if (error && !data)
+    return (
+      <>
+        <Notice error text={t("work.unavailable")} />
+        <Action secondary label={t("handoff.retry")} onPress={refresh} />
+      </>
+    );
+  if (!data) return <Loading />;
   return (
     <>
-      {!!load.data?.length && (
+      {error && <Notice error text={t("work.unavailable")} />}
+      {data.legacy && <Notice text={t("work.legacy")} />}
+      <Notice text={data.total ? t("work.related") + " · " + data.total : t("work.none")} />
+      {data.rows.map((row) => (
         <ListRow
-          title={t("work.related")}
-          value={String(load.data.length)}
-          expanded={sheet.listOpen}
-          onPress={sheet.openList}
+          key={row.id}
+          title={row.goal}
+          titleLines={2}
+          subtitle={relatedSubtitle(row)}
+          subtitleLines={0}
+          onPress={() => show({ task: row.id, version: row.version })}
         />
-      )}
-      <WorkPreview {...sheet} listTitle={sheet.listOpen ? t("work.related") : undefined}>
-        {load.data?.map((row) => (
-          <ListRow
-            key={row.id}
-            title={row.goal}
-            onPress={() => sheet.show({ task: row.id, version: row.version })}
+      ))}
+      {data.last > 0 && (
+        <View
+          style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}
+        >
+          <Action secondary label={t("schedules.previousPage")} disabled={!page} onPress={() => go(page - 1)} />
+          <Text style={styles.muted}>{t("work.page", { current: page + 1, total: data.last + 1 })}</Text>
+          <Action
+            secondary
+            label={t("schedules.nextPage")}
+            disabled={page >= data.last}
+            onPress={() => go(page + 1)}
           />
-        ))}
-      </WorkPreview>
+        </View>
+      )}
     </>
   );
 }

@@ -2,7 +2,7 @@ import type { ProfilesResponse } from "@zotigo/shared/zotigod";
 import { profileLabel } from "@zotigo/shared/modelSettings";
 import { SidebarPreviewContext } from "../platform/visibility";
 import { DeskHome, Mentions, personalFor } from "../features/conversation/Attention";
-import { taskRefreshSequence } from "@zotigo/shared/workLinks";
+import { mainReport, taskRefreshSequence } from "@zotigo/shared/workLinks";
 import { anchor, lastPoint, incoming, isText, retryDraft } from "@zotigo/shared/attention";
 import type { WorkLink } from "@zotigo/shared/workLinks";
 import { DispatchLinks, ReportHeading, ReportLinks, RelatedTasks } from "../features/conversation/WorkLinks";
@@ -441,8 +441,8 @@ function ConversationContent() {
     if (entries.length) void current.personal.change("last", anchor({ session: current.id, sequence: Math.min(...entries) }));
   }, []);
   const turnActions = useMemo(
-    () => sessionTurnActions(durable),
-    [durable],
+    () => sessionTurnActions(id === mainSessionId ? durable.filter(item => !mainReport(id, item)) : durable),
+    [durable, id],
   );
   // Keyed by the device, not the connection: new credentials for the same
   // device must not lose the ID a retry needs.
@@ -954,6 +954,7 @@ function ConversationContent() {
         client={client}
         id={id}
         session={state.session}
+        onRelated={id === mainSessionId ? undefined : sheet.openList}
         pane={optionPane}
         onPane={setOptionPane}
         onClose={() => setOptionPane(undefined)}

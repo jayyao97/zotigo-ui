@@ -1,20 +1,23 @@
 import { Mark, Marker } from "./Attention";
 import { dispatchIssues } from "../../shared/attention";
-import { ArrowUpRight, Bell, ListChecks, MessageSquareText, X } from "lucide-react";
+import { ArrowUpRight, Bell, ChevronDown, ListChecks, MessageSquareText, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientApi } from "../../shared/clientTypes";
 import { t } from "../../shared/i18n/index";
 import {
   dispatchRows,
   mainReport,
-  relatedTasks,
+  relatedFilters,
+  relatedPage,
+  relatedQuery,
+  relatedSubtitle,
+  type RelatedFilter,
   reportTime,
   workDetail,
   type WorkDetail,
   type WorkLink,
 } from "../../shared/workLinks";
 import type { DisplayItem } from "../../shared/zotigod";
-import type { TaskVersion } from "../../shared/mainAgent";
 
 export const WorkNavigation = createContext<(link: WorkLink) => void>(() => {});
 
@@ -41,7 +44,9 @@ export function WorkMessage({
   session,
   items,
   children,
+  latest,
 }: {
+  latest?: boolean;
   session: string;
   items: DisplayItem[];
   children: ReactNode;
@@ -53,29 +58,40 @@ export function WorkMessage({
   const issues = session === "sess_main_agent" ? dispatchIssues(items) : [];
   if (!report && !rows.length && !issues.length) return children;
   const sources = report?.sources ?? [];
+  const links = sources.length > 0 || !!report?.task_id;
+  const mark = <Mark session={session} item={item} />;
   return (
     <>
-      {report && (
-        <div className="timeline-divider work-report">
-          <Bell size={14} aria-hidden />
-          {t(report.kind === "task" ? "work.report" : "work.inbox")}
-          {report.title && <span title={report.title}>{report.title}</span>}
-          <time dateTime={item.created_at}>{reportTime(item)}</time>
+      {report ? (
+        <div className={`report-response${latest ? " is-latest" : ""}`}>
+          <div className="timeline-divider work-report">
+            <Bell size={14} aria-hidden />
+            {t(report.kind === "task" ? "work.report" : "work.inbox")}
+            {report.title && (
+              <span className="report-title" title={report.title}>
+                {report.title}
+              </span>
+            )}
+            <time dateTime={item.created_at}>{reportTime(item)}</time>
+            {!links && mark}
+          </div>
+          {children}
+          {links && (
+            <div className="work-actions">
+              {sources.map((s, i) => (
+                <WorkButton
+                  key={s.session}
+                  to={s}
+                  label={sources.length > 1 ? t("work.source", { number: i + 1 }) : undefined}
+                />
+              ))}
+              {report.task_id && <WorkButton to={{ task: report.task_id, version: report.version }} />}
+              {mark}
+            </div>
+          )}
         </div>
-      )}
-      {children}
-      {report && (
-        <div className="work-actions">
-          {sources.map((s, i) => (
-            <WorkButton
-              key={s.session}
-              to={s}
-              label={sources.length > 1 ? t("work.source", { number: i + 1 }) : undefined}
-            />
-          ))}
-          {report.task_id && <WorkButton to={{ task: report.task_id, version: report.version }} />}
-          <Mark session={session} item={item} />
-        </div>
+      ) : (
+        children
       )}
       {issues.map((issue) => (
         <div className="work-actions" key={issue.key}>
@@ -96,9 +112,23 @@ export function WorkMessage({
   );
 }
 
-export function RelatedTasks({ client, id, revision }: { client: ClientApi; id: string; revision: number }) {
-  const show = useContext(WorkNavigation);
-  const [rows, setRows] = useState<TaskVersion[]>([]);
+export function RelatedTasks({
+  client,
+  id,
+  revision,
+  show,
+}: {
+  client: Pick<ClientApi, "mainOverview">;
+  id: string;
+  revision: number;
+  show: (link: WorkLink) => void;
+}) {
+  const [expanded, setExpanded] = useState<boolean>();
+  const [filter, setFilter] = useState<RelatedFilter>("open");
+  const [page, setPage] = useState(0);
+  const [result, setResult] = useState<ReturnType<typeof relatedPage>>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     let live = true;
     let pending = false;
@@ -106,57 +136,107 @@ export function RelatedTasks({ client, id, revision }: { client: ClientApi; id: 
       if (pending) return;
       pending = true;
       try {
-        const data = await client.mainOverview({ view: "related", session_id: id });
-        if (live) setRows(relatedTasks(data));
+        const data = await client.mainOverview(relatedQuery(id, filter, page));
+        if (!live) return;
+        const next = relatedPage(data, filter, page);
+        if (page > next.last) {
+          setResult(undefined);
+          setPage(next.last);
+        } else setResult(next);
+        setFailed(false);
       } catch {
-        // Preserve existing assignments until the next turn or focus.
+        if (live) setFailed(true);
       } finally {
         pending = false;
       }
     }
+    // Review can settle after the last turn event, without another session update.
+    const refreshVisible = () => {
+      if (!document.hidden) void refresh();
+    };
     void refresh();
-    window.addEventListener("focus", refresh);
+    const timer = expanded === false ? undefined : window.setInterval(refreshVisible, 10000);
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
     return () => {
       live = false;
-      window.removeEventListener("focus", refresh);
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
     };
-  }, [client, id, revision]);
-  if (!rows.length) return null;
+  }, [client, id, revision, filter, page, attempt, expanded]);
+  function select(next: RelatedFilter, index: number) {
+    if (filter === next && page === index) return;
+    setExpanded(true);
+    setResult(undefined);
+    setFailed(false);
+    setFilter(next);
+    setPage(index);
+  }
+  const visible = expanded ?? (!!result?.total || failed || filter !== "open");
   return (
-    <details
-      className="work-related"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.currentTarget.open = false;
-          e.currentTarget.querySelector("summary")?.focus();
-        }
-      }}
-    >
-      <summary title={t("work.related")} aria-label={t("work.related") + " · " + rows.length}>
-        <ListChecks size={15} />
-        <span>
-          {t("work.related")} · {rows.length}
-        </span>
-      </summary>
-      <div>
-        {rows.map((row) => (
-          <button
-            key={row.id}
-            onClick={(e) => {
-              const details = e.currentTarget.closest("details")!;
-              details.querySelector("summary")?.focus();
-              details.open = false;
-              show({ task: row.id, version: row.version });
-            }}
-          >
-            {row.goal}
-          </button>
-        ))}
-      </div>
-    </details>
+    <section className="related-tasks" aria-label={t("work.related")}>
+      <button
+        type="button"
+        className="related-heading"
+        aria-expanded={visible}
+        onClick={() => setExpanded(!visible)}
+      >
+        <ListChecks size={15} aria-hidden />
+        <span>{t("work.related")}</span>
+        {result && (
+          <small>
+            {t(`work.filter.${filter}`)} · {result.total}
+          </small>
+        )}
+        <ChevronDown size={14} aria-hidden />
+      </button>
+      {visible && (
+        <>
+          <div className="related-filters">
+            {relatedFilters.map((f) => (
+              <button key={f} type="button" aria-pressed={filter === f} onClick={() => select(f, 0)}>
+                {t(`work.filter.${f}`)}
+              </button>
+            ))}
+          </div>
+          {failed && (
+            <p role="alert">
+              {t("work.unavailable")}{" "}
+              <button type="button" onClick={() => retry((n) => n + 1)}>
+                {t("handoff.retry")}
+              </button>
+            </p>
+          )}
+          {!result && !failed && <p role="status">{t("desk.loading")}</p>}
+          {result?.legacy && <p>{t("work.legacy")}</p>}
+          {result?.total === 0 && <p>{t("work.none")}</p>}
+          {result?.rows.map((row) => (
+            <button
+              type="button"
+              className="related-row"
+              key={row.id}
+              aria-haspopup="dialog"
+              onClick={() => show({ task: row.id, version: row.version })}
+            >
+              <span>{row.goal}</span>
+              <small>{relatedSubtitle(row)}</small>
+            </button>
+          ))}
+          {result && result.last > 0 && (
+            <div className="related-pages">
+              <button type="button" disabled={!page} onClick={() => select(filter, page - 1)}>
+                {t("schedules.previousPage")}
+              </button>
+              <span aria-live="polite">{t("work.page", { current: page + 1, total: result.last + 1 })}</span>
+              <button type="button" disabled={page >= result.last} onClick={() => select(filter, page + 1)}>
+                {t("schedules.nextPage")}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

@@ -32,9 +32,10 @@ export function acknowledgeDesktopUpdate(applicationPath: string): void {
 }
 
 export function createClientUpdater(component: "desktop" | "web", applicationPath: string, quit?: () => void) {
-  return async (action: UpdateAction, channel?: UpdateChannel) => {
+  return async (action: UpdateAction, channel?: UpdateChannel, expectedCommit?: string) => {
     const { root } = installation(component, applicationPath);
     const args = [action, "--prefix", path.dirname(root), "--component", component];
+    if (expectedCommit) args.push("--expected-commit", expectedCommit);
     if (channel) args.push("--channel", channel);
     const { stdout } = await execute(path.join(root, "current", "zotigo-update"), args, { timeout: 60_000, maxBuffer: 1024 * 1024 });
     const status = parseUpdateStatus(JSON.parse(stdout));

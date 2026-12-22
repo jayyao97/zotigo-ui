@@ -156,6 +156,20 @@ try {
   await click('Back', '[role="dialog"]'); await bodyIncludes('Keep the conversation and draft on rotation.');
   assert.equal(await evaluate('window.workDialog?.isConnected'), true, 'Task and source share one native sheet');
   await click('Close sheet'); await delay(400);
+  await click('View original'); await click('Open session', '[role="dialog"]');
+  const details = `[...document.querySelectorAll('[aria-label="Conversation details"]')].at(-1)`;
+  await wait(`document.querySelectorAll('[aria-label="Conversation details"]').length > 1`);
+  await delay(400);
+  assert.equal(await evaluate("document.body.innerText.includes('Related tasks')"), false);
+  await evaluate(`${details}.click()`); await click('Related tasks', '[role="dialog"]');
+  await bodyIncludes('No matching tasks');
+  await evaluate("[...document.querySelectorAll('[role=tab]')].find(x=>x.textContent==='Ended').click()");
+  await bodyIncludes('Verified ·'); await shot('related-ended');
+  await click('Check iPad navigation', '[role="dialog"]'); await bodyIncludes('Keep the conversation and draft on rotation.');
+  await click('Back', '[role="dialog"]'); await bodyIncludes('Verified ·');
+  await click('Close sheet'); await delay(400); await back();
+  await bodyIncludes('The iPad split view needs one more check');
+  checks.push('Conversation details keeps related tasks out of chat, filters history and preserves the filter on return');
   checks.push('Main reports preview original dialogue and task criteria in place');
   await click('Task board'); await bodyIncludes('Execution failed'); await back();
   await bodyIncludes('The iPad split view needs one more check'); await back();
@@ -408,6 +422,13 @@ try {
   }
   // Usage reads the same daemon endpoints as Desktop; a tap on a day narrows the period below.
   await click('Usage'); await bodyIncludes('All time'); await bodyIncludes('Peak day'); await shot('02b-usage');
+  const usageTab = async label => evaluate(`[...document.querySelectorAll('[role="tab"]')].find(e => e.textContent.trim() === ${JSON.stringify(label)}).click()`);
+  await bodyIncludes('Unassigned'); await bodyIncludes('studio-backup'); await bodyIncludes('gpt-5.3-codex · Codex');
+  await evaluate(`[...document.querySelectorAll('div')].find(e=>e.textContent.trim()==='By profile')?.scrollIntoView({block:'center'})`);
+  await delay(350); await shot('02b-usage-profiles');
+  await usageTab('By model'); await bodyIncludes('claude-opus-4');
+  await usageTab('By profile'); await bodyIncludes('studio-primary');
+  checks.push('Usage defaults to profiles, distinguishes duplicate labels, Codex and unassigned usage, and switches both ways');
   const day = await evaluate(`(() => { const cells = [...document.querySelectorAll('svg rect[aria-label]')]; const cell = cells[cells.length - 3]; for (const type of ['pointerdown','mousedown','pointerup','mouseup','click']) cell.dispatchEvent(new MouseEvent(type, { bubbles: true })); return cell.getAttribute('aria-label'); })()`);
   await wait(`!!document.querySelector('[aria-label="Clear chart selection"]')`, 'a tapped day becomes the period');
   assert.ok(await evaluate(`document.body.innerText.includes(${JSON.stringify(day)} + ' · ')`), 'period summary names the tapped day ' + day);
@@ -449,6 +470,8 @@ try {
   await evaluate(`window.releaseCheck(); true`);
   await wait(`!!${updateButton} && ${updateButton}.getAttribute('aria-disabled') !== 'true'`, 'Update is available once the check answered');
   await shot('02f-daemon-update');
+  await click('Update channel'); await tapSheet('Git branch'); await bodyIncludes('feature/desktop');
+  await shot('02f-branches'); await tapSheet('Update channel'); await tapSheet('Close sheet'); await delay(400);
   // Cancel while it waits: one request, however often it is tapped; the
   // update stays prepared. As the daemon, an accepted cancel answers
   // "waiting" and its worker returns to "ready" afterwards: the button stays
