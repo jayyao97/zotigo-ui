@@ -32,6 +32,14 @@ export interface HandoffPreview {
   target_label: string;
 }
 
+// Keep the selected label alongside the endpoint details verified by the daemon.
+export function handoffTargetLabel(label: string, preview?: HandoffPreview): string {
+  if (!preview) return label;
+  const detail = preview.target_label;
+  if (preview.target.agent !== "zotigo" || detail === label || detail.startsWith(label + " · ")) return detail;
+  return `${label} — ${detail}`;
+}
+
 export function stripHandoff({ handoff: _, ...target }: MainRuntime): MainRuntime {
   return target;
 }

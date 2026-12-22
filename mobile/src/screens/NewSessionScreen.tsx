@@ -1,3 +1,4 @@
+import { profileLabel } from "@zotigo/shared/modelSettings";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
 import { KeyboardFrameView } from "../components/KeyboardFrameView";
@@ -285,7 +286,7 @@ export function NewSessionScreen() {
     ? t("favoriteModelSettings.loadingModels")
     : agent === "codex"
       ? [model, effort].filter(Boolean).join(" · ") || (selected?.label ?? "")
-      : profile || selected?.label || t("mobile.modelAndReasoning");
+      : profileLabel(profile, profiles?.profiles) || selected?.label || t("mobile.modelAndReasoning");
   const codex = catalog?.agents.find((a) => a.id === "codex");
   useEffect(() => {
     const m =

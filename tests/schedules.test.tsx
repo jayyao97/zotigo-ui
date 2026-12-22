@@ -514,6 +514,7 @@ test("editing a Zotigo schedule names a profile, survives Escape in the menu, an
   const items: Schedule[] = [schedule({ id: "z", title: "Research", target: "new_session", agent: "zotigo", profile: "research" })];
   const updated: unknown[] = [];
   let profileReads = 0;
+  let label = "First label";
   const client = {
     listSchedules: async () => items,
     createSchedule: async () => items[0],
@@ -521,9 +522,9 @@ test("editing a Zotigo schedule names a profile, survives Escape in the menu, an
     runSchedule: async () => ({ at: "", status: "started" as const }),
     deleteSchedule: async () => {},
     getProfiles: async () => {
-      // The first read fails; Retry asks again.
-      if (++profileReads === 1) throw new Error("offline");
-      return { default_profile: "balanced", profiles: [{ name: "balanced", provider: "p", model: "m" }, { name: "research", provider: "p", model: "m" }] };
+      // The list loads the workspace label first. The editor fails once and retries.
+      if (++profileReads === 3) throw new Error("offline");
+      return { default_profile: "balanced", profiles: [{ name: "balanced", provider: "p", model: "m" }, { name: "research", display_name: label, provider: "p", model: "m" }] };
     },
   };
   const agents = [{ id: "zotigo", label: "Zotigo", availability: "available", models: [] }] as never;
@@ -533,6 +534,11 @@ test("editing a Zotigo schedule names a profile, survives Escape in the menu, an
         conversations={[]} bindings={[]} favorites={{ items: [] } as never} agents={agents} sessionTitle={() => undefined} onOpenSession={async () => {}} />
     </ClientContext.Provider>));
     await flush();
+    assert.match(document.querySelector(".schedule-runtime")!.textContent ?? "", /Zotigo · First label/);
+    label = "Lab";
+    await act(async () => { document.dispatchEvent(new window.Event("visibilitychange")); });
+    await flush();
+    assert.match(document.querySelector(".schedule-runtime")!.textContent ?? "", /Zotigo · Lab/);
     await act(async () => click(button(document.querySelector('[aria-label="Research"]')!, "Edit")));
     await flush();
     const dialog = document.querySelector<HTMLFormElement>("form.schedule-dialog")!;
@@ -556,7 +562,7 @@ test("editing a Zotigo schedule names a profile, survives Escape in the menu, an
     await openProfiles();
     const menu = document.querySelector(".runtime-settings-submenu")!;
     // No "workspace default": an empty profile would keep the saved one.
-    assert.deepEqual([...menu.querySelectorAll('[role="menuitemradio"]')].map(item => item.textContent), ["balanced", "research"]);
+    assert.deepEqual([...menu.querySelectorAll('[role="menuitemradio"]')].map(item => item.textContent), ["balanced", "Lab"]);
     const escape = async () => {
       await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
       await act(async () => { await new Promise(resolve => window.requestAnimationFrame(resolve)); });

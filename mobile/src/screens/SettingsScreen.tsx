@@ -1,4 +1,5 @@
 import { MainEntry } from "../features/main/MainScreens";
+import { profileLabel } from "@zotigo/shared/modelSettings";
 import { SettingsPage } from "../components/SettingsLayout";
 import { stateLabel } from "@zotigo/shared/i18n/display";
 import { t } from "@zotigo/shared/i18n/index";
@@ -12,10 +13,10 @@ import {
 } from "../platform/preferences";
 import { BottomSheet, ChoiceRow } from "../components/BottomSheet";
 import { favoriteKey } from "@zotigo/shared/modelFavorites";
-import { useNavigation, useRoute } from "@react-navigation/native";
+import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { Routes } from "../navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Archive from "lucide-react-native/icons/archive";
 import Plus from "lucide-react-native/icons/plus";
 import Star from "lucide-react-native/icons/star";
@@ -180,21 +181,15 @@ export function ModelsScreen() {
   const [profiles, setProfiles] = useState<ProfilesResponse>();
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const request = useRef(0);
   const lock = useRef(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  async function load() {
+  async function load(version: number) {
     const results = await Promise.allSettled([
       client.health(),
       client.modelCatalog(),
       client.profiles(),
     ] as const);
-    if (!alive.current) return;
+    if (version !== request.current) return;
     const [h, a, p] = results;
     setHealth(h.status === "fulfilled" ? h.value : undefined);
     setAgents(a.status === "fulfilled" ? a.value : undefined);
@@ -209,23 +204,30 @@ export function ModelsScreen() {
       ),
     );
   }
-  async function run(prepare = false) {
+  const run = useCallback(async (prepare = false) => {
     if (lock.current) return;
+    const version = ++request.current;
     lock.current = true;
     setBusy(true);
     try {
       if (prepare) await client.modelCatalog(true);
-      await load();
+      if (version === request.current) await load(version);
     } catch (e) {
-      if (alive.current) setErrors([errorText(e)]);
+      if (version === request.current) setErrors([errorText(e)]);
     } finally {
-      lock.current = false;
-      if (alive.current) setBusy(false);
+      if (version === request.current) {
+        lock.current = false;
+        setBusy(false);
+      }
     }
-  }
-  useEffect(() => {
-    void run();
   }, [client]);
+  useFocusEffect(useCallback(() => {
+    void run();
+    return () => {
+      request.current++;
+      lock.current = false;
+    };
+  }, [run]));
   function prepare() {
     void run(true);
   }
@@ -248,7 +250,7 @@ export function ModelsScreen() {
               {favorites.items.map((f) => (
                 <ListRow
                   key={favoriteKey(f)}
-                  title={f.agent === "codex" ? f.model : f.profile}
+                  title={f.agent === "codex" ? f.model : profileLabel(f.profile, profiles?.profiles)}
                   subtitle={
                     f.agent === "codex"
                       ? `Codex · ${f.reasoningEffort}`
@@ -260,7 +262,7 @@ export function ModelsScreen() {
                       label={t("favoriteModelSettings.removeFavorite", {
                         p0: f.agent === "codex"
                           ? [f.model, stateLabel(f.reasoningEffort)].filter(Boolean).join(" · ")
-                          : f.profile,
+                          : profileLabel(f.profile, profiles?.profiles),
                       })}
                       disabled={!favorites.ready}
                       onPress={() => void favorites.toggle(f)}
@@ -444,7 +446,7 @@ function TranslationSettings() {
         />
         <ListRow
           title={t("translationProfileSettings.translationProfile")}
-          value={settings.profile || t("translationProfileSettings.useSessionProfile")}
+          value={profileLabel(settings.profile, profiles?.profiles, t("translationProfileSettings.useSessionProfile")) || t("translationProfileSettings.useSessionProfile")}
           onPress={() => setPane("profile")}
         />
       </ListGroup>
@@ -496,7 +498,7 @@ function TranslationSettings() {
             {profiles?.profiles.map((profile) => (
               <ChoiceRow
                 key={profile.name}
-                title={profile.name}
+                title={profileLabel(profile.name, profiles.profiles, t("translationProfileSettings.useSessionProfile"))}
                 subtitle={profile.model}
                 selected={settings.profile === profile.name}
                 disabled={!settings.ready}

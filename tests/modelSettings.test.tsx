@@ -7,10 +7,10 @@ import { createRoot } from "react-dom/client";
 import { ModelSettings } from "../src/ModelSettings";
 import { ClientContext } from "../src/ClientContext";
 import type { ClientApi } from "../shared/clientTypes";
-import { parseModelSettingsChange, type ModelSettingsChange, type ModelSettings as Settings } from "../shared/modelSettings";
+import { profileLabel, parseModelSettingsChange, type ModelSettingsChange, type ModelSettings as Settings } from "../shared/modelSettings";
 
 test("model settings retain keys by default, explicitly clear them, test drafts and keep failed drafts", async()=>{
-  const settings:Settings={web_search:{provider:"deepseek",has_tavily_key:true,has_deepseek_key:true},revision:"revision-1",defaults:{context_window:200000,max_output_tokens:120000},default_profile:"gpt-5.6-sol",profiles:[{name:"gpt-5.6-sol",provider:"deepseek",model:"example",base_url:"",thinking_level:"",context_window:0,max_output_tokens:null,mode:"",has_api_key:true}]};
+  const settings:Settings={supports_display_name:true,web_search:{provider:"deepseek",has_tavily_key:true,has_deepseek_key:true},revision:"revision-1",defaults:{context_window:200000,max_output_tokens:120000},default_profile:"gpt-5.6-sol",profiles:[{name:"gpt-5.6-sol",provider:"deepseek",model:"example",base_url:"",thinking_level:"",context_window:0,max_output_tokens:null,mode:"",has_api_key:true}]};
   const changes:ModelSettingsChange[]=[];let tested=0;let fail=false;
   const api={getModelSettings:async(host?:string)=>{assert.equal(host,"selected-host");return settings;},updateModelSettings:async(change:ModelSettingsChange,host?:string)=>{assert.equal(host,"selected-host");changes.push(change);if(fail)throw new Error("conflict");return settings;},testModelSettings:async(_change:ModelSettingsChange,host?:string)=>{assert.equal(host,"selected-host");tested++;return {ok:true};}} as unknown as ClientApi;
   document.body.innerHTML='<div id="root"></div>';
@@ -57,11 +57,21 @@ test("model settings retain keys by default, explicitly clear them, test drafts 
     assert.equal(document.querySelector<HTMLInputElement>('input[type=password]')!.value,"");
     assert.match(document.body.textContent!,/200,000/);
     assert.match(document.body.textContent!,/120,000/);
+    const displayName = document.querySelector<HTMLInputElement>('input[placeholder="gpt-5.6-sol"]')!;
+    assert.equal(document.querySelector<HTMLInputElement>("form input")!.disabled, true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!.call(displayName, "工作模型");
+      displayName.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
     const limits=[...document.querySelectorAll<HTMLInputElement>('input[type=number]')];
     assert.equal(limits[0].value, "");assert.equal(limits[0].placeholder,"200,000");
     assert.equal(limits[1].value, "");assert.equal(limits[1].placeholder,"120,000");
     await click("Test connection");assert.equal(tested,1);assert.match(document.body.textContent!,/test passed/);assert.equal(changes.length,0);
     await click("Save");assert.equal(changes[0].api_key,undefined);assert.equal(changes[0].revision,"revision-1");
+    const saved = parseModelSettingsChange(changes[0]);
+    assert.equal(saved.profile.name, "gpt-5.6-sol");
+    assert.equal(saved.profile.display_name, "工作模型");
+    assert.equal(parseModelSettingsChange({...saved, profile:{...saved.profile, display_name:""}}).profile.display_name, "");
     await click("Edit");await act(async()=>document.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
     await click("Save");assert.equal(changes[1].api_key,"");
     await click("Edit");fail=true;await click("Save");assert.ok(document.querySelector("form"));assert.match(document.querySelector('[role=alert]')!.textContent!,/conflict/);
@@ -145,6 +155,17 @@ test("model deletion confirms the selected profile and keeps failed requests in 
   }
 });
 
+test("profile labels fall back to keys and distinguish duplicates", () => {
+  const profiles = [{name:"work"}, {name:"dev", display_name:"work"}];
+  assert.equal(profileLabel("work", profiles), "work (work)");
+  assert.equal(profileLabel("dev", profiles), "work (dev)");
+  assert.equal(profileLabel("legacy", [{name:"legacy"}]), "legacy");
+  assert.equal(profileLabel("removed", profiles), "removed");
+  const labels = [...profiles, { name: "other", display_name: "work (dev)" }];
+  assert.equal(new Set(labels.map(p => profileLabel(p.name, labels))).size, labels.length);
+  assert.equal(profileLabel("dev", [{ name: "dev", display_name: "Global default" }], "Global default"), "Global default (dev)");
+});
+
 test("model changes reject malformed data and forward only known fields",()=>{
   assert.throws(()=>parseModelSettingsChange({action:"save"}));
   const data=parseModelSettingsChange({revision:"r",action:"create",arbitrary:"discard",profile:{name:"new",provider:"openai",model:"example",base_url:"",thinking_level:"",context_window:0,max_output_tokens:null,mode:"",has_api_key:false,api_key:"do-not-forward"}});
@@ -170,6 +191,7 @@ test("model settings display and preserve saved thinking levels, including max a
       } as unknown as ClientApi;
       await act(async () => root.render(<ClientContext.Provider value={{ api, kind: "web" }}><ModelSettings /></ClientContext.Provider>));
       await click("Edit");
+      assert.equal(document.querySelector('input[placeholder="saved"]'), null, "old daemon hides the display name field");
       const select = document.querySelector<HTMLSelectElement>("details select")!;
       assert.equal(select.value, level);
       assert.equal(select.selectedOptions[0].textContent, level);

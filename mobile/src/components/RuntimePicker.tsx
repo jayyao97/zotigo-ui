@@ -1,4 +1,5 @@
 import Check from "lucide-react-native/icons/check";
+import { profileLabel } from "@zotigo/shared/modelSettings";
 import { stateLabel } from "@zotigo/shared/i18n/display";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
@@ -82,6 +83,9 @@ export function RuntimePicker({
   const tab = chosenTab ?? (!addingFavorite && saved.length ? "favorites" : initialTab);
   const alreadyAdded = addingFavorite && saved.some(item => favoriteKey(item) === favoriteKey(picked));
   const nextStep = confirmSwitch && picked.agent !== value.agent;
+  const profileTitle = (name: string) => profileLabel(name, profiles?.profiles, defaultProfileLabel);
+  const pickedLabel = picked.agent === "codex" ? picked.model
+    : profileTitle(picked.profile) || defaultProfileLabel || "";
   const canConfirm = !disabled && valid(picked) && !alreadyAdded;
   function pick(choice: ModelFavorite) {
     setChosenTab(tab);
@@ -149,7 +153,7 @@ export function RuntimePicker({
             {saved.map((f) => (
               <ChoiceRow
                 key={favoriteKey(f)}
-                title={f.agent === "codex" ? f.model : f.profile}
+                title={f.agent === "codex" ? f.model : profileTitle(f.profile)}
                 subtitle={
                   f.agent === "codex"
                     ? `Codex · ${f.reasoningEffort}`
@@ -190,7 +194,7 @@ export function RuntimePicker({
         {tab === "zotigo" && (
           <>
             {onConfigureModels && <Action secondary label={t("models.title")} onPress={onConfigureModels} />}
-            {defaultProfileLabel && <ChoiceRow title={defaultProfileLabel} subtitle={profiles?.default_profile}
+            {defaultProfileLabel && <ChoiceRow title={defaultProfileLabel} subtitle={profileLabel(profiles?.default_profile ?? "", profiles?.profiles)}
               selected={picked.agent === "zotigo" && !picked.profile} disabled={disabled}
               onPress={() => pick({ agent: "zotigo", profile: "" })} />}
             {profilesLoading && <Loading />}
@@ -200,7 +204,7 @@ export function RuntimePicker({
             {profiles?.profiles.map((p) => (
               <ChoiceRow
                 key={p.name}
-                title={p.name}
+                title={profileTitle(p.name)}
                 subtitle={[
                   p.model,
                   p.thinking_level &&
@@ -290,8 +294,8 @@ export function RuntimePicker({
         >
           {alreadyAdded ? t("favoriteModelSettings.alreadyAdded") : confirmLabel ??
             (nextStep
-              ? t("mobile.continueWithModel", { model: picked.agent === "codex" ? picked.model : picked.profile })
-              : t("mobile.useValue", { p0: picked.agent === "codex" ? picked.model : picked.profile || defaultProfileLabel || "" }))}
+              ? t("mobile.continueWithModel", { model: pickedLabel })
+              : t("mobile.useValue", { p0: pickedLabel }))}
         </Text>
       </Pressable>
     </View>

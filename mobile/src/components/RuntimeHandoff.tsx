@@ -1,7 +1,7 @@
 import { t } from "@zotigo/shared/i18n/index";
 import type { MainRuntime, MainSettings } from "@zotigo/shared/mainAgent";
 import {
-  handoffExplanation, handoffOptions, handoffTarget, mainSessionId, runtimeFailureText,
+  handoffExplanation, handoffOptions, handoffTarget, handoffTargetLabel, mainSessionId, runtimeFailureText,
   runtimeSwitches, stripHandoff, type HandoffPreview, type HandoffStrategy, type RuntimeSwitch,
 } from "@zotigo/shared/runtimeSwitches";
 import X from "lucide-react-native/icons/x";
@@ -95,7 +95,7 @@ export function useRuntimeSwitchStep({
     </> : <>
       <ListGroup>
         <RuntimeRow title={t("mobile.runtimeCurrent")} value={preview?.source_label ?? current} />
-        <RuntimeRow title={t("mobile.runtimeTarget")} value={preview?.target_label ?? pending.label} target />
+        <RuntimeRow title={t("mobile.runtimeTarget")} value={handoffTargetLabel(pending.label, preview)} target />
       </ListGroup>
       {preview?.mode === "summary" && <Section title={t("handoff.method")}>
         <ListGroup>

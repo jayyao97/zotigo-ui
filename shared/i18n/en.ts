@@ -193,6 +193,8 @@ export const en = {
   "models.add": "Add model",
   "models.empty": "Add an API model to start chatting. Use your provider’s API key, or its environment variable on this host.",
   "models.codex": "Codex uses its own login and model catalog. API profiles below do not change Codex settings.",
+  "models.displayName": "Display name",
+  "models.displayNameHelp": "Leave blank to use the profile name. Changing this label keeps existing sessions linked.",
   "models.name": "Profile name",
   "models.provider": "Provider / API protocol",
   "models.model": "Model ID",

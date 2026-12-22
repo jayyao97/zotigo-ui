@@ -1,3 +1,4 @@
+import { profileLabel } from "../shared/modelSettings";
 import { useLocale } from "./i18n";
 import { t } from "../shared/i18n/index";
 import { useEffect, useState } from "react";
@@ -25,7 +26,7 @@ export function TranslationProfileSettings({ value, onChange }: { value: string;
       <select aria-label={t("translationProfileSettings.translationProfile")} value={value} disabled={loading || !!error} onChange={event => onChange(event.target.value)}>
         <option value="">{t("translationProfileSettings.useSessionProfile")}</option>
         {value && !profiles.some(profile => profile.name === value) && <option value={value}>{value}{!loading && !error ? t("translationProfileSettings.unavailable") : ""}</option>}
-        {profiles.map(profile => <option key={profile.name} value={profile.name}>{profile.name} {"·"}{" "}{profile.model}</option>)}
+        {profiles.map(profile => <option key={profile.name} value={profile.name}>{profileLabel(profile.name, profiles)} {"·"}{" "}{profile.model}</option>)}
       </select>
     </label>
     {loading && <p role="status">{t("translationProfileSettings.loadingTranslationProfiles")}</p>}

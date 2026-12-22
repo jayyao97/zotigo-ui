@@ -1,3 +1,5 @@
+import { profileLabel } from "@zotigo/shared/modelSettings";
+import { useScheduleProfiles } from "./useScheduleProfiles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Text, View } from "react-native";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
@@ -15,7 +17,7 @@ import { approvalPolicyLabel } from "@zotigo/shared/approvalPolicy";
 import { describeScheduleFrequency, formatScheduleDate } from "@zotigo/shared/scheduleFrequency";
 import { canEnableCompleted, completedPageFor, completedSchedulePage, groupSchedules, latestRun, newestRuns } from "@zotigo/shared/scheduleList";
 import type { Schedule, ScheduleRun } from "@zotigo/shared/schedules";
-import type { ApprovalPolicy, CatalogSessionProjection } from "@zotigo/shared/zotigod";
+import type { ApprovalPolicy, CatalogSessionProjection, ProfilesResponse } from "@zotigo/shared/zotigod";
 import { BottomSheet } from "../../components/BottomSheet";
 import { Action, EmptyState, ListGroup, ListRow, Loading, Notice, Section, Segmented, errorText, space, styles } from "../../components/ui";
 import { catalogRecoveryKey } from "../../core/scheduleForm";
@@ -33,10 +35,10 @@ const stateKey = (schedule: Schedule): MessageKey =>
   schedule.state === "active" ? "schedules.state.active" : schedule.state === "paused" ? "schedules.state.paused" : "schedules.state.completed";
 export const scheduleStateLabel = (schedule: Schedule) => t(stateKey(schedule));
 
-export function scheduleRuntimeLabel(schedule: Schedule): string | undefined {
+export function scheduleRuntimeLabel(schedule: Schedule, catalog?: ProfilesResponse): string | undefined {
   if (schedule.target !== "new_session" || !schedule.agent) return undefined;
   if (schedule.agent === "codex") return ["Codex", schedule.model, stateLabel(schedule.reasoning_effort ?? "")].filter(Boolean).join(" · ");
-  return `Zotigo · ${schedule.profile || t("channelsPage.workspaceDefault2")}`;
+  return `Zotigo · ${profileLabel(schedule.profile ?? "", catalog?.profiles, t("channelsPage.workspaceDefault2")) || t("channelsPage.workspaceDefault2")}`;
 }
 
 /** Session titles by daemon session ID, from the catalog list already used by Home. */
@@ -224,6 +226,7 @@ export function SchedulesScreen() {
       {selected && (
         <ScheduleDetail
           schedule={selected}
+          root={data?.workspaces.find(ws => ws.id === selected.workspace_id)?.root_path}
           location={locationFor(selected)}
           status={status}
           busy={action.busy}
@@ -262,8 +265,9 @@ export function SchedulesScreen() {
   );
 }
 
-function ScheduleDetail({ schedule, location, status, busy, titles, onClose, onOpenSession, onEdit, onPause, onRun, onDelete }: {
+function ScheduleDetail({ schedule, root, location, status, busy, titles, onClose, onOpenSession, onEdit, onPause, onRun, onDelete }: {
   schedule: Schedule;
+  root?: string;
   location: string;
   /** The outcome of the last action, shown where it was taken. */
   status?: { text: string; error: boolean };
@@ -277,7 +281,8 @@ function ScheduleDetail({ schedule, location, status, busy, titles, onClose, onO
   onDelete(): void;
 }) {
   useLocale();
-  const runtime = scheduleRuntimeLabel(schedule);
+  const catalog = useScheduleProfiles(schedule.target === "new_session" && schedule.profile ? root : undefined);
+  const runtime = scheduleRuntimeLabel(schedule, catalog);
   const runs = newestRuns(schedule);
   const last = runs[0];
   const sessionRow = (id: string, title: string) => (

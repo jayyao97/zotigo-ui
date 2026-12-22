@@ -1,4 +1,6 @@
+import type { ProfilesResponse } from "@zotigo/shared/zotigod";
 import { runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
+import { profileLabel } from "@zotigo/shared/modelSettings";
 import { interactionState } from "@zotigo/shared/interactionState";
 import { t } from "@zotigo/shared/i18n/index";
 import { maxMessageImageCount } from "@zotigo/shared/messageImages";
@@ -514,8 +516,22 @@ function ConversationContent() {
       setOptionPane("session");
     }
   });
+  const profile = state.session?.profile;
+  const directory = state.session?.working_directory;
+  const [profileCatalog, setProfileCatalog] = useState<ProfilesResponse>();
+  const profileRequest = useRef(0);
+  useFocusEffect(useCallback(() => {
+    setProfileCatalog(undefined);
+    if (!profile) return;
+    const request = ++profileRequest.current;
+    void client.profiles(directory).then(result => {
+      if (request === profileRequest.current) setProfileCatalog(result);
+    }).catch(() => { /* The stored profile key remains usable offline. */ });
+    return () => { profileRequest.current++; };
+  }, [client, directory, profile]));
+  const profileTitle = profileLabel(profile ?? "", profileCatalog?.profiles);
   const modelLabel =
-    [state.session?.model || state.session?.profile, state.session?.reasoning_effort]
+    [profileTitle || state.session?.model, state.session?.reasoning_effort]
       .filter(Boolean)
       .join(" · ") || t("mobile.modelAndReasoning");
   const canEdit = composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
@@ -846,6 +862,11 @@ function ConversationContent() {
         />
       </View>
       <ConversationOptions
+        profiles={profileCatalog}
+        onProfiles={catalog => {
+          profileRequest.current++;
+          setProfileCatalog(catalog);
+        }}
         client={client}
         id={id}
         session={state.session}

@@ -1,6 +1,7 @@
 import { useMainLaunch } from "./app/mainLaunch";
 import { MainTasks, TaskAlerts } from "./MainTasks";
 import { MainUsage } from "./usage/MainUsage";
+import { profileLabel } from "../shared/modelSettings";
 import { SessionStreamPool } from "./sessionStreamPool";
 import { readSessionHistoryTail } from "../shared/sessionHistoryTail";
 import { useVisibleWorkspaces } from "./useVisibleWorkspaces";
@@ -850,7 +851,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     if (selectedSession) {
       if (favorite.agent !== selectedAgent) {
         if (allowSwitch) {
-          setPendingSwitch({ id: selectedSession.id, choice: supportsHandoff, ...runtimeTarget(favorite) });
+          setPendingSwitch({ id: selectedSession.id, choice: supportsHandoff, ...runtimeTarget(favorite, profiles) });
         }
         return;
       }
@@ -3780,7 +3781,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         />
       )}
 
-      {channelsOpen && channelsSidebarRoot && <ChannelsPage favorites={savedModelFavorites} hostName={hostName} projects={desktopState.projects} workspaces={desktopState.workspaces} agents={runtimeAgents} sessions={sessions} sessionCatalog={desktopState.conversations} navigationRoot={channelsSidebarRoot} navigationButtonRef={channelsNavigationButton} navigationOpen={webNavigationOpen} sessionVisible={channelsSessionVisible} selectedSessionId={selectedSession?.id} onOpenNavigation={() => setWebNavigationOpen(true)} onShowConfiguration={() => setChannelsSessionVisible(false)} onBack={closeChannels} onOpenSession={async (id, leaveChannels) => {
+      {channelsOpen && channelsSidebarRoot && <ChannelsPage surfaceActive={surfaceActive} favorites={savedModelFavorites} hostName={hostName} projects={desktopState.projects} workspaces={desktopState.workspaces} agents={runtimeAgents} sessions={sessions} sessionCatalog={desktopState.conversations} navigationRoot={channelsSidebarRoot} navigationButtonRef={channelsNavigationButton} navigationOpen={webNavigationOpen} sessionVisible={channelsSessionVisible} selectedSessionId={selectedSession?.id} onOpenNavigation={() => setWebNavigationOpen(true)} onShowConfiguration={() => setChannelsSessionVisible(false)} onBack={closeChannels} onOpenSession={async (id, leaveChannels) => {
         const request = ++channelsNavigationRequest.current;
         let state: DesktopState;
         let page: SessionPage | null;
@@ -3819,7 +3820,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           <div className="repository-page-host"><HostMenu /></div>
         </header>
         <div className="repository-page-scroll"><div className="repository-page-content">
-          <SchedulesPage key={clientScope} initialScheduleId={linkedScheduleId} client={client} projects={desktopState.projects} workspaces={desktopState.workspaces} conversations={desktopState.conversations} bindings={desktopState.bindings}
+          <SchedulesPage surfaceActive={surfaceActive} key={clientScope} initialScheduleId={linkedScheduleId} client={client} projects={desktopState.projects} workspaces={desktopState.workspaces} conversations={desktopState.conversations} bindings={desktopState.bindings}
             favorites={savedModelFavorites} agents={runtimeAgents} sessionTitle={watchedSessionTitle} onOpenSession={openScheduledSession} />
         </div></div>
       </section>}
@@ -4250,7 +4251,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                 codexModels={codexModels}
                 codexModel={selectedCodexModel}
                 codexReasoningEffort={selectedCodexReasoningEffort}
-                profile={selectedProfile}
+                profile={profileLabel(selectedProfile, profiles)}
                 approvalPolicy={selectedApprovalPolicy}
               />
             </>

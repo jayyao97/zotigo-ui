@@ -506,7 +506,7 @@ test("group settings can bind one shared Session", async () => {
       listChannelConnections: async () => [connection("connection-1", "Bot One")],
       listChannelGroups: async () => [{ ...groupRuntime, chat_id: connected.chat_id, name: "Connected group", available: true, conversation_id: connected.id, workspace_id: workspace.id, enabled: true, allowed_sender_ids: ["owner-1"] } satisfies ChannelGroup],
       listChannelConversations: async () => [connected, boundElsewhere],
-      getProfiles: async () => ({ default_profile: "default-profile", profiles: [] }),
+      getProfiles: async () => ({ default_profile: "group-default", profiles: [{ name: "group-default", display_name: "Team model", provider: "openai", model: "test" }] }),
       updateChannelConversation: async (_id: string, input: ChannelConversationInput) => {
         savedInput = input;
         return { ...connected, ...input };
@@ -518,6 +518,7 @@ test("group settings can bind one shared Session", async () => {
     await act(async () => click(document.querySelector('[aria-label="Configure Connected group"]')!));
     await flush();
 
+    assert.match(document.querySelector(".channels-runtime-setting")!.textContent ?? "", /Zotigo · Team model/);
     const selects = [...document.querySelectorAll<HTMLSelectElement>("#root select")];
     await act(async () => changeSelect(document.querySelector(".channels-runtime-setting select")!, "replace"));
     const strategy = selects.find((value) => value.textContent?.includes("Shared Session in group"))!;

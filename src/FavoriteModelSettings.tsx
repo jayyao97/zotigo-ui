@@ -1,3 +1,4 @@
+import { profileLabel } from "../shared/modelSettings";
 import { stateLabel } from "../shared/i18n/display";
 import { useLocale } from "./i18n";
 import { t } from "../shared/i18n/index";
@@ -77,7 +78,7 @@ export function FavoriteModelSettings({ hostName, targetHost, profileRevision, o
   const exists = favorites.items.some((item) => favoriteKey(item) === favoriteKey(favorite));
   const valid = agent === "codex" ? Boolean(selectedModel && selectedModel.supported_reasoning_efforts.includes(effort)) : profiles.some((item) => item.name === profile);
   function label(item: ModelFavorite) {
-    return item.agent === "codex" ? `${models.find((model) => model.id === item.model)?.display_name ?? item.model} · ${stateLabel(item.reasoningEffort)}` : item.profile;
+    return item.agent === "codex" ? `${models.find((model) => model.id === item.model)?.display_name ?? item.model} · ${stateLabel(item.reasoningEffort)}` : profileLabel(item.profile, profiles);
   }
   return <section className="settings-section" aria-labelledby="favorite-models-heading">
     <h2 id="favorite-models-heading">{t("favoriteModelSettings.favoriteModels")}</h2>
@@ -107,7 +108,7 @@ export function FavoriteModelSettings({ hostName, targetHost, profileRevision, o
             {agent === "codex" ? <>
               <label>{t("app.model")}<select value={model} onChange={(event) => { setModel(event.target.value); setEffort(compatibleReasoningEffort(models.find((item) => item.id === event.target.value)?.supported_reasoning_efforts ?? [], effort)); }}>{models.map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}</select></label>
               <label>{t("app.thinking")}<select value={effort} onChange={(event) => setEffort(event.target.value)}>{selectedModel?.supported_reasoning_efforts.map((value) => <option key={value} value={value}>{stateLabel(value)}</option>)}</select></label>
-            </> : <label>{t("app.profile")}<select value={profile} onChange={(event) => setProfile(event.target.value)}>{profiles.map((item) => <option key={item.name}>{item.name}</option>)}</select></label>}
+            </> : <label>{t("app.profile")}<select value={profile} onChange={(event) => setProfile(event.target.value)}>{profiles.map((item) => <option key={item.name} value={item.name}>{profileLabel(item.name, profiles)}</option>)}</select></label>}
           </div>
           <button type="submit" className="settings-secondary-button" disabled={!favorites.ready || !valid || exists}>{exists ? t("favoriteModelSettings.alreadyAdded") : t("favoriteModelSettings.addFavorite")}</button>
         </>}

@@ -26,7 +26,7 @@ const agents = [
 ];
 const profiles = [
   { name: "gemini", provider: "google", model: "gemini" },
-  { name: "qwen", provider: "qwen", model: "qwen" },
+  { name: "qwen", display_name: "Work model", provider: "qwen", model: "qwen" },
 ];
 const codexModels = [
   { id: "gpt-5", display_name: "GPT-5", is_default: true, supported_reasoning_efforts: ["low", "medium"] },
@@ -84,7 +84,7 @@ function keydown(element: Element, key: string) {
   element.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key }));
 }
 
-type HarnessProps = { switchRuntime?: boolean; initialAgent?: AgentKind; disabled?: boolean; agentLocked?: boolean; host?: string };
+type HarnessProps = { onChoice?: (choice: ModelFavorite) => void; switchRuntime?: boolean; initialAgent?: AgentKind; disabled?: boolean; agentLocked?: boolean; host?: string };
 
 function Harness(props: HarnessProps & { favorites?: ModelFavorite[] }) {
   const [api] = useState(() => ({
@@ -93,13 +93,14 @@ function Harness(props: HarnessProps & { favorites?: ModelFavorite[] }) {
   return <ClientContext.Provider value={{ api, kind: "web" }}><Picker key={props.host} {...props} /></ClientContext.Provider>;
 }
 
-function Picker({ switchRuntime, initialAgent = "zotigo", disabled = false, agentLocked = false, host = "test" }: HarnessProps) {
+function Picker({ onChoice, switchRuntime, initialAgent = "zotigo", disabled = false, agentLocked = false, host = "test" }: HarnessProps) {
   const [agent, setAgent] = useState<AgentKind>(initialAgent);
   const [profile, setProfile] = useState("gemini");
   const [model, setModel] = useState("gpt-5");
   const [effort, setEffort] = useState("medium");
   const saved = useModelFavorites(host);
   const select = (favorite: ModelFavorite) => {
+    onChoice?.(favorite);
     setAgent(favorite.agent);
     if (favorite.agent === "codex") { setModel(favorite.model); setEffort(favorite.reasoningEffort); }
     else setProfile(favorite.profile);
@@ -146,9 +147,10 @@ test("hovering then clicking a section keeps the cascade open after selection", 
     await act(async () => click(profile));
     assert.ok(container.querySelector('[aria-label="profile options"]'));
     const qwen = [...container.querySelectorAll<HTMLButtonElement>('[aria-label="profile options"] button')]
-      .find((button) => button.textContent?.includes("qwen"))!;
+      .find((button) => button.textContent?.includes("Work model"))!;
     await act(async () => click(qwen));
-    assert.match(trigger.getAttribute("aria-label") ?? "", /qwen/);
+    assert.match(trigger.getAttribute("aria-label") ?? "", /Work model/);
+    assert.equal(qwen.getAttribute("aria-checked"), "true");
     assert.ok(container.querySelector('[aria-label="Runtime settings"]'));
     assert.ok(container.querySelector('[aria-label="profile options"]'));
     await act(async () => root.unmount());
@@ -388,7 +390,8 @@ test("favorites distinguish slow loads, failures and the first empty list", asyn
 test("session runtime selection offers explicit model and effort, then named profiles", async () => {
   const restore = installDom();
   try {
-    const { container, root } = await mounted(<Harness switchRuntime />);
+    const selected: ModelFavorite[] = [];
+    const { container, root } = await mounted(<Harness switchRuntime onChoice={choice => selected.push(choice)} />);
     const trigger = container.querySelector(".runtime-settings-trigger")!;
     const choices = async () => {
       await openCustom(trigger);
@@ -400,10 +403,11 @@ test("session runtime selection offers explicit model and effort, then named pro
     assert.ok(high);
     await act(async () => click(high));
     assert.match(trigger.textContent ?? "", /gpt-6.*high/i);
-    const back = (await choices()).find(item => item.textContent === "qwen");
+    const back = (await choices()).find(item => item.textContent === "Work model");
     assert.ok(back);
     await act(async () => click(back));
-    assert.match(trigger.textContent ?? "", /qwen/);
+    assert.match(trigger.textContent ?? "", /Work model/);
+    assert.deepEqual(selected.at(-1), { agent: "zotigo", profile: "qwen" });
     await act(async () => root.unmount());
   } finally {
     restore();

@@ -1,3 +1,4 @@
+import { profileLabel } from "@zotigo/shared/modelSettings";
 import { formatCompactTokenCount } from "@zotigo/shared/turnDuration";
 import { runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
 import { canSwitchSession, runtimeTarget } from "@zotigo/shared/mainRuntime";
@@ -27,6 +28,8 @@ export type OptionPane = Recovery | "session" | "model" | "policy" | "context" |
  * that pane opens; every mutation goes through the screen's single-flight `run`.
  */
 export function ConversationOptions({
+  profiles,
+  onProfiles,
   client,
   id,
   session,
@@ -56,6 +59,8 @@ export function ConversationOptions({
   onForked,
   onArchived,
 }: Omit<SubagentContentProps, "sessionId"> & {
+  profiles?: ProfilesResponse;
+  onProfiles: (catalog: ProfilesResponse) => void;
   client: DaemonClient;
   id: string;
   session: ZotigoSession | null;
@@ -111,7 +116,6 @@ export function ConversationOptions({
   };
   const [pinned, setPinned] = useState<boolean | null>(null);
   const [agents, setAgents] = useState<AgentCatalogResponse>();
-  const [profiles, setProfiles] = useState<ProfilesResponse>();
   const [pending, setPending] = useState<ReturnType<typeof runtimeTarget>>();
   const [switchReady, setSwitchReady] = useState(false);
   const eligible = canSwitchSession(session) && !running;
@@ -127,7 +131,7 @@ export function ConversationOptions({
               if (active) setAgents(value);
             })
           : client.profiles(session?.working_directory).then((value) => {
-              if (active) setProfiles(value);
+              if (active) onProfiles(value);
             })
         : pane === "session"
           ? client.catalog().then((items) => {
@@ -158,7 +162,7 @@ export function ConversationOptions({
       if (session?.agent === "codex") {
         const other = await client.profiles(session.working_directory);
         if (!active || !other.profiles.length) return;
-        setProfiles(other);
+        onProfiles(other);
       } else {
         const other = await client.modelCatalog();
         if (!active || !other.agents.some(agent => agent.id === "codex" && agent.models?.length)) return;
@@ -173,7 +177,7 @@ export function ConversationOptions({
   }, [client, id, pane, modelRevision, eligible, session?.agent, session?.working_directory]);
   const usage = session?.context_usage;
   const modelValue = [
-    session?.model || session?.profile || t("directoryBrowser.unavailable"),
+    profileLabel(session?.profile ?? "", profiles?.profiles) || session?.model || t("directoryBrowser.unavailable"),
     session?.reasoning_effort,
   ]
     .filter(Boolean)
@@ -225,7 +229,7 @@ export function ConversationOptions({
   const recovering = (pane === "retry" || pane === "reselect") && failure?.phase === "failed";
   const step = useRuntimeSwitchStep({
     id,
-    current: session?.agent === "codex" ? "Codex · " + modelValue : "Zotigo · " + (session?.profile || modelValue),
+    current: session?.agent === "codex" ? "Codex · " + modelValue : "Zotigo · " + modelValue,
     pending: recovering ? { ...failure, recovery: pane } : pane === "model" ? pending : undefined,
     disabled: busy || running || !session || (!recovering && (!eligible || !switchReady)),
     onBack: recovering ? onClose : () => setPending(undefined),
@@ -330,7 +334,7 @@ export function ConversationOptions({
             disabled={busy || running}
             onConfirm={(choice) => {
               if (choice.agent !== (session.agent ?? "zotigo")) {
-                if (eligible && switchReady) setPending(runtimeTarget(choice));
+                if (eligible && switchReady) setPending(runtimeTarget(choice, profiles?.profiles));
                 return;
               }
               void run(

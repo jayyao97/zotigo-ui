@@ -79,6 +79,10 @@ export function ModelSettings({hostId, onEditingChange, onSaved}: {hostId?: stri
       {draft && <form className="settings-card model-settings-form" onSubmit={event=>{event.preventDefault();void submit(change("save",draft));}}>
         <fieldset disabled={busy}>
           <label>{t("models.name")}<input required pattern="[a-z0-9][a-z0-9_.-]{0,63}" maxLength={64} disabled={editing} value={draft.name} onChange={e=>patch({name:e.target.value})}/><small>{t("models.nameHelp")}</small></label>
+          {settings.supports_display_name === true && <label>{t("models.displayName")}
+            <input maxLength={128} placeholder={draft.name} value={draft.display_name ?? ""} onChange={e=>patch({display_name:e.target.value})}/>
+            <small>{t("models.displayNameHelp")}</small>
+          </label>}
           <label>{t("models.provider")}<select value={draft.provider} onChange={e=>patch({provider:e.target.value,mode:"",thinking_level:""})}>
             {!["openai","anthropic","gemini","deepseek"].includes(draft.provider) && <option value={draft.provider}>{draft.provider}</option>}
             <option value="openai">{t("models.openai")}</option><option value="anthropic">{t("models.anthropic")}</option><option value="gemini">{t("models.gemini")}</option><option value="deepseek">{t("models.deepseek")}</option>
@@ -110,7 +114,7 @@ export function ModelSettings({hostId, onEditingChange, onSaved}: {hostId?: stri
           const isDefault = settings.default_profile === profile.name;
           const deleteBlocked = isDefault && settings.profiles.length > 1;
           return <div className="settings-row model-settings-row" key={profile.name}>
-            <span><strong>{profile.name}{isDefault ? " · " + t("models.default") : ""}</strong><small>{profile.provider} · {profile.model}</small></span>
+            <span><strong>{profile.display_name || profile.name}{isDefault ? " · " + t("models.default") : ""}</strong><small>{profile.display_name && profile.display_name !== profile.name && `${profile.name} · `}{profile.provider} · {profile.model}</small></span>
             <div className="model-settings-actions">
               {!isDefault && <button disabled={busy} className="settings-secondary-button" onClick={() => void submit(change("default", profile))}>{t("models.makeDefault")}</button>}
               <button disabled={busy} className="settings-secondary-button" onClick={() => open(profile)}>{t("models.edit")}</button>
@@ -127,7 +131,7 @@ export function ModelSettings({hostId, onEditingChange, onSaved}: {hostId?: stri
       {!draft && settings.web_search && <SearchSettings key={hostId + settings.revision} settings={settings.web_search} busy={busy} onSave={web_search => submit({revision:settings.revision,action:"web_search",web_search})} />}
       {deleting && <ConfirmActionDialog
         title={t("models.deleteTitle")}
-        description={t("models.deleteDescription", { name: deleting.name })}
+        description={t("models.deleteDescription", { name: deleting.display_name && deleting.display_name !== deleting.name ? `${deleting.display_name} (${deleting.name})` : deleting.name })}
         action={t("models.remove")}
         busy={busy}
         error={error}

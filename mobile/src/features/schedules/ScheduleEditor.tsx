@@ -1,3 +1,5 @@
+import { profileLabel } from "@zotigo/shared/modelSettings";
+import { useScheduleProfiles } from "./useScheduleProfiles";
 import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { t, type MessageKey } from "@zotigo/shared/i18n/index";
@@ -137,8 +139,12 @@ export function ScheduleEditor({ schedule, currentState, onCompleted, projects, 
   const titleKey: MessageKey = pane === "workspace" ? "schedules.workspace" : pane === "target" ? "schedules.target" : pane === "session" ? "schedules.session"
     : pane === "frequency" ? "schedules.frequency" : pane === "day" ? "schedules.day" : pane === "runtime" ? "schedules.runtime"
       : schedule ? "schedules.editTitle" : "schedules.newTitle";
+  const [picked, setPicked] = useState<{ root: string; profiles: ProfilesResponse }>();
+  const chosen = picked?.root === workspace?.root_path ? picked?.profiles : undefined;
+  const initialProfiles = useScheduleProfiles(!chosen && runtime?.agent === "zotigo" && runtime.profile ? workspace?.root_path : undefined);
+  const catalog = chosen ?? initialProfiles;
   const runtimeText = runtime
-    ? runtime.agent === "codex" ? ["Codex", runtime.model, runtime.reasoningEffort].filter(Boolean).join(" · ") : `Zotigo · ${runtime.profile || t("channelsPage.workspaceDefault2")}`
+    ? runtime.agent === "codex" ? ["Codex", runtime.model, runtime.reasoningEffort].filter(Boolean).join(" · ") : `Zotigo · ${profileLabel(runtime.profile, catalog?.profiles, t("channelsPage.workspaceDefault2")) || t("channelsPage.workspaceDefault2")}`
     : t("channelsPage.workspaceDefault2");
 
   return (
@@ -146,7 +152,7 @@ export function ScheduleEditor({ schedule, currentState, onCompleted, projects, 
       back={pane !== "form" ? { label: t("channelsPage.back"), onPress: () => setPane("form") } : undefined}>
       {pane === "workspace" && workspaces.map(value => (
         <ChoiceRow key={value.id} title={workspaceLabel(value)} selected={value.id === workspaceId}
-          onPress={() => { setWorkspaceId(value.id); setSessionId(""); setPane("form"); }} />
+          onPress={() => { if (workspaceId !== value.id) setPicked(undefined); setWorkspaceId(value.id); setSessionId(""); setPane("form"); }} />
       ))}
       {pane === "target" && (["new_session", "this_session"] as const).map(value => (
         <ChoiceRow key={value} title={t(value === "new_session" ? "schedules.newSessionEachRun" : "schedules.intoThisSession")}
@@ -176,7 +182,11 @@ export function ScheduleEditor({ schedule, currentState, onCompleted, projects, 
       ))}
       {pane === "runtime" && workspace && (
         <ScheduleRuntimePane root={workspace.root_path} value={runtime} allowDefault={!schedule}
-          onChange={value => { setRuntime(value); setPane("form"); }} />
+          onChange={(value, profiles) => {
+            setPicked(profiles && { root: workspace.root_path, profiles });
+            setRuntime(value);
+            setPane("form");
+          }} />
       )}
       {pane === "form" && (
         <View style={{ gap: space.lg }}>
@@ -244,7 +254,7 @@ export function ScheduleEditor({ schedule, currentState, onCompleted, projects, 
   );
 }
 
-function ScheduleRuntimePane({ root, value, allowDefault, onChange }: { root: string; value?: ModelFavorite; allowDefault: boolean; onChange(value?: ModelFavorite): void }) {
+function ScheduleRuntimePane({ root, value, allowDefault, onChange }: { root: string; value?: ModelFavorite; allowDefault: boolean; onChange(value?: ModelFavorite, profiles?: ProfilesResponse): void }) {
   useLocale();
   const daemon = useDaemon();
   const [catalog, setCatalog] = useState<AgentCatalogResponse>();
@@ -266,7 +276,7 @@ function ScheduleRuntimePane({ root, value, allowDefault, onChange }: { root: st
       {catalog && (
         <RuntimePicker agents={catalog.agents} unavailableAgents={catalog.unavailable_agents} profiles={profiles}
           disabled={false} confirmLabel={t("app.save")}
-          value={value ?? { agent: "zotigo", profile: "" }} onConfirm={onChange} />
+          value={value ?? { agent: "zotigo", profile: "" }} onConfirm={choice => onChange(choice, profiles)} />
       )}
     </>
   );

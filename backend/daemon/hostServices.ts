@@ -96,6 +96,7 @@ function parseProfilesResponse(value: unknown): ProfilesResponse {
     profiles: record.profiles.map((value, index) => {
       const profile = expectRecord(value, `profiles response profiles[${index}]`);
       return {
+        display_name: expectOptionalString(profile.display_name, `profiles response profiles[${index}] display_name`),
         name: expectString(profile.name, `profiles response profiles[${index}] name`),
         provider: expectString(profile.provider, `profiles response profiles[${index}] provider`),
         model: expectString(profile.model, `profiles response profiles[${index}] model`),

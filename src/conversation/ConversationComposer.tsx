@@ -1,3 +1,4 @@
+import { profileLabel } from "../../shared/modelSettings";
 import { stateLabel } from "../../shared/i18n/display";
 import { useLocale } from "../i18n";
 import { t } from "../../shared/i18n/index";
@@ -616,11 +617,12 @@ export function RuntimeSettingsPicker({
     const model = codexModels.find((model) => model.id === item.model);
     return codexSettingsDisabled || !model || !model.supported_reasoning_efforts.includes(item.reasoningEffort);
   }
+  const profileTitle = (name: string) => profileLabel(name, profiles, allowDefaultProfile ? defaultProfileLabel : undefined);
   function favoriteLabel(item: ModelFavorite) {
-    return item.agent === "codex" ? `${codexModelLabel(codexModels, item.model)} · ${stateLabel(item.reasoningEffort)}` : item.profile;
+    return item.agent === "codex" ? `${codexModelLabel(codexModels, item.model)} · ${stateLabel(item.reasoningEffort)}` : profileTitle(item.profile);
   }
 
-  const selectedProfileLabel = selectedProfile || (allowDefaultProfile ? defaultProfileLabel : t("app.zotigo"));
+  const selectedProfileLabel = profileTitle(selectedProfile) || (allowDefaultProfile ? defaultProfileLabel : t("app.zotigo"));
   const label = selectedAgent === "codex"
     ? `${codexModelLabel(codexModels, selectedCodexModel)} · ${stateLabel(selectedCodexReasoningEffort) || t("app.thinking")}`
     : selectedProfileLabel;
@@ -799,7 +801,7 @@ export function RuntimeSettingsPicker({
                   disabled={disabled || profileDisabled}
                   onClick={() => onSelectProfile(profile.name)}
                 >
-                  <span>{profile.name}</span>
+                  <span title={profile.name}>{profileTitle(profile.name)}</span>
                   {profile.name === selectedProfile && <Check size={15} strokeWidth={2} />}
                 </button>
               ))}
