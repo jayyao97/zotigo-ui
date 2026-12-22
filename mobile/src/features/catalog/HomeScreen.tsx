@@ -1,3 +1,8 @@
+import {Tabs,EntryRow,useAgenda} from "../conversation/Attention";
+import { WorkPreview } from "../conversation/WorkPreview";
+import {mainSessionId} from "@zotigo/shared/runtimeSwitches";
+import type {Filter} from "@zotigo/shared/attention";
+import type {WorkLink} from "@zotigo/shared/workLinks";
 import { MainEntry } from "../main/MainScreens";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../../platform/i18n";
@@ -17,7 +22,9 @@ import X from "lucide-react-native/icons/x";
 import MessageSquare from "lucide-react-native/icons/message-square";
 import {
   useCallback,
+  useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,7 +44,7 @@ import {
   View,
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
-import { useVisibleEffect } from "../../platform/visibility";
+import { SidebarPreviewContext, useAlwaysVisible, useVisibleEffect } from "../../platform/visibility";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { CatalogWorkspace, CatalogSessionProjection } from "@zotigo/shared/zotigod";
@@ -180,6 +187,24 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
   const nav = useNavigation<Nav>();
   const [query, setQuery] = useState("");
   const [activity, setActivity] = useState(false);
+  const [tab,setTab]=useState<Filter>("recent");
+  const desk=useAgenda(activity);
+  const [stack,push]=useState<WorkLink[]>([]);
+  const current=stack.at(-1);
+  const sidebar = useAlwaysVisible();
+  const [, setSidebarPreview] = useContext(SidebarPreviewContext);
+  const previewCoversDetail = sidebar && !!current;
+  useLayoutEffect(() => {
+    if (!previewCoversDetail) return;
+    setSidebarPreview(true);
+    return () => setSidebarPreview(false);
+  }, [previewCoversDetail, setSidebarPreview]);
+  function show(to:WorkLink){
+    if("session" in to&&!to.sequence&&!to.through){
+      push([]);
+      nav.navigate("Conversation",{id:to.session,title:desk.index?.links.find(e=>"session" in e.to&&e.to.session===to.session)?.title||t("work.open"),main:to.session===mainSessionId});
+    }else push(s=>[...s,to]);
+  }
   const [filterOpen, setFilterOpen] = useState(false);
   const channel = useActivityChannelMode(daemon.connection.id);
   const mode = activity && channel.loaded ? channel.mode : undefined;
@@ -228,7 +253,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
   const displayedMode = filtered?.supported === false ? "all" : channel.mode;
   const rows = useMemo(
     () => activity
-      ? activityRows(load.data?.projects ?? [], load.data?.workspaces ?? [], filtered?.sessions ?? [],
+      ? activityRows(load.data?.projects ?? [], load.data?.workspaces ?? [], tab==="unread"?filtered?.sessions.filter(s=>s.runtime?.read_state?.unread)??[]:filtered?.sessions ?? [],
           collapsed, expanded, locale, Date.now())
       : catalogRows(
         load.data?.projects ?? [],
@@ -242,7 +267,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
         load.data?.navigation,
         load.data?.home,
       ),
-    [load.data, query, collapsed, expanded, locale, activity, filtered],
+    [load.data, query, collapsed, expanded, locale, activity, filtered,tab],
   );
   const layouts = useRef(new Map<string, CatalogLayout>());
   const offset = useRef(0);
@@ -433,6 +458,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           onPress={() => switchView(!activity)} />
       </View>
       {!activity && !query && <MainEntry />}
+      {current&&<WorkPreview to={current} show={show} close={()=>push([])} back={stack.length>1?()=>push(s=>s.slice(0,-1)):undefined}/>}
       {activity && (
         <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, gap: space.sm }}>
           <Text accessibilityRole="header" style={{ ...type.title, color: colors.text, flex: 1 }}>{t("recentSessions.title")}</Text>
@@ -446,7 +472,11 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           </Pressable>
         </View>
       )}
-      <View style={{ flex: 1, overflow: "hidden" }}>
+      {activity&&<Tabs desk={desk} value={tab} set={setTab}/>}
+      {activity&&(tab==="due"||tab==="later")?<FlatList data={tab==="due"?desk.due:desk.later}
+        keyExtractor={e=>e.key} renderItem={({item})=><EntryRow row={item} desk={desk} show={show}/>}
+        ListHeaderComponent={<Notice text={t(desk.personal.failed?"desk.failed":desk.error?"desk.error":desk.index?.partial?"desk.partial":"desk.device")}/>}
+        ListEmptyComponent={<Notice text={t("desk.empty")}/>}/>:<View style={{ flex: 1, overflow: "hidden" }}>
         <FlatList
           key={activity ? "activity:" + mode : "home"}
           CellRendererComponent={Cell}
@@ -545,7 +575,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
             </View>
           ))}
         </View>
-      </View>
+      </View>}
       <BottomSheet visible={filterOpen} title={t("activity.channelSetting")} onClose={() => setFilterOpen(false)}>
         {(Object.keys(channelOptions) as ChannelMode[]).map(option => (
           <ChoiceRow key={option} title={t(channelOptions[option])} selected={channel.mode === option}

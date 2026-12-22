@@ -1,3 +1,5 @@
+import {dispatchIssues} from "@zotigo/shared/attention";
+import { dispatchRows, type Dispatch } from "@zotigo/shared/workLinks";
 import { t } from "@zotigo/shared/i18n/index";
 import {
   groupTimelineItems,
@@ -12,6 +14,8 @@ import {
 import type { DisplayItem } from "@zotigo/shared/zotigod";
 
 export type TimelineRow =
+  | {kind:"issue";key:string;call:string;error:string}
+  | { kind:"dispatch"; key:string; rows:Dispatch[] }
   | {
       kind: "item";
       key: string;
@@ -41,8 +45,11 @@ export function timelineRows(
     visibleDisplayItems(ordered, options.pendingInteractions),
     options.activeTurnSequence,
   ).flatMap<TimelineRow>((group) => {
+    const rows = dispatchRows(group.kind === "item" ? [group.item] : group.items);
+    const links: TimelineRow[] = rows.length ? [{kind:"dispatch",key:"dispatch:"+rows[0].command,rows}] : [];
+    for(const issue of dispatchIssues(group.kind==="item"?[group.item]:group.items))links.push({kind:"issue",key:"issue:"+issue.key,call:issue.key,error:issue.error});
     if (group.kind === "item")
-      return [{ kind: "item", key: group.item.id, item: group.item }];
+      return [{ kind: "item", key: group.item.id, item: group.item }, ...links];
     const key = group.kind + ":" + group.items[0].id;
     const open =
       options.disclosures[key] ??
@@ -68,6 +75,7 @@ export function timelineRows(
             revealReasoning: true,
           }))
         : []),
+      ...links,
     ];
   });
 }

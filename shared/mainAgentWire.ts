@@ -75,6 +75,7 @@ function parseEvent(value: unknown): MainEvent {
     finished: expectOptionalString(row.finished_at, "finished"),
     batch: expectOptionalString(row.session_id, "batch"),
     outcome: expectOptionalString(row.outcome, "outcome"),
+    targetSequence: expectOptionalNumber(row.target_sequence, "target sequence") || undefined,
     targetTurn: expectOptionalString(row.target_turn, "target turn"),
     executionFinished: expectOptionalString(row.execution_finished_at, "execution end"),
     execution: expectOptionalBoolean(row.delegated, "delegated") ? {

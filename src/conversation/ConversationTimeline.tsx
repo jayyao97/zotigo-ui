@@ -1,3 +1,5 @@
+import {Mark} from "./Attention";
+import { WorkMessage } from "./WorkLinks";
 import { codexActivity, type CodexActivity } from "../../shared/codexActivity";
 import { stateLabel } from "../../shared/i18n/display";
 import type { SubagentRound } from "../../shared/subagentRounds";
@@ -76,7 +78,7 @@ import { initialStreamingTextState, planStreamingTextUpdate } from "../streaming
 import { sessionTurnActions } from "../../shared/sessionFork";
 import { copyText, useCopyText } from "../clipboard";
 
-export function TurnActions({ text, disabled, title, onFork }: { text: string; disabled: boolean; title: string; onFork: () => void }) {
+export function TurnActions({ text, disabled, title, onFork, mark }: {mark?:ReactNode; text: string; disabled: boolean; title: string; onFork: () => void }) {
   useLocale();
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   return <div className="turn-actions">
@@ -84,7 +86,7 @@ export function TurnActions({ text, disabled, title, onFork }: { text: string; d
       void copyText(text).then(() => setCopyStatus(t("markdownCodeBlock.copied")), () => setCopyStatus(t("conversationTimeline.couldNotCopyResponse")));
     }}><Copy size={16} strokeWidth={1.8} /></button>
     <button type="button" aria-label={t("conversationTimeline.forkFromThisTurn")} title={title} disabled={disabled} onClick={onFork}><GitBranch size={16} strokeWidth={1.8} /></button>
-    {copyStatus && <span role="status">{copyStatus}</span>}
+    {mark}{copyStatus && <span role="status">{copyStatus}</span>}
   </div>;
 }
 
@@ -208,6 +210,7 @@ export const SessionTimeline = memo(function SessionTimeline({
               {timelineGroups.map((group) => {
                 const renderItem = (item: DisplayItem) => {
                   const rendered = (
+                  <WorkMessage key={item.id} items={[item]} session={binding.daemon_session_id}>
                   <DisplayTimelineItem
                     key={item.id}
                     item={item}
@@ -229,18 +232,20 @@ export const SessionTimeline = memo(function SessionTimeline({
                     onSubmitInteraction={onSubmitInteraction}
                     smoothStreaming={smoothStreaming && streamingItemIds.has(item.id)}
                   />
+                  </WorkMessage>
                   );
                   const action = turnActions.get(item.id);
                   if (!action || !onFork) return rendered;
                   return <div key={item.id} className={`turn-response ${action.latest ? "is-latest" : ""}`}>
                     {rendered}
-                    <TurnActions text={action.text} disabled={!itemsAuthoritative || forkBusy}
+                    <TurnActions mark={<Mark item={item} session={binding.daemon_session_id}/>} text={action.text} disabled={!itemsAuthoritative || forkBusy}
                       title={t("conversationTimeline.forkFromThisTurn")}
                       onFork={() => onFork(action.turnId)} />
                   </div>;
                 };
                 if (group.kind === "tools") {
                   return (
+                    <WorkMessage key={group.items[0]?.id} items={group.items} session={binding.daemon_session_id}>
                     <HistoricalToolGroup
                       key={`tools-${group.items[0]?.id}`}
                       items={group.items}
@@ -252,6 +257,7 @@ export const SessionTimeline = memo(function SessionTimeline({
                       streamingItemIds={streamingItemIds}
                       smoothStreaming={smoothStreaming}
                     />
+                    </WorkMessage>
                   );
                 }
                 if (group.kind === "reasoning") {
@@ -520,7 +526,7 @@ const DisplayTimelineItem = memo(function DisplayTimelineItem({
     const imageSummary = formatImageAttachmentSummary(hiddenImageCount);
     const originKicker = formatChannelOrigin(item.command?.request_context);
     return (
-      <UserMessage delivery={item.delivery} onRetry={onRetryPrompt ? () => onRetryPrompt(item.id) : undefined} onRestore={onRestorePrompt ? () => onRestorePrompt(item.id) : undefined} onDismiss={onDismissPrompt ? () => onDismissPrompt(item.id) : undefined} createdAt={item.created_at} messageId={item.id} skills={skills} text={text || (images.length === 0 ? t("conversationTimeline.noContent") : "")} kicker={pendingSteering ? t("conversationTimeline.steeringPending") : item.type === "steering_message" ? t("settingsPage.steering") : originKicker || undefined} attachments={images.length > 0 ? (
+      <UserMessage mark={!item.delivery&&item.sequence>0&&sessionId?<Mark session={sessionId} item={item}/>:null} delivery={item.delivery} onRetry={onRetryPrompt ? () => onRetryPrompt(item.id) : undefined} onRestore={onRestorePrompt ? () => onRestorePrompt(item.id) : undefined} onDismiss={onDismissPrompt ? () => onDismissPrompt(item.id) : undefined} createdAt={item.created_at} messageId={item.id} skills={skills} text={text || (images.length === 0 ? t("conversationTimeline.noContent") : "")} kicker={pendingSteering ? t("conversationTimeline.steeringPending") : item.type === "steering_message" ? t("settingsPage.steering") : originKicker || undefined} attachments={images.length > 0 ? (
         <div className="message-image-grid" aria-label={t("conversationTimeline.attachedImages")}>
           {images.map((image) => <PreviewImage key={image.id} src={image.url} alt={image.name} />)}
         </div>
@@ -1205,7 +1211,7 @@ function MarkdownContent({ text, smoothStreaming = false }: { text: string; smoo
 
 const userMessageCollapsedLines = 20;
 
-export function UserMessage({ messageId, createdAt, text, skills = [], kicker, children, attachments, delivery, onRetry, onRestore, onDismiss }: { messageId?: string; createdAt?: string; text: string; skills?: string[]; kicker?: string; children?: ReactNode; attachments?: ReactNode; delivery?: DisplayItem["delivery"]; onRetry?: () => void; onRestore?: () => void; onDismiss?: () => void }) {
+export function UserMessage({ mark,messageId, createdAt, text, skills = [], kicker, children, attachments, delivery, onRetry, onRestore, onDismiss }: { mark?:ReactNode;messageId?: string; createdAt?: string; text: string; skills?: string[]; kicker?: string; children?: ReactNode; attachments?: ReactNode; delivery?: DisplayItem["delivery"]; onRetry?: () => void; onRestore?: () => void; onDismiss?: () => void }) {
   useLocale();
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const timestamp = messageTimestamp(createdAt);
@@ -1253,7 +1259,7 @@ export function UserMessage({ messageId, createdAt, text, skills = [], kicker, c
           {delivery.state === "sending" ? <><LoaderCircle size={13} className="spinning" />{t("conversationTimeline.sending")}</> : delivery.state === "rejected" ? <><span>{delivery.error || t("conversationTimeline.messageWasNotSent")}</span>{onRestore && <button type="button" onClick={onRestore}>{t("app.restoreDraft")}</button>}{onDismiss && <button type="button" onClick={onDismiss}>{t("app.delete")}</button>}</> : <><span title={delivery.error}>{t("conversationTimeline.couldNotConfirmDelivery")}</span>{onRetry && <button type="button" onClick={onRetry}>{t("app.retry2")}</button>}</>}
         </div>}
         {(text || timestamp) && <div className="turn-actions user-message-actions">
-          {timestamp && <time className="user-message-time" dateTime={createdAt} title={timestamp.full}>{timestamp.label}</time>}
+          {mark}{timestamp && <time className="user-message-time" dateTime={createdAt} title={timestamp.full}>{timestamp.label}</time>}
           {copyStatus && <span role="status">{copyStatus}</span>}
           {text && <button type="button" aria-label={t("conversationTimeline.copyMessage")} title={copyStatus ?? t("conversationTimeline.copyMessage")} onClick={() => {
             void copyText(text).then(() => setCopyStatus(t("markdownCodeBlock.copied")), () => setCopyStatus(t("conversationTimeline.couldNotCopyMessage")));

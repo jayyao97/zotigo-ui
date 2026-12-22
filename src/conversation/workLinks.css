@@ -1,0 +1,76 @@
+.timeline-divider.work-report { gap: 8px; color: var(--text-muted); margin-bottom: 10px; }
+.work-report time, .work-actions span, .work-adjacent { color: var(--text-muted); font-size: 12px; }
+.work-actions, .work-preview header, .work-preview footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.work-actions { margin: 4px 0 12px; }
+.work-preview header button, .work-related summary, .work-related button {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 8px;
+  border: 0; background: transparent; border-radius: 8px; color: var(--text-muted);
+  cursor: pointer; font-size: 13px; overflow-wrap: anywhere; text-align: start;
+}
+.work-preview header button:hover, .work-related summary:hover, .work-related button:hover { color: var(--text); background: var(--surface-row); }
+.work-actions > button, .work-preview .work-button, .task-receipt .work-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 5%);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.work-button svg { flex: none; }
+.work-actions .desk-mark > button { min-width: 32px; }
+.work-preview section .work-button, .task-receipt .work-button { margin: 8px 6px 0 0; }
+.work-related { position: relative; flex-shrink: 0; }
+.work-related summary { list-style: none; }
+.work-related summary::-webkit-details-marker { display: none; }
+.work-related > div { position: absolute; right: 0; z-index: 6; width: min(320px,70vw); padding: 6px; max-height: 45vh; overflow: auto; box-shadow: 0 8px 20px #0004; }
+.work-preview, .work-related > div { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.work-preview { margin: auto; padding: 0; width: min(520px,92vw); max-height: 82dvh; }
+.work-preview::backdrop { background: rgb(0 0 0 / 48%); }
+.work-preview header, .work-preview footer { justify-content: space-between; padding: 10px 16px; font-size: 14px; font-weight: 500; }
+.work-preview footer { justify-content: flex-end; }
+.work-preview section { padding: 12px 20px; overflow-wrap: anywhere; line-height: 1.55; max-height: 55dvh; overflow: auto; border-block: 1px solid var(--border); }
+.work-preview section p { white-space: pre-wrap; margin: 8px 0; }
+.work-adjacent { max-height: 6em; overflow: auto; }
+.work-related button { display: flex; width: 100%; }
+@media (pointer: coarse) {
+  .work-actions > button, .work-actions .desk-mark > button, .work-preview .work-button, .work-preview header button,
+  .task-receipt .work-button, .work-related summary, .work-related button { min-height: 44px; min-width: 44px; }
+}
+.work-report > span { min-width: 0; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.work-report > time { flex-shrink: 0; }
+@media (max-width: 540px) {
+  .work-report { flex-wrap: wrap; }
+  .work-report > span { order: 1; max-width: 100%; width: 100%; }
+}
+@media (max-width: 600px) {
+  .work-related summary { justify-content: center; }
+  .work-related summary span { display: none; }
+  .work-related > div { position: fixed; top: var(--toolbar, 46px); right: 12px; width: calc(100vw - 24px); }
+}
+.desk { padding: 6px 10px; font-size:13px; color:var(--text); }
+.desk small,.desk-more,.desk-mark { color:var(--text-muted);font-size:12px; }
+.desk button,.desk-mark button,.desk-progress {color:inherit;cursor:pointer;border:0;border-radius:8px;background:transparent;padding:6px;min-height:32px;font:inherit;}
+.desk button:hover,.desk button[aria-pressed=true],.desk-mark button:hover {background:var(--surface-row);color:var(--text)}
+.desk-tabs,.desk-top,.desk-more,.desk-line,.desk-mark,.desk-mark span {display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.desk-tabs {margin-bottom:8px}
+.desk-tabs button {flex:auto;font-size:12px;}
+.desk-mark {display:inline-flex;}
+.desk-line {flex-wrap:nowrap;min-width:0}
+.desk-title {text-align:left;min-width:0;flex:1;}
+.desk-title span,.desk-mentions button {display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.desk-top,.desk-more {justify-content:space-between;}
+.desk-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:3px}
+.overview {width: min(100%,var(--conversation-width,768px));margin:auto;border-bottom:1px solid var(--border);max-height:28vh;overflow:auto;}
+.desk-mentions {max-height:26vh;overflow:auto;}
+.desk-progress {background:var(--surface-row);color:var(--text);display:block;margin:0 auto 8px;font-size:13px;padding:6px 12px;border-radius:18px}
+@media(pointer:coarse){.desk button,.desk-mark button,.desk-progress{min-height:44px;min-width:44px}}
+.composer-shell .desk-progress{pointer-events:auto}.overview{margin:0 auto;flex-shrink:0}.desk-mark span{background:var(--surface);border-radius:6px}.desk-mark span button{width:auto;flex:auto;white-space:nowrap;font-size:12px}.desk-mark button{display:inline-flex;align-items:center;justify-content:center}

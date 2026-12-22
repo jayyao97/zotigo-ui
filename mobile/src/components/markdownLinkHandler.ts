@@ -1,3 +1,4 @@
+import { workLink, type WorkLink } from "@zotigo/shared/workLinks";
 import { t } from "@zotigo/shared/i18n/index";
 import { parseMarkdownLink } from "@zotigo/shared/markdownLinks";
 import { Alert, Linking } from "react-native";
@@ -8,9 +9,12 @@ import { errorText } from "./ui";
 export function markdownLinkHandler(
   openFile: (path: string) => void,
   onLocateMessage?: (id: string) => void,
+  onWork?: (to:WorkLink) => void,
 ) {
   return function link(href: string, menu = false) {
     try {
+      const work = workLink(href);
+      if (work && onWork) { if (!menu) onWork(work); return false; }
       const target = parseMarkdownLink(href);
       const open = () => {
         if (target.kind === "anchor" && target.anchor.startsWith("message-")) {

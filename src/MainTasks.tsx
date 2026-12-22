@@ -1,4 +1,5 @@
 import { Archive, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleAlert, CircleDashed, Columns3, Inbox, ListFilter } from "lucide-react";
+import { WorkButton } from "./conversation/WorkLinks";
 import { useEffect, useRef, useState } from "react";
 import type { ClientApi } from "../shared/clientTypes";
 import { getLocale, t } from "../shared/i18n/index";
@@ -48,6 +49,9 @@ function Receipt({ item, onOpen, hideTitle }: { item: MainEvent; onOpen: Open; h
     {item.followup && <><small>{t("main.followupEvidence")}</small><p>{item.followup.evidence}</p></>}
     {item.state === "recorded" && item.error === "policy" ? <p>{t("main.policyRecorded")}</p>
       : item.error && <p role="alert">{t("main.failure", { code: item.error })}</p>}
+    {target && !!(item.followup || item.targetSequence) && (
+      <WorkButton to={{ session: target, sequence: item.followup?.sequence, through: item.targetSequence }} />
+    )}
     {item.handoff && <details><summary>{t("main.handoff")}</summary><p>{item.handoff}</p></details>}
   </div>;
 }

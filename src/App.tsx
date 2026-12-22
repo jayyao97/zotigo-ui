@@ -1,3 +1,7 @@
+import {useDesk,ActivityDesk,Overview,Mentions,Marker} from "./conversation/Attention";
+import {anchor,isText,lastPoint,retryDraft,incoming,type Filter} from "../shared/attention";
+import { WorkNavigation, WorkPreview, RelatedTasks } from "./conversation/WorkLinks";
+import { workLink, taskRefreshSequence, type WorkLink } from "../shared/workLinks";
 import { useMainLaunch } from "./app/mainLaunch";
 import { MainTasks, TaskAlerts } from "./MainTasks";
 import { MainUsage } from "./usage/MainUsage";
@@ -586,6 +590,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const streamPool = useRef<SessionStreamPool | null>(null);
   const [hostActivity, setHostActivity] = useState<ReadonlyMap<string, ActiveSessionState> | null>(null);
   // Null until known; Desktop only suggests titles itself for daemons that do not name sessions.
+  const [hasAttention,setAttention]=useState(false);
+  const [filter,setFilter]=useState<Filter>("recent");
+  const [linksSupported, setLinksSupported] = useState(false);
+  const [workStack, setWorkStack] = useState<WorkLink[]>([]);
+  const currentWork = workStack.at(-1);
   const [mainEnabled, setMainEnabled] = useState<boolean | null>(null);
   const [supportsSwitch, setSupportsSwitch] = useState(false);
   const [supportsHandoff, setSupportsHandoff] = useState(false);
@@ -999,6 +1008,36 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   useEffect(() => { setEditingReferenceId(null); }, [composerDraftKey, surfaceActive]);
   const activeComposerDraft = composerDrafts[composerDraftKey] ?? emptyComposerDraft<ComposerAttachment>();
   const activePrompt = activeComposerDraft.prompt;
+  const desk=useDesk(client,clientScope,surfaceActive && (recentSessionsOpen||mainMode),hasAttention);
+  const [returnTrip, setReturnTrip] = useState<{
+    from: string; to: string; scroll: number; following: boolean; page: typeof mainPage; recent: boolean;
+  }>();
+  const restoreTrip = useRef<{ id: string; top: number; following: boolean } | null>(null);
+  const seenReport=useRef<number|null>(null);
+  const [updates,setUpdates]=useState(0);
+  const readingFrame=useRef(0);
+  useLayoutEffect(()=>{
+    if(!mainMode||sessionItemsLoadedForSessionId!==mainSessionId){seenReport.current=null;setUpdates(0);return}
+    const seq=sessionItems.at(-1)?.sequence??0;
+    if(seenReport.current!==null){
+      const n=incoming(sessionItems,seenReport.current);
+      if(n&&(!isConversationAtBottom||activePrompt||currentWork||searchWindow||!foreground||!surfaceActive||mainReport)){
+        cancelScheduledConversationAutoScroll();setStickToBottom(false);setUpdates(c=>c+n)
+      }
+    }
+    seenReport.current=Math.max(seq,seenReport.current??0);
+  },[sessionItems,sessionItemsLoadedForSessionId,mainMode]);
+  useEffect(()=>{if(isConversationAtBottom)setUpdates(0)},[isConversationAtBottom]);
+  useEffect(()=>{
+    const id=selectedBinding?.daemon_session_id;
+    if(!id||!surfaceActive||!foreground||!isConversationAtBottom||currentWork||!conversationIsVisible(conversationScrollRef.current)||searchWindow||mainReport||pageOpen||sessionItemsLoadedForSessionId!==id)return;
+    const point=lastPoint(id,sessionItems);
+    if (point) void desk.personal.change("follow", anchor(point));
+  },[selectedBinding?.daemon_session_id,sessionItemsLoadedForSessionId,sessionItems,surfaceActive,foreground,isConversationAtBottom,currentWork,webNavigationOpen,conversationVisible,searchWindow,mainReport,pageOpen]);
+  function fillDeskDraft(value:string){
+    if(activePrompt){toast(t("desk.draft"),"error");return}
+    updateActivePrompt(value);requestAnimationFrame(()=>composerTextareaRef.current?.focus());
+  }
   const composerAttachments = activeComposerDraft.attachments;
   const selectedSkillNames = activeComposerDraft.selectedSkillNames;
   // A first message gives way to its own user_message, matched by client message id.
@@ -1042,9 +1081,9 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const visibleSequence = sessionItems.reduce((latest, item) => Math.max(latest, item.sequence), 0);
     if (canAcknowledgeSession(session.read_state, visibleSequence,
       foreground && surfaceActive && conversationIsVisible(conversationScrollRef.current)
-      && isConversationAtBottom && !searchWindow && !sessionItemsError
+      && isConversationAtBottom && !searchWindow && !currentWork && !sessionItemsError
       && sessionItemsLoadedForSessionId === session.id)) markConversationRead(session.id);
-  }, [selectedSession, sessionItems, sessionItemsLoadedForSessionId, foreground, surfaceActive, conversationVisible, isConversationAtBottom, searchWindow, sessionItemsError]);
+  }, [selectedSession, sessionItems, sessionItemsLoadedForSessionId, foreground, surfaceActive, conversationVisible, isConversationAtBottom, searchWindow, currentWork, webNavigationOpen, sessionItemsError]);
 
   async function persistSidebarOrder(kind: SidebarDragItem["kind"], scopeId: string, orderedIds: string[]) {
     if (kind === "workspace-session") {
@@ -1323,6 +1362,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           setSupportsSwitch(features.includes("session_runtime_switch"));
           setSupportsHandoff(features.includes("runtime_handoff_choice"));
           setMainConfigurable(features.includes("main_agent_settings"));
+          setAttention(features.includes("attention"));
+          setLinksSupported(features.includes("main_agent_links"));
           setMainEnabled(features.includes("main_agent"));
           launchMain("features", features.includes("main_agent"));
         },
@@ -1420,6 +1461,22 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     setStickToBottom(true);
     scheduleConversationScrollToBottom();
   }, [composerDraftKey]);
+
+  useLayoutEffect(() => {
+    const token = restoreTrip.current;
+    if (!token) return;
+    if (token.id !== selectedBinding?.daemon_session_id) {
+      restoreTrip.current = null;
+      return;
+    }
+    if (sessionItemsLoadedForSessionId !== token.id) return;
+    restoreTrip.current = null;
+    cancelScheduledConversationAutoScroll();
+    const element = conversationScrollRef.current;
+    if (element) element.scrollTop = token.top;
+    // Stay at the checkpoint if new messages arrived while the user was away.
+    setStickToBottom(token.following && !!element && isNearScrollBottom(element));
+  }, [selectedBinding?.daemon_session_id, sessionItemsLoadedForSessionId]);
 
   useLayoutEffect(() => {
     const scrollElement = conversationScrollRef.current;
@@ -2853,6 +2910,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       conversationScrollIntentRef.current,
     );
     setStickToBottom(nextStickToBottom);
+    if (!nextStickToBottom && selectedBinding && conversationScrollIntentRef.current && !searchWindow &&
+        !currentWork && conversationIsVisible(element) && surfaceActive && foreground && Date.now() - readingFrame.current > 250) {
+      readingFrame.current=Date.now();
+      const edge=element.getBoundingClientRect().top;
+      const id=Array.from(element.querySelectorAll<HTMLElement>("[data-message-id]")).find(n=>n.getBoundingClientRect().bottom>edge)?.dataset.messageId;
+      const row = id && actionableSessionItems.find(i => i.id === id);
+      if (row && isText(row)) void desk.personal.change("last", anchor({ session: selectedBinding.daemon_session_id, sequence: row.sequence }));
+    }
     if (conversationShouldLoadOlder(nextStickToBottom, element.scrollTop)) {
       void loadOlderSessionItems();
     }
@@ -3196,6 +3261,61 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       ));
   }
 
+  useEffect(() => setWorkStack([]), [clientScope, selectedBinding?.daemon_session_id, pageOpen, mainPage]);
+  useEffect(() => {
+    if (returnTrip && returnTrip.to !== selectedBinding?.daemon_session_id) setReturnTrip(undefined);
+  }, [returnTrip, selectedBinding?.daemon_session_id]);
+  function openWorkSession(id: string, restoring = false) {
+    setWorkStack([]);
+    const from = selectedBinding?.daemon_session_id;
+    if (id === from) {
+      navigationRevision.current++;
+      closePages();
+      setMainPage("chat");
+      if (searchWindow) {
+        closeSearchWindow();
+        requestAnimationFrame(() => scrollConversationToBottom());
+      }
+      return;
+    }
+    const trip = restoring ? returnTrip : undefined;
+    void navigateToSession(navigationRevision, client, { id, catalog: desktopState }, (conversation, state, page) => {
+      // Commit scroll and sidebar changes only if this navigation won.
+      if (trip) {
+        restoreTrip.current = { id, top: trip.scroll, following: trip.following };
+        setReturnTrip(undefined);
+      } else if (from) {
+        setReturnTrip({
+          from, to: id, scroll: conversationScrollRef.current?.scrollTop ?? 0,
+          following: stickToBottomRef.current, page: mainPage, recent: recentSessionsOpen,
+        });
+      }
+      if (page) { applyDesktopState(state); mergeLoadedSessions(page.sessions); }
+      if (id === mainSessionId) {
+        closePages();
+        setMainPage("chat");
+        setProjectOverviewId(null);
+        setSearchTarget(null);
+        selectConversation(conversation, state);
+        setSidePanelOpen(false);
+        setDetailsOpen(false);
+      } else revealSession(conversation, state);
+      if (trip) {
+        setMainPage(trip.page);
+        showRecentSessions(trip.recent);
+      }
+    }).catch(err => toast(errorMessage(err), "error"));
+  }
+  function showWork(to: WorkLink) {
+    setWebNavigationOpen(false);
+    if ("session" in to && !to.sequence && !to.through) openWorkSession(to.session);
+    else {
+      // A preview is also a navigation choice. Ignore older in-flight session lookups.
+      navigationRevision.current++;
+      setWorkStack(stack => [...stack, to]);
+    }
+  }
+
   async function handleMarkdownLinkClick(event: ReactMouseEvent<HTMLElement>) {
     if (!(event.target instanceof Element)) return;
     const anchor = event.target.closest<HTMLAnchorElement>(".markdown-copy a");
@@ -3203,6 +3323,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     if (!anchor || !href) return;
     event.preventDefault();
     const fileContainer = anchor.closest<HTMLElement>("[data-markdown-file]");
+    const work = !fileContainer && workLink(href);
+    if (work) { showWork(work); return; }
     const originFile = fileContainer?.dataset.markdownFile ? openFilesRef.current[fileContainer.dataset.markdownFile] : undefined;
     const context = originFile ? { sessionId: originFile.sessionId, workspaceRoot: originFile.workspaceRoot } : { sessionId: selectedSession?.id, workspaceRoot: selectedWorkspace?.root_path || selectedSession?.working_directory };
     const expectedSessionId = selectedSession?.id ?? null;
@@ -3652,12 +3774,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
 
         <div className="sidebar-lower-stack">
         <div ref={navigationScrollRef} className={`sidebar-default-navigation ${channelsSidebarActive ? "is-hidden" : ""}`} inert={channelsOpen}>
-        {recentSessionsOpen ? <RecentSessions workingIds={workingConversationIds} state={{ ...sidebar, conversations: sidebar.conversations.filter(item => sidebar.sessionQueryVersion !== 1 || pagedNavigation.activityIDs.has(item.id)) }} sessions={sessions} more={pagedNavigation.activityMore} onMore={pagedNavigation.loadActivityMore} error={pagedNavigation.error} onSearch={() => setSearchOpen(true)} renderItem={({ conversation, context, unread }) => <ConversationNavItem
+        {recentSessionsOpen ? <>
+        <ActivityDesk desk={desk} filter={filter} set={setFilter} show={showWork}/>
+        {(filter==="recent"||filter==="unread")&&<RecentSessions onlyUnread={filter==="unread"} workingIds={workingConversationIds} state={{ ...sidebar, conversations: sidebar.conversations.filter(item => sidebar.sessionQueryVersion !== 1 || pagedNavigation.activityIDs.has(item.id)) }} sessions={sessions} more={pagedNavigation.activityMore} onMore={pagedNavigation.loadActivityMore} error={pagedNavigation.error} onSearch={() => setSearchOpen(true)} renderItem={({ conversation, context, unread }) => <ConversationNavItem
           key={conversation.id} conversation={conversation} detail={context || t("app.ungroupedSessions")}
           selected={conversation.id === selectedConversation?.id} working={workingConversationIds.has(conversation.id)} unread={unread}
           onSelect={() => void selectConversation(conversation.id)} onContextMenu={event => openConversationContextMenu(event, conversation.id)}
           onRename={() => openRenameConversationDialog(conversation)} onPin={() => void toggleConversationPinned(conversation)} onArchive={() => void archiveConversation(conversation)}
-        />} /> : <>
+        />} />}</> : <>
         <SidebarSection name="pinned" reveal={revealSection === "pinned"} dismissReveal={revealSection === "pinned" ? () => setSearchTarget(null) : undefined} title={t("app.pinned")}>
           {pinnedItems.length === 0 ? (
             <p className="sidebar-empty">{t("app.noPinnedItems")}</p>
@@ -3825,6 +3949,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         </div></div>
       </section>}
 
+      <Marker.Provider value={{desk,retry:id=>fillDeskDraft(retryDraft(id))}}>
+      <WorkNavigation.Provider value={showWork}>
       {mainEnabled && <Activity mode={mainReport ? "visible" : "hidden"}>
         <section className="conversation main-report">
           <header className="conversation-titlebar">
@@ -3843,9 +3969,13 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           </Activity>
         </section>
       </Activity>}
+      {currentWork && surfaceActive && <WorkPreview key={workStack.length} to={currentWork} client={client}
+        close={() => setWorkStack([])} open={openWorkSession}
+        back={workStack.length > 1 ? () => setWorkStack(stack => stack.slice(0, -1)) : undefined} />}
       <section hidden={pageOpen || mainReport || (channelsOpen && !channelsSessionVisible)} className={`conversation ${selectedConversation ? "has-composer" : ""}`}>
         <header className="conversation-titlebar">
           {kind === "web" && <button ref={webNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
+          {returnTrip&&returnTrip.to===selectedBinding?.daemon_session_id&&<button className="icon-button" aria-label={t("work.back")} title={t("work.back")} onClick={()=>openWorkSession(returnTrip.from, true)}>←</button>}
           {mainMode ? !mainReport && mainNavigation : selectedConversation ? (
             <ConversationTitle
               title={selectedConversation.title}
@@ -3860,6 +3990,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
             />
           ) : null}
           <div className="workspace-panel-actions">
+            {linksSupported && mainEnabled && !isMainSession && selectedBinding && <RelatedTasks revision={taskRefreshSequence(actionableSessionItems)} key={clientScope+":"+selectedBinding.daemon_session_id} client={client} id={selectedBinding.daemon_session_id}/>}
             {selectedBinding && <ConversationTools
               key={clientScope + ":" + selectedBinding.daemon_session_id}
               root={conversationScrollRef}
@@ -3888,6 +4019,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           </div>
         </header>
 
+        {mainMode&&!mainReport&&hasAttention&&<Overview desk={desk} show={showWork} batch={()=>fillDeskDraft(t("desk.template")+"\n1. \n2. ")}
+          all={f=>{showRecentSessions(true);setFilter(f);if(kind==="web")setWebNavigationOpen(true)}}/>}
         <div
           ref={conversationScrollRef}
           className={`conversation-scroll ${selectedConversation ? "" : "new-chat-scroll"}`}
@@ -4036,7 +4169,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           </article>
         </div>
 
-        {selectedConversation && !isConversationAtBottom && (
+        {selectedConversation && !isConversationAtBottom && !updates && (
           <button
             type="button"
             className="scroll-to-bottom-button"
@@ -4049,6 +4182,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
 
         {selectedConversation && (
           <div className="composer-shell">
+            {updates>0&&<button className="desk-progress" onClick={()=>{closeSearchWindow();requestAnimationFrame(()=>scrollConversationToBottom())}}>{t("desk.new",{count:updates})} ↓</button>}
             <PendingInteractionNotice items={actionableSessionItems} sessionState={selectedSession?.state} onOpen={(id) => {
               closeSearchWindow();
               stickToBottomRef.current = false;
@@ -4072,6 +4206,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               </div>
             )}
             <form className="composer" onSubmit={(event) => void submitSelectedPrompt(event)}>
+              {selectedBinding && <Mentions key={`mentions:${composerDraftKey}`} client={client} prompt={activePrompt} caret={promptCaret??activePrompt.length} items={actionableSessionItems} id={selectedBinding.daemon_session_id} onChange={(text,caret)=>{updateActivePrompt(text,caret);requestAnimationFrame(()=>composerTextareaRef.current?.focus())}}/>}
               <ComposerReferences onEdit={id => { void editReference(id); }} references={activeComposerDraft.references ?? []} onChange={references => updateComposerDraft(composerDraftKey, current => ({ ...current, references }))} />
               <ComposerSkills
                 skills={skillMatches}
@@ -4211,6 +4346,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           <ImagePreview key={previewAttachment.url} src={previewAttachment.url} alt={previewAttachment.name} onClose={() => setPreviewAttachmentId(null)} />
         )}
       </section>
+      </WorkNavigation.Provider></Marker.Provider>
 
       {detailsOpen && !channelsOpen && !pageOpen && !mainReport && <SessionInspector isBusy={isBusy} onClose={() => setDetailsOpen(false)} onRefresh={() => void refreshSessions({ syncCodex: true })}>
           <SessionEnvironmentList

@@ -9,6 +9,9 @@ import { createContext, useCallback, useContext, useEffect, type EffectCallback 
  */
 export const AlwaysVisibleContext = createContext(false);
 
+// A sidebar sheet covers the detail pane without changing its navigation focus.
+export const SidebarPreviewContext = createContext<[boolean, (open: boolean) => void]>([false, () => {}]);
+
 /**
  * `useFocusEffect` for content that may live in the iPad sidebar: runs while
  * the screen is focused, or for as long as it is mounted inside an

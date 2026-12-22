@@ -90,6 +90,7 @@ export interface MainEvent {
   batch?: string;
   outcome?: string;
   targetTurn?: string;
+  targetSequence?: number;
   execution?: MainCost;
   executionFinished?: string;
   review: MainCost;

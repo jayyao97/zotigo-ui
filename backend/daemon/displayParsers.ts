@@ -1,3 +1,4 @@
+import { parseReport } from "../../shared/workLinks";
 import type { ApprovalDecisionResponse, InteractionResponse, DisplayContentPart, DisplayCommand, DisplayItem, DisplayItemType, DisplayApproval, DisplayInteraction, DisplayInteractionQuestion, DisplaySubagent, DisplayToolResult, DisplayToolResultContentPart, DisplayTurn, SessionItemsResponse } from "../../shared/zotigod";
 import { expectRecord, expectArray, expectNumber, expectBoolean, expectString, expectOptionalNumber, expectOptionalString, expectOptionalBoolean, parseOptionalArray } from "./validation";
 import { parseOptionalContextUsage, parseCommandImageMetadata, parseOptionalApprovalPolicy } from "./sessionParsers";
@@ -46,6 +47,7 @@ export function parseDisplayItem(value: unknown, context: string): DisplayItem {
   }
 
   return {
+    ...(record.report ? { report: parseReport(record.report) } : {}),
     context_usage: parseOptionalContextUsage(record.context_usage, `${context} context_usage`),
     retry: record.retry == null ? undefined : parseRequestRetry(record.retry, context),
     ...(record.followup_question_id === undefined ? {} : { followup_question_id: expectOptionalString(record.followup_question_id, `${context} followup_question_id`) }),
