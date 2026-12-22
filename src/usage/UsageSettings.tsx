@@ -7,7 +7,7 @@ import { cacheHitRate, type UsageActivity, type UsageChannelFilter, type UsageSe
 import {
   addDays, addTotals, cumulativeTotals, daysBetween, emptyTotals, formatDayLabel, formatLongDate, formatMonth, formatPercent, formatTokens,
   heatmapCells, heatmapRange, heatmapWeekTotals, heatmapWeeks, intensityLevels, isValidTimeZone, monthColumns, systemTimeZone, todayIn, weekStartDay,
-  type HeatmapCell,
+  usageRows, type UsageGroup, type HeatmapCell,
 } from "../../shared/usageModel";
 import { TimeZonePicker, type TimeZoneChoice } from "./TimeZonePicker";
 import { useUsageQuery } from "./useUsageData";
@@ -403,21 +403,32 @@ function HitRateTrend({ cells, weeks, view, range, show, hide }: {
 
 function ModelTable({ data }: { data?: UsageActivity }) {
   const locale = useLocale();
+  const [group, setGroup] = useState<UsageGroup>("profile");
   if (!data) return null;
-  const showWrite = data.byModel.some(entry => entry.cacheWrite > 0);
+  const active = data.byProfile ? group : "model";
+  const rows = usageRows(data, active);
+  const showWrite = rows.some(entry => entry.cacheWrite > 0);
   return <section className="usage-subsection" aria-labelledby="usage-models-heading">
-    <h3 id="usage-models-heading">{t("usage.byModel")}</h3>
+    <div className="usage-section-heading">
+      <h3 id="usage-models-heading">{t(data.byProfile ? "usage.breakdown" : "usage.byModel")}</h3>
+      {data.byProfile && <div className="usage-segmented" role="group" aria-labelledby="usage-models-heading">
+        {(["profile", "model"] as const).map(value => <button key={value} type="button" aria-pressed={active === value}
+          className={active === value ? "is-active" : ""} onClick={() => setGroup(value)}>
+          {t(value === "model" ? "usage.byModel" : "usage.byProfile")}
+        </button>)}
+      </div>}
+    </div>
     <div className="settings-card usage-table-card">
-      {data.byModel.length === 0 ? <p className="usage-muted">{t("usage.noUsageInPeriod")}</p> :
+      {rows.length === 0 ? <p className="usage-muted">{t("usage.noUsageInPeriod")}</p> :
         <table className="usage-table">
           <thead><tr>
-            <th>{t("usage.model")}</th><th>{t("usage.total")}</th><th>{t("usage.input")}</th><th>{t("usage.cacheRead")}</th>
+            <th>{t(active === "profile" ? "usage.profile" : "usage.model")}</th><th>{t("usage.total")}</th><th>{t("usage.input")}</th><th>{t("usage.cacheRead")}</th>
             {showWrite && <th>{t("usage.cacheWrite")}</th>}<th>{t("usage.output")}</th><th>{t("usage.hitRate")}</th>
           </tr></thead>
-          <tbody>{data.byModel.map(entry => {
+          <tbody>{rows.map(entry => {
             const rate = cacheHitRate(entry);
-            return <tr key={`${entry.model}\u0000${entry.runtime}`}>
-              <td><span className="usage-model-name">{entry.model || t("usage.unknownModel")}</span>{entry.runtime === "codex" && <span className="usage-tag">{t("app.codex")}</span>}</td>
+            return <tr key={entry.key}>
+              <td><span className="usage-model-name">{entry.label}</span>{entry.detail && <small className="usage-profile-name">{entry.detail}</small>}{entry.codex && <span className="usage-tag">{t("app.codex")}</span>}</td>
               <td>{formatTokens(entry.total, locale)}</td><td>{formatTokens(entry.input, locale)}</td><td>{formatTokens(entry.cacheRead, locale)}</td>
               {showWrite && <td>{formatTokens(entry.cacheWrite, locale)}</td>}<td>{formatTokens(entry.output, locale)}</td>
               <td title={rate === null ? t("usage.noCacheReads") : undefined}>{formatPercent(rate)}</td>

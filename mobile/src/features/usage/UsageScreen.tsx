@@ -52,6 +52,7 @@ export function UsageScreen() {
   const [zoneOptions, setZoneOptions] = useState<TimeZoneOption[] | null>(null);
   const [model, setModel] = useState("");
   const [channel, setChannel] = useState<UsageChannelFilter>("all");
+  const [group, setGroup] = useState<"model" | "profile">("profile");
   const [view, setView] = useState<HeatmapView>("daily");
   const [period, setPeriod] = useState<Period>({ kind: "recent", days: 7 });
   // Clearing a chart selection returns to the period chosen before it.
@@ -182,8 +183,14 @@ export function UsageScreen() {
             ]} />
           </Section>
 
-          <Section title={t("usage.byModel")}>
-            <ModelList data={periodActivity} />
+          <Section title={t(periodActivity?.byProfile ? "usage.breakdown" : "usage.byModel")}>
+            {periodActivity?.byProfile && <Segmented
+              label={t("usage.breakdown")}
+              value={group}
+              onChange={setGroup}
+              choices={[{ value: "profile", label: t("usage.byProfile") }, { value: "model", label: t("usage.byModel") }]}
+            />}
+            <ModelList data={periodActivity} group={group} />
           </Section>
 
           <Section title={t("usage.sessionRanking")}>

@@ -422,6 +422,13 @@ try {
   }
   // Usage reads the same daemon endpoints as Desktop; a tap on a day narrows the period below.
   await click('Usage'); await bodyIncludes('All time'); await bodyIncludes('Peak day'); await shot('02b-usage');
+  const usageTab = async label => evaluate(`[...document.querySelectorAll('[role="tab"]')].find(e => e.textContent.trim() === ${JSON.stringify(label)}).click()`);
+  await bodyIncludes('Unassigned'); await bodyIncludes('studio-backup'); await bodyIncludes('gpt-5.3-codex · Codex');
+  await evaluate(`[...document.querySelectorAll('div')].find(e=>e.textContent.trim()==='By profile')?.scrollIntoView({block:'center'})`);
+  await delay(350); await shot('02b-usage-profiles');
+  await usageTab('By model'); await bodyIncludes('claude-opus-4');
+  await usageTab('By profile'); await bodyIncludes('studio-primary');
+  checks.push('Usage defaults to profiles, distinguishes duplicate labels, Codex and unassigned usage, and switches both ways');
   const day = await evaluate(`(() => { const cells = [...document.querySelectorAll('svg rect[aria-label]')]; const cell = cells[cells.length - 3]; for (const type of ['pointerdown','mousedown','pointerup','mouseup','click']) cell.dispatchEvent(new MouseEvent(type, { bubbles: true })); return cell.getAttribute('aria-label'); })()`);
   await wait(`!!document.querySelector('[aria-label="Clear chart selection"]')`, 'a tapped day becomes the period');
   assert.ok(await evaluate(`document.body.innerText.includes(${JSON.stringify(day)} + ' · ')`), 'period summary names the tapped day ' + day);

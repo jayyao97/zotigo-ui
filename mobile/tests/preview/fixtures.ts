@@ -614,6 +614,12 @@ function usageActivity(query: URLSearchParams) {
     tracking_since: `${first}T03:00:00Z`,
     range,
     all_time: usageSum(all),
+    by_profile: range.total ? [
+      { profile_name: "studio-primary", display_name: "Studio", runtime: "zotigo", ...usageTotals(Math.round(range.total * 0.4)) },
+      { profile_name: "studio-backup", display_name: "Studio", runtime: "zotigo", ...usageTotals(Math.round(range.total * 0.3)) },
+      { profile_name: "", runtime: "codex", model: "gpt-5.3-codex", ...usageTotals(Math.round(range.total * 0.25)) },
+      { profile_name: "", runtime: "unknown", ...usageTotals(Math.round(range.total * 0.05)) },
+    ] : [],
     by_model: range.total ? [
       { model: "claude-opus-4", runtime: "zotigo", ...usageTotals(Math.round(range.total * 0.7)) },
       { model: "gpt-5.3-codex", runtime: "codex", ...usageTotals(Math.round(range.total * 0.25)) },

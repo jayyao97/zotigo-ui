@@ -15,6 +15,18 @@ export async function getUsageActivity(query: UsageQuery): Promise<UsageResult<U
       const model = expectRecord(item, `usage by_model[${index}]`);
       return { ...parseTotals(model, `usage by_model[${index}]`), model: expectString(model.model, "usage model"), runtime: expectString(model.runtime, "usage runtime") };
     }),
+    ...(record.by_profile == null ? {} : {
+      byProfile: expectArray(record.by_profile, "usage by_profile").map((item, index) => {
+        const row = expectRecord(item, `usage by_profile[${index}]`);
+        return {
+          ...parseTotals(row, `usage by_profile[${index}]`),
+          runtime: expectString(row.runtime, "usage runtime"),
+          profileName: expectString(row.profile_name, "usage profile_name"),
+          model: typeof row.model === "string" ? row.model : undefined,
+          displayName: typeof row.display_name === "string" ? row.display_name : undefined,
+        };
+      }),
+    }),
     days: expectArray(record.days, "usage days").map((item, index) => {
       const day = expectRecord(item, `usage days[${index}]`);
       return { ...parseTotals(day, `usage days[${index}]`), date: expectString(day.date, "usage day date") };

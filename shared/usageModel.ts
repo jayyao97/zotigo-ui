@@ -1,5 +1,5 @@
-import type { Locale } from "./i18n/index";
-import type { UsageDay, UsageTotals } from "./usage";
+import { t, type Locale } from "./i18n/index";
+import type { UsageActivity, UsageDay, UsageTotals } from "./usage";
 
 /** Calendar dates are YYYY-MM-DD strings; arithmetic runs on UTC midnights. */
 export function parseDate(date: string): number {
@@ -262,4 +262,36 @@ export function matchesTimeZone(option: TimeZoneOption, query: string): boolean 
   if (text === "utc" || text === "gmt") return option.offset === 0;
   const haystack = `${option.id} ${option.id.replaceAll("_", " ")} ${option.name}`.toLowerCase();
   return text.split(/\s+/).every(word => haystack.includes(word));
+}
+
+export type UsageGroup = "model" | "profile";
+
+interface UsageRow extends UsageTotals {
+  key: string;
+  label: string;
+  detail?: string;
+  codex?: boolean;
+}
+
+// A model identifies a Codex row only. Never infer a Zotigo profile from it.
+export function usageRows(data: UsageActivity, group: UsageGroup): UsageRow[] {
+  if (group === "profile" && data.byProfile) {
+    const counts = new Map<string, number>();
+    const rows = data.byProfile.map(entry => {
+      const codex = entry.runtime === "codex";
+      const label = codex ? entry.model || t("usage.unknownModel")
+        : entry.profileName ? entry.displayName?.trim() || entry.profileName : t("usage.unassigned");
+      if (!codex) counts.set(label, (counts.get(label) ?? 0) + 1);
+      const key = JSON.stringify([group, entry.runtime, codex ? entry.model || "" : entry.profileName]);
+      return { ...entry, key, label, codex };
+    });
+    return rows.map(row => ({
+      ...row,
+      detail: row.profileName && row.profileName !== row.label && (counts.get(row.label) ?? 0) > 1 ? row.profileName : undefined,
+    }));
+  }
+  return data.byModel.map(entry => ({
+    ...entry, key: JSON.stringify(["model", entry.runtime, entry.model]),
+    label: entry.model || t("usage.unknownModel"), codex: entry.runtime === "codex",
+  }));
 }

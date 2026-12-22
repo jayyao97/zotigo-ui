@@ -15,8 +15,8 @@ export interface UsageSessionsQuery extends UsageQuery {
 }
 
 /**
- * cacheInput is the full input of models that reported any cache read, the
- * denominator of the cache hit rate; zero means the rate is unavailable.
+ * cacheInput is the cache hit-rate denominator. Profile rows use their own
+ * reads, other breakdowns use model-level reads. Zero means unavailable.
  */
 export interface UsageTotals {
   total: number;
@@ -31,11 +31,15 @@ export interface UsageTotals {
 export interface UsageDay extends UsageTotals { date: string }
 export interface UsageModel extends UsageTotals { model: string; runtime: string }
 
+export interface UsageProfile extends UsageTotals { profileName: string; displayName?: string; runtime: string; model?: string }
+
 export interface UsageActivity {
   trackingSince: string | null;
   range: UsageTotals;
   allTime: UsageTotals;
   byModel: UsageModel[];
+  /** Omitted by daemons predating per-call profile attribution. */
+  byProfile?: UsageProfile[];
   days: UsageDay[];
   peakDay: { date: string; total: number } | null;
   currentStreakDays: number;

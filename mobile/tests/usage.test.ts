@@ -19,12 +19,16 @@ function daemon(routes: (url: URL) => Response) {
 test("usage activity is parsed from the daemon response with the query in the URL", async () => {
   const { request, calls } = daemon(() => ok({
     usage_query_version: 1, tracking_since: "2026-11-20T01:00:00Z", range: totals(10), all_time: totals(20),
+    by_profile: [{ profile_name: "", runtime: "codex", model: "m", ...totals(10) }],
     by_model: [{ model: "m", runtime: "codex", ...totals(10) }], days: [{ date: "2026-11-20", ...totals(10) }],
     peak_day: { date: "2026-11-20", total: 10 }, current_streak_days: 1, longest_streak_days: 2,
   }));
   const result = await usageActivity(request, { timeZone: "Asia/Kathmandu", from: "2026-11-01", to: "2026-11-20", model: "m", channel: "only" });
   assert.ok(result.supported);
   assert.deepEqual(result.data.range, { total: 10, input: 5, cacheRead: 5, cacheWrite: 0, output: 0, cacheInput: 10, turns: 1 });
+  assert.equal(result.data.byProfile?.[0].profileName, "");
+  assert.equal(result.data.byProfile?.[0].runtime, "codex");
+  assert.equal(result.data.byProfile?.[0].model, "m");
   assert.equal(result.data.byModel[0].runtime, "codex");
   assert.equal(result.data.peakDay?.date, "2026-11-20");
   assert.equal(calls[0].pathname, "/usage/activity");
