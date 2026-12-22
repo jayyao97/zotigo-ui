@@ -1,3 +1,4 @@
+import { parseIndex } from "@zotigo/shared/attention";
 import type { MainQuery, MainRuntime, MainSettingsChange } from "@zotigo/shared/mainAgent";
 import { parseMainOverview, parseMainSettings, parseHandoffPreview } from "@zotigo/shared/mainAgentWire";
 import { expectRecord, expectString } from "@zotigo/shared/daemonValidation";
@@ -328,9 +329,9 @@ export class DaemonClient {
       signal,
       5000,
     );
-  itemWindow = (id: string, target: string, signal?: AbortSignal) =>
+  itemWindow = (id: string, target: string | number, signal?: AbortSignal) =>
     this.request<D.SessionItemsResponse>(
-      `/sessions/${enc(id)}/items/window?message_id=${enc(target)}`,
+      `/sessions/${enc(id)}/items/window?${typeof target === "number" ? "sequence=" + target : "message_id=" + enc(target)}`,
       "GET",
       undefined,
       signal,
@@ -470,7 +471,8 @@ export class DaemonClient {
     const data = expectRecord(await this.request("/main-agent", "POST"), "main agent");
     return expectString(data.session_id, "main session");
   };
-  mainOverview = async (query: MainQuery | { view: "attention" }, signal?: AbortSignal) => {
+  attention = async (query?: string, signal?: AbortSignal) => parseIndex(await this.request("/attention" + (query === undefined ? "" : "?q=" + enc(query)), "GET", undefined, signal));
+  mainOverview = async (query: import("@zotigo/shared/workLinks").WorkQuery | MainQuery | { view: "attention" }, signal?: AbortSignal) => {
     const params = new URLSearchParams({ ...query });
     const data = expectRecord(await this.request("/main-agent?" + params.toString(), "GET", undefined, signal), "main agent");
     if (data.view !== query.view) throw new Error(t("mobile.mainUnsupported"));

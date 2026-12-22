@@ -272,6 +272,7 @@ export interface DisplayContextCompaction {
 }
 
 export interface DisplayItem {
+  report?: import("./workLinks").Report;
   context_usage?: ZotigoSession["context_usage"];
   retry?: { request_id?: string; status?: "waiting" | "retrying" | "recovered" | "failed" | "canceled" | "context_recovery"; attempt: number; delay_ms: number };
   before_input_id?: string;

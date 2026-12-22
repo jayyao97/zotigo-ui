@@ -1,3 +1,4 @@
+import { parseIndex } from "../../shared/attention";
 import type { MainOverview, MainSettings } from "../../shared/mainAgent";
 import { parseMainOverview, parseMainSettings } from "../../shared/mainAgentWire";
 import { expectRecord, expectString } from "./validation";
@@ -22,8 +23,9 @@ export async function mainOverview(query?: unknown): Promise<MainOverview> {
   if (query == null) return parseMainOverview(await requestJSON("/main-agent"));
   const input = expectRecord(query, "date range");
   const view = expectString(input.view, "view");
-  if (view === "task" || view === "attention") {
+  if (view === "related" || view === "task" || view === "attention") {
     const params = new URLSearchParams({ view });
+    if (view === "related") params.set("session_id", expectString(input.session_id, "session"));
     if (view === "task") params.set("task_id", expectString(input.task, "task"));
     const data = expectRecord(await requestJSON("/main-agent?" + params), "main agent");
     if (data.view !== view) throw new Error("Unsupported Main Agent view");
@@ -34,4 +36,9 @@ export async function mainOverview(query?: unknown): Promise<MainOverview> {
   const data = expectRecord(await requestJSON("/main-agent?" + params), "main agent");
   if (data.view !== view) throw new Error("This daemon does not support dated Main Agent views");
   return parseMainOverview(data);
+}
+
+export async function attention(query?: unknown) {
+  const suffix = query == null ? "" : "?q=" + encodeURIComponent(expectString(query, "query"));
+  return parseIndex(await requestJSON("/attention" + suffix));
 }

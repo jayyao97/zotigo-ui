@@ -251,6 +251,12 @@ reported. A dash means unknown or unavailable. ≥ indicates a partial value.
 These counts overlap host usage. External runtimes and transport retries
 can limit coverage. The page does not estimate currency amounts.
 
+### Following a delegation
+
+Task reports and session updates have separate dated headings. Use **View original** for a cited message or **View conversation** for the exchange near completion. The preview reads stored text without opening the target conversation or acknowledging its unread messages. **Open session** takes you into the live conversation. A report with several sources can have several links. Older reports may only have a heading.
+
+A dispatch row records the submission status at that time. Select **View task** for the assignment, acceptance criteria and result. In an execution session, **Related tasks** shows up to 20 recent linked assignments on hosts advertising main_agent_links. One conversation can cover several tasks. An assignment can be older than the current version. Previewing it never reruns it. Links in assistant replies navigate only within the selected host.
+
 ## Workspace session order
 
 Drag a session onto another row to reorder it, or onto its workspace title to move it to the top. The sidebar shows the new order as soon as you drop it.
@@ -485,3 +491,13 @@ the app itself updates through its own distribution channel.
 On an iPad with a hardware keyboard, the mobile composer follows the same rules: Return sends, Shift-Return adds a line, and ⌘Return or Ctrl-Return sends in the other mode.
 
 The Feishu Channel connection settings on Desktop, Web and mobile accept a trusted COT hostname. Clear the field to use the default, `fsopen.bytedance.net`.
+
+## Pick up where you left off
+
+Open **Overview** in Main Agent. Desktop and Web show a collapsible section above the chat. On mobile, tap the overview row. Pick up where you left off shows a recent question near the saved position, when available. Tap it for the original exchange. Opening the full conversation changes your reply destination. Opening a preview keeps your draft and read state in place.
+
+* The bookmark beside a message lets you **Save for later** or **Set reading position**. An explicit position takes precedence over the automatically remembered one. Clear it to resume automatic tracking.
+* Activity has Recent, Unread, To do and Later. To do includes live approvals, blocking questions, explicitly saved messages and delivered task decisions. Approvals and questions must be answered in their original session. Handling a saved message or decision leaves its task and read state unchanged. The clock moves an item to Later for one hour. Bring it back at any time. These marks and positions are local to this client and host.
+* Type @ at the start of a word in an existing conversation. Pick a matching workspace session, task or message in loaded history. On Desktop use arrow keys and Tab. The reference is added to the editable draft. The label and identifier become part of the prompt when sent.
+* Describe several assignments together or use **Multiple assignments** to start a list. Give each item its own destination, constraints and desired report. The model decides how to split them and can ask for clarification. Check the individual receipts. An uncertain submission requires verification before retrying. The retry control prepares an editable request for just that failed call. It never resubmits the batch.
+* While reading earlier messages or drafting a reply, tap the new updates count to return to the latest reports. Overview shows a bounded sample of recent changes. Open Activity for older unread conversations.

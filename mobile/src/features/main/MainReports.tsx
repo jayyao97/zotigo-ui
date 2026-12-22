@@ -1,3 +1,5 @@
+import { WorkPreview } from "../conversation/WorkPreview";
+import type { Source } from "@zotigo/shared/workLinks";
 import { useCallback, useMemo, useState } from "react";
 import { FlatList, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
@@ -54,6 +56,7 @@ const taskIcons = { attention: CircleAlert, progress: Clock, results: ClipboardL
 
 function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; toggle: () => void }) {
   const nav = useNavigation<NativeStackNavigationProp<Routes>>();
+  const [source,setSource] = useState<Source>();
   const current = card.current;
   const locale = useLocale();
   const event = taskHighlight(card);
@@ -80,10 +83,16 @@ function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; t
         {!!item.handoff && <Text selectable style={styles.text}>{item.handoff}</Text>}
         {item.state === "recorded" && item.error === "policy" ? <Notice text={t("main.policyRecorded")} />
           : !!item.error && <Notice error text={item.error} />}
+        {item.target && !!(item.followup || item.targetSequence) && <Action secondary label={t(item.followup ? "work.original" : "work.context")}
+          onPress={() => setSource({session:item.target!,sequence:item.followup?.sequence,through:item.targetSequence})}/>}
         {!!item.target && <Action block label={t("main.openTarget", { title: item.title })}
           onPress={() => nav.navigate("Conversation", { id: item.target!, title: item.title })} />}
       </View>)}
     </View>}
+    {source && <WorkPreview to={source} close={() => setSource(undefined)} show={to => {
+      setSource(undefined);
+      if ("session" in to) nav.navigate("Conversation",{id:to.session,title});
+    }}/>}
   </ListGroup>;
 }
 

@@ -13,7 +13,7 @@ import Search from "lucide-react-native/icons/search";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
 import { emitConversationHeaderAction } from "./features/conversation/headerActions";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CommonActions,
   DarkTheme,
@@ -33,7 +33,7 @@ import { StatusBar } from "expo-status-bar";
 import type { DaemonClient } from "./core/client";
 import type { Routes } from "./navigation";
 import { DaemonContext, DetailPaneInsetContext, MainLaunchContext } from "./platform/context";
-import { AlwaysVisibleContext } from "./platform/visibility";
+import { AlwaysVisibleContext, SidebarPreviewContext } from "./platform/visibility";
 import { DeviceSwitchContext, useDeviceSwitchRoot } from "./platform/useDeviceSwitch";
 import { IconButton, Action, EmptyState, colors } from "./components/ui";
 import { HostPicker } from "./components/HostPicker";
@@ -190,6 +190,11 @@ function SidebarContent({
     </>
   );
 }
+function SidebarPreviewProvider({ children }: { children: ReactNode }) {
+  const state = useState(false);
+  return <SidebarPreviewContext.Provider value={state}>{children}</SidebarPreviewContext.Provider>;
+}
+
 export default function App() {
   useEffect(() => { void initializeLanguage().catch(() => {}); }, []);
   useLocale();
@@ -247,6 +252,7 @@ export default function App() {
           onStateChange={state => { if (state && state.index > 0) launch.current = null; }}
           theme={theme}
         >
+          <SidebarPreviewProvider>
           <Stack.Navigator
             layout={({ children, state, descriptors }) => (
               <View style={{ flex: 1, backgroundColor: colors.background, overflow: "hidden" }}
@@ -529,6 +535,7 @@ export default function App() {
               options={{ title: t("updates.title") }}
             />
           </Stack.Navigator>
+          </SidebarPreviewProvider>
         </NavigationContainer>
       </DaemonContext.Provider>
       </MainLaunchContext.Provider>

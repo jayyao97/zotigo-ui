@@ -1,3 +1,4 @@
+import {SaveMark} from "../features/conversation/Attention";
 import { codexActivity, type CodexActivity } from "@zotigo/shared/codexActivity";
 import Globe from "lucide-react-native/icons/globe";
 import Search from "lucide-react-native/icons/search";
@@ -318,6 +319,7 @@ export const MessageCard = memo(function MessageCard({
   onSelecting,
   highlight,
   onLocateMessage,
+  onWork,
   interactionPending,
   onSubagent,
   subagentDisabled,
@@ -327,6 +329,7 @@ export const MessageCard = memo(function MessageCard({
   item: DisplayItem;
   interactionPending?: boolean;
   highlight?: string;
+  onWork?: (to: import("@zotigo/shared/workLinks").WorkLink) => void;
   onLocateMessage?: (id: string) => void;
   sessionId: string;
   openFile: (path: string) => void;
@@ -342,7 +345,7 @@ export const MessageCard = memo(function MessageCard({
   useLocale();
   const client = useDaemon();
   const [copied, setCopied] = useState(false);
-  const link = markdownLinkHandler(openFile, onLocateMessage);
+  const link = markdownLinkHandler(openFile, onLocateMessage, onWork);
 
   // Accepted steering that the turn has not taken yet is still the user's
   // message, as on Desktop: a bubble marked pending, not a model answer.
@@ -461,6 +464,7 @@ export const MessageCard = memo(function MessageCard({
                 {timestamp.label}
               </Text>
             )}
+            {!!onWork&&!live&&!!userText&&item.sequence>0&&<SaveMark session={sessionId} item={item}/>}
             {!!userText && (
               <IconButton
                 icon={copied ? Check : Copy}
@@ -632,6 +636,7 @@ export const MessageCard = memo(function MessageCard({
                 .catch((e) => Alert.alert(t("mobile.copyFailed"), errorText(e)))
             }
           />
+          {!!onWork&&item.sequence>0&&<SaveMark session={sessionId} item={item}/>}
           <IconButton
             icon={GitBranch}
             label={t("conversationTimeline.forkFromThisTurn")}

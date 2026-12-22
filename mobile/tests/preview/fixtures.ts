@@ -388,7 +388,7 @@ function makeHost(work: boolean): HostState {
   const ages = [0, 5, 25, 3 * 60, 26 * 60, 3 * 24 * 60];
   const homes = ["workspace-main", "workspace-main", "workspace-review", "workspace-main", undefined, "workspace-review"];
   for (let i = 0; i < 14; i++) {
-    const id = !work && i === 13 ? "sess_main_agent" : i ? `session-${i}` : "session-shared";
+    const id = !work && i === 13 ? "sess_main_agent" : !work && i === 12 ? "sess_release" : i ? `session-${i}` : "session-shared";
     const activityAt = new Date(Date.now() - (ages[i] ?? (i + 3) * 24 * 60) * 60_000).toISOString();
     sessions.set(id, {
       runtime: {
@@ -522,6 +522,13 @@ function makeHost(work: boolean): HostState {
     });
   }
   if (!work) {
+    const release = sessions.get("sess_release")!;
+    release.title = "Check iPad navigation";
+    release.items = [
+      display(1,"user_message",{content:[{type:"text",text:"Check that split view keeps the selected conversation."}]}),
+      display(2,"assistant_message",{content:[{type:"text",text:"The selected conversation and draft survived both rotations."}]}),
+      display(3,"turn_completed",{turn:{id:"rotate"}}),
+    ];
     const assistant = sessions.get("sess_main_agent")!;
     projects.push({ id: "main-project", name: "Main Agent", created_at: now, updated_at: now, sources: [] });
     workspaces.push({ id: "main-workspace", project_id: "main-project", title: "Main Agent",
@@ -532,9 +539,9 @@ function makeHost(work: boolean): HostState {
     assistant.items = [
       display(1, "user_message", { content: [{ type: "text", text: "What is left for this release?" }] }),
       display(2, "turn_started", { turn: { id: "release" } }),
-      display(3, "assistant_message", { content: [{ type: "text", text: "The iPad split view needs one more check. I’ll track the test log and follow up when it arrives." }] }),
+      display(3, "assistant_message", { content: [{ type: "text", text: "The [iPad split view](#session-sess_release) needs one more check. I’ll track the test log and follow up when it arrives." }] }),
       display(4, "turn_completed", { turn: { id: "release" } }),
-      display(5, "assistant_message", { id: "main_report_preview", content: [{ type: "text", text: "The iPad split view passed the navigation checks." }] }),
+      display(5, "assistant_message", { id: "main_report_preview", report:{kind:"task",title:"Check iPad navigation",task_id:"task_release",version:1,sources:[{session:"sess_release",sequence:2}]}, content: [{ type: "text", text: "The iPad split view passed the navigation checks." }] }),
     ];
   }
   return {
@@ -799,7 +806,8 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     return failure("Fixture: daemon token is invalid.", 401, "unauthorized");
   if (path === "/health")
     return envelope({ status: "ok", protocol_version: "1", features: key === "work" ? [] :
-      ["main_agent_settings", "session_runtime_switch", "runtime_handoff_choice", ...(host.main.enabled ? ["main_agent"] : [])] });
+      ["attention","main_agent_settings", "session_runtime_switch", "runtime_handoff_choice", ...(host.main.enabled ? ["main_agent","main_agent_links"] : [])] });
+  if(path==="/attention")return envelope({links:[{session:"sess_release",title:"Check iPad navigation",through:3,unread:true},{task:"task_release",title:"Check split view"}],pending:[{kind:"input",session:"sess_release",sequence:4,title:"Review release notes"}]});
   if (key === "home" && path === "/main-agent/settings") {
     if (method === "PATCH") {
       if (body.switch_runtime) {
@@ -826,6 +834,11 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     if (method === "POST") return envelope({ session_id: "sess_main_agent" });
     const view = url.searchParams.get("view");
     const stamp = new Date().toISOString();
+    if (view === "related" || view === "task") {
+      const matched = url.searchParams.get("session_id") === "sess_release" || url.searchParams.get("task_id") === "task_release";
+      return envelope({view,turns:[],tasks:matched ? {task_release:[{id:"task_release",version:1,goal:"Check iPad navigation",source_turn:"release",state:"active",created_at:stamp,acceptance:"Keep the conversation and draft on rotation."}]} : {},
+        events:matched ? [{id:"event",title:"Check iPad navigation",target:"sess_release",review:{task_id:"task_release",version:1,created_at:stamp,state:"reviewed",verdict:"verified",target_sequence:3,calls:1,retries:0}}] : []});
+    }
     if ((url.searchParams.get("until") ?? stamp) < stamp) return envelope({ view, events: [], turns: [] });
     const usage = { input_tokens: 2100, output_tokens: 780, total_tokens: 2880, reasoning_tokens: 417 };
     if (view === "usage") return envelope({ view, events: [], context_runs: [
@@ -1405,7 +1418,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     }
     if (action === "items/window") {
       const index = session.items.findIndex(
-        (item) => item.id === url.searchParams.get("message_id"),
+        (item) => item.id === url.searchParams.get("message_id") || String(item.sequence) === url.searchParams.get("sequence"),
       );
       if (index < 0) return failure("Message missing", 404);
       return envelope({

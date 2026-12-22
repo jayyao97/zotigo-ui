@@ -1,0 +1,369 @@
+import { createContext, useState, useMemo, useSyncExternalStore, useEffect, useContext } from "react";
+import { Bookmark, X, Check, Clock, BookmarkCheck, Undo2 } from "lucide-react";
+import {
+  resumeText,
+  isText,
+  Personal,
+  caption,
+  anchor,
+  localKey,
+  inbox,
+  emptyIndex,
+  filters,
+  insertMention,
+  mentionQuery,
+  references,
+  dueTime,
+  type Filter,
+  type Entry,
+} from "../../shared/attention";
+import { t } from "../../shared/i18n";
+import type { ClientApi } from "../../shared/clientTypes";
+import type { DisplayItem } from "../../shared/zotigod";
+import type { WorkLink } from "../../shared/workLinks";
+
+export function useDesk(client: ClientApi, scope: string, active: boolean, enabled: boolean) {
+  const key = localKey(scope);
+  const personal = useMemo(
+    () =>
+      new Personal(
+        {
+          get: async (k) => localStorage.getItem(k),
+          set: async (k, v) => localStorage.setItem(k, v),
+          exclusive: async (name, write) => {
+            if (navigator.locks) await navigator.locks.request(name, write);
+            else await write();
+          },
+        },
+        key,
+      ),
+    [key],
+  );
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === key || event.key === null) void personal.reload();
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [personal, key]);
+  const marks = useSyncExternalStore(personal.subscribe, personal.snapshot);
+  const [index, set] = useState(emptyIndex),
+    [error, fail] = useState(false),
+    [now, tick] = useState(Date.now);
+  useEffect(() => {
+    if (!active) return;
+    let live = true,
+      pending = false;
+    const refresh = async () => {
+      if (pending) return;
+      tick(Date.now());
+      if (!enabled) return;
+      pending = true;
+      try {
+        const data = await client.attention();
+        if (live) {
+          set(data);
+          fail(false);
+        }
+      } catch {
+        if (live) fail(true);
+      } finally {
+        pending = false;
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [client, active, enabled]);
+  const agenda = inbox(index, marks, now);
+  const link = agenda.resume?.to;
+  const [excerpt, setExcerpt] = useState("");
+  const id = link && "session" in link ? link.session : "";
+  const seq = link && "session" in link ? link.sequence : undefined;
+  useEffect(() => {
+    setExcerpt("");
+    if (!active || !id || !seq) return;
+    let live = true;
+    const timer = setTimeout(
+      () =>
+        void client.getSessionItemWindow(id, seq).then(
+          (d) => {
+            if (live) setExcerpt(resumeText(d.items, seq));
+          },
+          () => {},
+        ),
+      200,
+    );
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [client, id, seq, active]);
+  return { personal, marks, index, error, excerpt, ...agenda };
+}
+type Desk = ReturnType<typeof useDesk>;
+export const Marker = createContext<{ desk: Desk; retry: (id: string) => void } | null>(null);
+export function Mark({ session, item }: { session: string; item: DisplayItem }) {
+  const [open, set] = useState(false);
+  const context = useContext(Marker);
+  if (!context || !isText(item)) return null;
+  const { marks, personal } = context.desk;
+  const key = anchor({ session, sequence: item.sequence });
+  const saved = !!marks.pins[key],
+    point = marks.resume === key;
+  const Icon = saved || point ? BookmarkCheck : Bookmark;
+  return (
+    <span
+      className="desk-mark"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) set(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") set(false);
+      }}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={t("desk.bookmark")}
+        title={t("desk.bookmark")}
+        onClick={() => set(!open)}
+      >
+        <Icon size={15} />
+      </button>
+      {open && (
+        <span>
+          <button
+            onClick={() => {
+              void personal.change(saved ? "done" : "save", key);
+              set(false);
+            }}
+          >
+            {t(saved ? "desk.done" : "desk.save")}
+          </button>
+          <button
+            onClick={() => {
+              void personal.change(point ? "clear" : "resume", key);
+              set(false);
+            }}
+          >
+            {t(point ? "desk.clear" : "desk.point")}
+          </button>
+        </span>
+      )}
+    </span>
+  );
+}
+type Show = (link: WorkLink) => void;
+function Line({ e, desk, show }: { e: Entry; desk: Desk; show: Show }) {
+  const later = !!dueTime(e);
+  return (
+    <div className="desk-line">
+      <button className="desk-title" title={e.title} onClick={() => show(e.to)}>
+        <small>
+          {caption(e)} {e.kind === "resume" && desk.excerpt ? e.title : dueTime(e)}
+        </small>
+        <span>{(e.kind === "resume" && desk.excerpt) || e.title}</span>
+      </button>
+      {e.kind === "resume"
+        ? desk.marks.resume && (
+            <button
+              aria-label={t("desk.clear")}
+              title={t("desk.clear")}
+              onClick={() => void desk.personal.change("clear", e.key)}
+            >
+              <X size={15} />
+            </button>
+          )
+        : e.kind !== "change" && (
+            <>
+              <button
+                aria-label={t(later ? "desk.now" : "desk.hour")}
+                title={t(later ? "desk.now" : "desk.hour")}
+                onClick={() => void desk.personal.change(later ? "now" : "later", e.key)}
+              >
+                {later ? <Undo2 size={15} /> : <Clock size={15} />}
+              </button>
+              {(e.kind === "saved" || e.kind === "decision") && (
+                <button
+                  aria-label={t("desk.done")}
+                  title={t("desk.done")}
+                  onClick={() => void desk.personal.change("done", e.key)}
+                >
+                  <Check size={15} />
+                </button>
+              )}
+            </>
+          )}
+    </div>
+  );
+}
+export function ActivityDesk({
+  desk,
+  filter,
+  set,
+  show,
+}: {
+  desk: Desk;
+  filter: Filter;
+  set: (v: Filter) => void;
+  show: Show;
+}) {
+  const entries = filter === "later" ? desk.later : desk.due;
+  return (
+    <div className="desk">
+      <div className="desk-tabs">
+        {filters.map((f) => (
+          <button key={f} aria-pressed={filter === f} onClick={() => set(f)}>
+            {t(`desk.${f}`)}
+            {f === "due" && desk.due.length ? " " + desk.due.length : ""}
+          </button>
+        ))}
+      </div>
+      {(filter === "due" || filter === "later") && (
+        <>
+          <small>{t(desk.personal.failed ? "desk.failed" : desk.error ? "desk.error" : desk.index.partial ? "desk.partial" : "desk.device")}</small>
+          {!entries.length && <p>{t("desk.empty")}</p>}
+          {entries.map((e) => (
+            <Line key={e.key} {...{ e, desk, show }} />
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+export function Overview({
+  desk,
+  show,
+  all,
+  batch,
+}: {
+  desk: Desk;
+  show: Show;
+  all: (f: Filter) => void;
+  batch: () => void;
+}) {
+  const [open, set] = useState(true);
+  return (
+    <div className="desk overview">
+      <div className="desk-top">
+        <button aria-expanded={open} onClick={() => set(!open)}>
+          {open ? "⌄" : "›"} {t("desk.today")} · {t("desk.due")} {desk.due.length}
+        </button>
+        <button onClick={batch}>{t("desk.batch")}</button>
+      </div>
+      {open && (
+        <>
+          {(desk.error || desk.personal.failed || desk.index.partial) && (
+            <small>{t(desk.error ? "desk.error" : desk.personal.failed ? "desk.failed" : "desk.partial")}</small>
+          )}
+          <div className="desk-grid">
+            {desk.resume && <Line e={desk.resume} desk={desk} show={show} />}
+            {desk.due.slice(0, 2).map((e) => (
+              <Line key={e.key} {...{ e, desk, show }} />
+            ))}
+            {desk.index.changes.slice(0, 2).map((e) => (
+              <Line key={e.key} {...{ e, desk, show }} />
+            ))}
+          </div>
+          <div className="desk-more">
+            <button onClick={() => all("due")}>
+              {t("desk.all")} · {t("desk.due")}
+            </button>
+            <button onClick={() => all("unread")}>{t("desk.changes")} ↗</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+export function Mentions({
+  client,
+  prompt,
+  caret,
+  items,
+  id,
+  onChange,
+}: {
+  client: ClientApi;
+  prompt: string;
+  caret: number;
+  items: DisplayItem[];
+  id: string;
+  onChange: (text: string, caret: number) => void;
+}) {
+  const m = mentionQuery(prompt, caret);
+  const [index, set] = useState(emptyIndex);
+  const [highlight, select] = useState<string>();
+  const [dismissed, dismiss] = useState(false);
+  useEffect(() => dismiss(false), [prompt, caret]);
+  const term = dismissed ? undefined : m?.query;
+  useEffect(() => {
+    set(emptyIndex);
+    select(undefined);
+    if (term === undefined) return;
+    let live = true;
+    const timer = setTimeout(
+      () =>
+        void client.attention(term.trim()).then(
+          (v) => {
+            if (live) set(v);
+          },
+          () => {},
+        ),
+      180,
+    );
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [term, client]);
+  const results = m && !dismissed ? references(index.links, id, items, m.query) : [];
+  // Session/task results can arrive after the user highlighted a local message.
+  const selected = Math.max(0, results.findIndex(e => e.key === highlight));
+  function choose(e: Entry) {
+    if (!m) return;
+    const next = insertMention(prompt, m, e);
+    onChange(next.text, next.caret);
+  }
+  useEffect(() => {
+    if (!results.length) return;
+    function keys(e: KeyboardEvent) {
+      if (e.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey ||
+          !(e.target instanceof Element) || !e.target.closest("form.composer [contenteditable=true], form.composer textarea")) return;
+      if (e.key === "Escape") {
+        dismiss(true);
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        select(results[(selected + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length].key);
+      } else if (e.key === "Tab" && results[selected]) choose(results[selected]);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    document.addEventListener("keydown", keys, true);
+    return () => document.removeEventListener("keydown", keys, true);
+  });
+  if (!results.length) return null;
+  return (
+    <div className="desk desk-mentions" aria-label={t("desk.mention")}>
+      {results.map((e, i) => (
+        <button
+          type="button"
+          key={e.key}
+          aria-pressed={i === selected}
+          onMouseDown={(v) => v.preventDefault()}
+          onClick={() => choose(e)}
+        >
+          <small>{caption(e)}</small> {e.title}
+        </button>
+      ))}
+    </div>
+  );
+}

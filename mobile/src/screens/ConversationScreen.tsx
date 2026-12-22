@@ -1,6 +1,12 @@
 import type { ProfilesResponse } from "@zotigo/shared/zotigod";
-import { runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
 import { profileLabel } from "@zotigo/shared/modelSettings";
+import { SidebarPreviewContext } from "../platform/visibility";
+import { DeskHome, Mentions, personalFor } from "../features/conversation/Attention";
+import { taskRefreshSequence } from "@zotigo/shared/workLinks";
+import { anchor, lastPoint, incoming, isText, retryDraft } from "@zotigo/shared/attention";
+import type { WorkLink } from "@zotigo/shared/workLinks";
+import { DispatchLinks, ReportHeading, ReportLinks, RelatedTasks } from "../features/conversation/WorkLinks";
+import { mainSessionId, runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
 import { interactionState } from "@zotigo/shared/interactionState";
 import { t } from "@zotigo/shared/i18n/index";
 import { maxMessageImageCount } from "@zotigo/shared/messageImages";
@@ -21,7 +27,7 @@ import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Square from "lucide-react-native/icons/square";
 import Terminal from "lucide-react-native/icons/terminal";
 import X from "lucide-react-native/icons/x";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, AppState, FlatList, Keyboard, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderHeight } from "@react-navigation/elements";
@@ -201,6 +207,19 @@ function ConversationContent() {
       setDisclosures((previous) => retainExpandedTimelineGroups(rows.current, previous)),
   });
   const { following, leaveLatest } = scroll;
+  const [workStack, setWorkStack] = useState<WorkLink[]>([]);
+  const [listOpen, setListOpen] = useState(false);
+  const [sidebarPreview] = useContext(SidebarPreviewContext);
+  const covered = sidebarPreview || listOpen || workStack.length > 0;
+  const draft = busy && sendCanLeave ? emptyDraft() : saved.draft;
+  const hasDraft =
+    !!draft.text.trim() ||
+    !!draft.images.length ||
+    !!draft.files?.length ||
+    !!draft.references?.length;
+  const occupied = hasDraft || !!draft.text || !!draft.skills.length || !!saved.attempt;
+  const [updates, setUpdates] = useState(0);
+  const seen = useRef<number | null>(null);
   const [history, setHistory] = useState<{
     target?: string;
     excerpt?: string;
@@ -210,6 +229,23 @@ function ConversationContent() {
     text: string;
     messageId: string;
   }>();
+  const reading = !history && !covered && !optionPane && !selection && !attachmentMenu;
+  const sequence = state.items.at(-1)?.sequence ?? 0;
+  const incomingReports = id === mainSessionId && seen.current !== null && sequence > seen.current
+    ? incoming(state.items, seen.current) : 0;
+  // Freeze before scroll correction or read receipts can consume an unseen report.
+  const deferReport = !!incomingReports && (!following || occupied || !reading || !focused.current);
+  useLayoutEffect(() => {
+    if (id !== mainSessionId || !sequence || sequence <= (seen.current ?? 0)) return;
+    if (deferReport) {
+      leaveLatest();
+      setUpdates(n => n + incomingReports);
+    }
+    seen.current = sequence;
+  }, [sequence, id, deferReport, incomingReports, leaveLatest]);
+  useEffect(() => {
+    if (following) setUpdates(0);
+  }, [following]);
   const readTracking = useMemo(
     () => ({
       manual: undefined as number | undefined,
@@ -244,10 +280,7 @@ function ConversationContent() {
         focused.current &&
           AppState.currentState === "active" &&
           following &&
-          !history &&
-          !optionPane &&
-          !selection &&
-          !attachmentMenu &&
+          reading && !deferReport &&
           state.status === "connected" &&
           !state.error,
       )
@@ -264,10 +297,8 @@ function ConversationContent() {
     state.status,
     state.error,
     following,
-    history,
-    optionPane,
-    selection,
-    attachmentMenu,
+    reading,
+    deferReport,
     readTracking,
   ]);
   useFocusEffect(
@@ -294,7 +325,12 @@ function ConversationContent() {
       };
     }, [timeline]),
   );
-  const draft = busy && sendCanLeave ? emptyDraft() : saved.draft;
+  const personal = personalFor(client);
+  useEffect(() => {
+    if (!following || !focused.current || !reading || deferReport || state.status !== "connected") return;
+    const point = lastPoint(id, state.items);
+    if (point) void personal.change("follow", anchor(point));
+  }, [id, state.items, following, reading, deferReport, state.status, personal]);
   const selectText = useCallback(
     (value: {
       action: "reference" | "translate";
@@ -394,6 +430,16 @@ function ConversationContent() {
     () => (scroll.inverted ? [...data].reverse() : data),
     [data, scroll.inverted],
   );
+  const tracking = useRef({ following, id, personal, reading });
+  tracking.current = { following, id, personal, reading };
+  const visibleReading = useCallback(({ viewableItems }: { viewableItems: { item: TimelineRow }[] }) => {
+    const current = tracking.current;
+    if (current.following || !current.reading || !focused.current) return;
+    const entries = viewableItems.flatMap(({ item }) =>
+      item.kind === "item" && isText(item.item) ? [item.item.sequence] : [],
+    );
+    if (entries.length) void current.personal.change("last", anchor({ session: current.id, sequence: Math.min(...entries) }));
+  }, []);
   const turnActions = useMemo(
     () => sessionTurnActions(durable),
     [durable],
@@ -420,8 +466,39 @@ function ConversationContent() {
       nav.navigate("Files", { path, sessionId: id, open: true }),
     [nav, id],
   );
+  const closeWork = useCallback(() => {
+    setWorkStack([]);
+    setListOpen(false);
+  }, []);
+  const showWork = useCallback((to: WorkLink) => {
+    if ("session" in to && !to.sequence && !to.through) {
+      closeWork();
+      if (to.session !== id) nav.push("Conversation",{id:to.session, title:to.session === mainSessionId ? t("main.name") : t("work.open"),main:to.session === mainSessionId});
+    } else setWorkStack(stack => [...stack,to]);
+  }, [nav, id, closeWork]);
+  const sheet = {
+    listOpen,
+    openList: () => setListOpen(true),
+    to: workStack.at(-1),
+    anchor: composerAnchor,
+    show: showWork,
+    close: closeWork,
+    back: workStack.length > 1 || listOpen ? () => setWorkStack(stack => stack.slice(0, -1)) : undefined,
+  };
+  const canEdit = composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
+  const fill = useCallback((text: string) => {
+    if (!canEdit || occupied) {
+      Alert.alert(t("desk.draft"));
+      return;
+    }
+    update({ text });
+    setCaret(text.length);
+  }, [occupied, update, canEdit]);
+
   const renderItem = useCallback(
     ({ item: row }: { item: TimelineRow }) => {
+      if(row.kind==="issue")return id===mainSessionId?<View><Notice text={t("desk.issue")+" · "+row.error}/><Action secondary label={t("desk.retry")} onPress={()=>fill(retryDraft(row.call))}/></View>:null;
+      if (row.kind === "dispatch") return <DispatchLinks show={showWork} rows={row.rows}/>;
       if (row.kind === "activity")
         return (
           <Pressable
@@ -467,7 +544,10 @@ function ConversationContent() {
           />
         );
       return (
+        <>
+        <ReportHeading item={item} id={id}/>
         <MessageCard
+          onWork={showWork}
           sessionId={id}
           interactionPending={item.interaction ? interactionState(item, state.items, state.status === "connected", pending.interactions) : undefined}
           item={item}
@@ -484,10 +564,14 @@ function ConversationContent() {
           onLocateMessage={(target) => setHistory({ target })}
           onSelecting={leaveLatest}
         />
+        <ReportLinks item={item} id={id} show={showWork}/>
+        </>
       );
     },
     [
       id,
+      showWork,
+      fill,
       openFile,
       previewIds,
       turnActions,
@@ -534,16 +618,10 @@ function ConversationContent() {
     [profileTitle || state.session?.model, state.session?.reasoning_effort]
       .filter(Boolean)
       .join(" · ") || t("mobile.modelAndReasoning");
-  const canEdit = composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
   const canSend = canEdit && !switching;
   const attachmentsDisabled = !canSend || !!saved.attempt ||
     draft.images.length + (draft.files?.length ?? 0) >= maxMessageImageCount;
   const skillReturn = useRef<(() => boolean) | undefined>(undefined);
-  const hasDraft =
-    !!draft.text.trim() ||
-    !!draft.images.length ||
-    !!draft.files?.length ||
-    !!draft.references?.length;
   const historyLoader = (
     <View style={{ minHeight: 32, alignItems: "center", justifyContent: "center" }}>
       {state.loadingOlder ? <Loading /> : state.more && state.status !== "loading" && (
@@ -603,6 +681,9 @@ function ConversationContent() {
       ]}
       keyboardVerticalOffset={header}
     >
+      {id === mainSessionId
+        ? <DeskHome sheet={sheet} hidden={keyboardVisible} batch={() => fill(t("desk.template") + "\n1. \n2. ")} />
+        : <RelatedTasks revision={taskRefreshSequence(state.items)} key={id} id={id} sheet={sheet} />}
       {(connectingNotice || !!state.error || !!error) && (
         <View style={{ paddingHorizontal: 16, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
           {/* The dot marks transport state only; action errors are plain text. */}
@@ -633,6 +714,7 @@ function ConversationContent() {
       <FlatList
         style={{ flex: 1 }}
         data={listData}
+        onViewableItemsChanged={visibleReading}
         renderItem={renderItem}
         keyExtractor={(item) => item.key}
         // Opening a conversation creates a native text view per paragraph;
@@ -658,7 +740,7 @@ function ConversationContent() {
         ListHeaderComponent={scroll.inverted ? requestsView : historyLoader}
         ListFooterComponent={scroll.inverted ? historyLoader : requestsView}
       />
-      {scroll.showJump && (
+      {scroll.showJump && !updates && (
         <View pointerEvents="box-none" style={{ position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center" }}>
           <View style={{ borderRadius: 22, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border }}>
           <IconButton
@@ -774,6 +856,8 @@ function ConversationContent() {
             update({ files: draft.files?.filter((_, i) => i !== index) })
           }
         />
+        {updates>0&&<Action secondary label={t("desk.new",{count:updates})} onPress={()=>{setUpdates(0);scroll.scrollToLatest()}}/>}
+        {canEdit&&!saved.attempt&&<Mentions id={id} items={state.items} text={draft.text} caret={caret} change={(text,next)=>{update({text});setCaret(next)}}/>}
         <ComposerSkills
           returnKey={skillReturn}
           text={draft.text}

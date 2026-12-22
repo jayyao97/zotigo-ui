@@ -52,6 +52,7 @@ export function createClientApi(transport: ClientTransport): ClientApi {
     getDaemonConfig: () => invoke("daemon:get-config"),
     mainSettings: change => invoke("main-agent:settings", change),
     openMainAgent: () => invoke("main-agent:open"),
+    attention: query => invoke("sessions:attention", query),
     mainOverview: query => invoke("main-agent:overview", query),
     getDaemonFeatures: () => invoke("daemon:get-features"),
     getProfiles: (workingDirectory, scope, hostId) => invoke("daemon:get-profiles", workingDirectory, scope, hostId),

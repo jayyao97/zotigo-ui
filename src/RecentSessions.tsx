@@ -5,8 +5,8 @@ import { localDateKey, recentConversationGroups, type RecentConversation, type R
 import { t } from "../shared/i18n";
 import { useLocale } from "./i18n";
 
-export function RecentSessions({ state, sessions, workingIds, renderItem, onSearch, more, onMore, error }: {
-  state: DesktopState; sessions: ZotigoSession[]; workingIds: ReadonlySet<string>; renderItem(entry: RecentConversation): ReactNode; onSearch(): void; more?: {unread: boolean; recent: boolean}; onMore?(key: string): void; error?: string;
+export function RecentSessions({ onlyUnread, state, sessions, workingIds, renderItem, onSearch, more, onMore, error }: {
+  onlyUnread?:boolean; state: DesktopState; sessions: ZotigoSession[]; workingIds: ReadonlySet<string>; renderItem(entry: RecentConversation): ReactNode; onSearch(): void; more?: {unread: boolean; recent: boolean}; onMore?(key: string): void; error?: string;
 }) {
   const locale = useLocale();
   const [now, setNow] = useState(Date.now);
@@ -16,7 +16,7 @@ export function RecentSessions({ state, sessions, workingIds, renderItem, onSear
     window.addEventListener("focus", refresh);
     return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, []);
-  const groups = useMemo(() => recentConversationGroups(state, sessions, now, workingIds), [state, sessions, now, workingIds]);
+  const groups = useMemo(() => recentConversationGroups(state, sessions, now, workingIds).filter(g=>!onlyUnread||g.key==="unread"), [onlyUnread,state, sessions, now, workingIds]);
   const [dateLimit, setDateLimit] = useState(20);
   const visibleDatesHaveMore = groups.some(group => group.key !== "unread" && group.entries.length > dateLimit);
   const today = localDateKey(now);
@@ -25,7 +25,7 @@ export function RecentSessions({ state, sessions, workingIds, renderItem, onSear
   return <div className="recent-session-navigation" aria-label={t("recentSessions.title")}>
     {groups.map(group => <RecentGroup key={group.key} group={group} title={heading(group)} renderItem={renderItem}
       dateLimit={group.key === "unread" ? undefined : dateLimit} more={group.key === "unread" && more?.unread} onMore={() => onMore?.(group.key)} />)}
-    {(more?.recent || visibleDatesHaveMore) && <button type="button" className="recent-session-more" onClick={() => {
+    {!onlyUnread && (more?.recent || visibleDatesHaveMore) && <button type="button" className="recent-session-more" onClick={() => {
       if (more?.recent) onMore?.("recent");
       setDateLimit(limit => limit + 20);
     }}>{t("recentSessions.moreRecent")}</button>}
