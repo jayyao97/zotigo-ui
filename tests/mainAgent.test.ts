@@ -323,3 +323,11 @@ test("only supported daemons get Codex choices and each slot sends one explicit 
   assert.deepEqual(forward.options[1].change, { switch_runtime: current });
   assert.throws(() => parseMainSettings({ ...data, initial_codex: { model: "astra" } }));
 });
+
+test("related task totals and session-specific status survive wire validation", () => {
+  const row = {id:"task_a", version:3, created_at:"2026-01-01", source_turn:"t", state:"active", goal:"Check"};
+  const parsed = parseMainOverview({events:[],related_total:31,tasks:{task_a:[{...row,related_status:"verified"}]}});
+  assert.equal(parsed.relatedTotal, 31);
+  assert.equal(parsed.tasks?.task_a[0].relatedStatus, "verified");
+  assert.equal(parseMainOverview({events:[],tasks:{task_a:[row]}}).relatedTotal, undefined);
+});

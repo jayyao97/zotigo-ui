@@ -21,13 +21,25 @@ test("timeline puts actions under completed answers and hides them on active pro
     { id: "4", sequence: 4, type: "turn_started", turn: { id: "b" }, created_at: "2026-01-01T00:00:02Z" },
     { id: "5", sequence: 5, type: "assistant_message", content: [{ type: "text", text: "Working" }], created_at: "2026-01-01T00:00:02Z" },
   ];
-  const render = (items: DisplayItem[]) => renderToStaticMarkup(<SessionTimeline
-    binding={{ conversation_id: "s", daemon_session_id: "s", created_at: "2026-01-01T00:00:00Z" }}
+  const render = (items: DisplayItem[], id = "s") => renderToStaticMarkup(<SessionTimeline
+    binding={{ conversation_id: "s", daemon_session_id: id, created_at: "2026-01-01T00:00:00Z" }}
     session={{ id: "s", state: "running", live: true, working: true, created_at: "2026-01-01T00:00:00Z" }}
     items={items} itemsAuthoritative itemsLoading={false} itemsError={null} message={null} daemonUrl="http://127.0.0.1:18766"
     streamingItemIds={new Set()} smoothStreaming={false} submittingApprovalIds={new Set()} onSubmitApproval={async () => {}}
     submittingInteractionIds={new Set()} onSubmitInteraction={async () => {}} onFork={() => {}}
   />);
+  const reports = ["main_report_1", "main_inbox_2"].map((id, i) => ({...items[1], id, sequence:4+i}));
+  const withReports = render([...items.slice(0,3), ...reports], "sess_main_agent");
+  const timeline = new JSDOM(withReports).window.document;
+  assert.equal(timeline.querySelectorAll(".is-latest").length, 1);
+  assert.equal(timeline.querySelectorAll(".report-response.is-latest").length, 1);
+  assert.equal(timeline.querySelectorAll(".report-response .work-actions").length, 0);
+  assert.equal(timeline.querySelectorAll(".turn-response").length, 1);
+  const after = render([...reports,...items.slice(0,3).map((item,i) => ({...item,sequence:6+i}))], "sess_main_agent");
+  assert.match(after, /turn-response is-latest/);
+  assert.doesNotMatch(after, /report-response is-latest/);
+  const running = render([...reports,...items.map((item,i) => ({...item,sequence:6+i}))], "sess_main_agent");
+  assert.doesNotMatch(running, /report-response is-latest/);
   const html = render(items);
   const dom = new JSDOM(html);
   assert.equal(dom.window.document.querySelectorAll(".turn-actions").length, 1);

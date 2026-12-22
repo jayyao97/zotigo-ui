@@ -361,7 +361,7 @@ export interface ClientApi {
   mainSettings(change?: import("./mainAgent").MainSettingsChange): Promise<import("./mainAgent").MainSettings>;
   openMainAgent(): Promise<string>;
   attention(query?: string): Promise<import("./attention").Index>;
-  mainOverview(query?: import("./mainAgent").MainQuery | { view: "task"; task: string } | { view: "related"; session_id: string } | { view: "attention" }): Promise<import("./mainAgent").MainOverview>;
+  mainOverview(query?: import("./mainAgent").MainQuery | { view: "task"; task: string } | import("./workLinks").RelatedQuery | { view: "attention" }): Promise<import("./mainAgent").MainOverview>;
   getDaemonFeatures?(): Promise<string[]>;
   getProfiles(workingDirectory?: string, scope?: "global", hostId?: string): Promise<ProfilesResponse>;
   modelFavorites(hostId: string, change?: import("./modelFavorites").FavoritesChange): Promise<import("./modelFavorites").ModelFavorite[]>;

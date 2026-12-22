@@ -4509,7 +4509,9 @@ label.managed-repository-row:hover { background: rgb(255 255 255 / 0.025); }
 
 .inspector-card {
   width: 300px;
-  overflow: hidden;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: var(--radius-2xl);
   background: var(--surface-elevated);

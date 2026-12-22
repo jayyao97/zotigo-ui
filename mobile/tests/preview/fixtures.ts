@@ -834,8 +834,18 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     if (method === "POST") return envelope({ session_id: "sess_main_agent" });
     const view = url.searchParams.get("view");
     const stamp = new Date().toISOString();
-    if (view === "related" || view === "task") {
-      const matched = url.searchParams.get("session_id") === "sess_release" || url.searchParams.get("task_id") === "task_release";
+    if (view === "related") {
+      const linked = url.searchParams.get("session_id") === "sess_release";
+      const matched = linked && url.searchParams.get("filter") !== "open";
+      const page = matched && !Number(url.searchParams.get("offset"));
+      return envelope({
+        view, turns: [], events: [], related_total: matched ? 1 : 0,
+        tasks: page ? { task_release: [{ id: "task_release", version: 1, goal: "Check iPad navigation",
+          source_turn: "release", state: "active", created_at: stamp, related_status: "verified" }] } : {},
+      });
+    }
+    if (view === "task") {
+      const matched = url.searchParams.get("task_id") === "task_release";
       return envelope({view,turns:[],tasks:matched ? {task_release:[{id:"task_release",version:1,goal:"Check iPad navigation",source_turn:"release",state:"active",created_at:stamp,acceptance:"Keep the conversation and draft on rotation."}]} : {},
         events:matched ? [{id:"event",title:"Check iPad navigation",target:"sess_release",review:{task_id:"task_release",version:1,created_at:stamp,state:"reviewed",verdict:"verified",target_sequence:3,calls:1,retries:0}}] : []});
     }

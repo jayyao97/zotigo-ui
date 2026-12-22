@@ -3730,7 +3730,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       }}
       onKeyDown={(event) => {
 
-        if (event.key === "Escape" && detailsOpen) setDetailsOpen(false);
+        if (event.key === "Escape" && detailsOpen && !currentWork) setDetailsOpen(false);
         if (event.key === "Escape" && webNavigationOpen && !(event.target as Element).closest("dialog")) {
           event.preventDefault(); setWebNavigationOpen(false);
         }
@@ -3990,7 +3990,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
             />
           ) : null}
           <div className="workspace-panel-actions">
-            {linksSupported && mainEnabled && !isMainSession && selectedBinding && <RelatedTasks revision={taskRefreshSequence(actionableSessionItems)} key={clientScope+":"+selectedBinding.daemon_session_id} client={client} id={selectedBinding.daemon_session_id}/>}
             {selectedBinding && <ConversationTools
               key={clientScope + ":" + selectedBinding.daemon_session_id}
               root={conversationScrollRef}
@@ -4359,6 +4358,16 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
             onCopyPath={(path) => void copyWorkspacePath(path)}
             onBrowseFiles={(path) => browseFiles(path)}
           />
+
+          {linksSupported && mainEnabled && !isMainSession && selectedBinding && (
+            <RelatedTasks
+              key={clientScope + ":" + selectedBinding.daemon_session_id}
+              id={selectedBinding.daemon_session_id}
+              revision={taskRefreshSequence(actionableSessionItems)}
+              client={client}
+              show={showWork}
+            />
+          )}
 
           {subagentRuns.length > 0 && (
             <>

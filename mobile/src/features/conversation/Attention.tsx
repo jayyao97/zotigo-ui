@@ -1,5 +1,5 @@
 import { useCallback, useState, useEffect, useSyncExternalStore } from "react";
-import { View, Text, Alert, ScrollView, Pressable } from "react-native";
+import { View, Text, Alert, Platform, ScrollView, Pressable } from "react-native";
 import Bookmark from "lucide-react-native/icons/bookmark";
 import BookmarkCheck from "lucide-react-native/icons/bookmark-check";
 import Clock from "lucide-react-native/icons/clock";
@@ -94,14 +94,21 @@ export function SaveMark({ session, item }: { session: string; item: DisplayItem
   return (
     <IconButton
       icon={saved || point ? BookmarkCheck : Bookmark}
-      label={t("desk.save")}
-      onPress={() =>
-        Alert.alert(t("desk.more"), t("desk.device"), [
-          { text: t(saved ? "desk.done" : "desk.save"), onPress: () => change(saved ? "done" : "save") },
-          { text: t(point ? "desk.clear" : "desk.point"), onPress: () => change(point ? "clear" : "resume") },
-          { text: t("work.close"), style: "cancel" },
-        ])
-      }
+      label={t(saved ? "desk.bookmarkSaved" : point ? "desk.bookmarkResume" : "desk.bookmark")}
+      onPress={() => {
+        const later = marks.until[key] > Date.now();
+        Alert.alert(
+          t("desk.more"),
+          t("desk.laterHint"),
+          [
+            { text: t(saved ? "desk.done" : "desk.save"), onPress: () => change(saved ? "done" : "save") },
+            { text: t(later ? "desk.now" : "desk.saveLater"), onPress: () => change(later ? "now" : "saveLater") },
+            { text: t(point ? "desk.clear" : "desk.point"), onPress: () => change(point ? "clear" : "resume") },
+            ...(Platform.OS === "android" ? [] : [{ text: t("work.close"), style: "cancel" as const }]),
+          ],
+          { cancelable: true },
+        );
+      }}
     />
   );
 }
@@ -155,7 +162,9 @@ export function EntryRow({ desk, row, show }: { desk: Desk; row: Entry; show: Sh
   );
 }
 export function DeskHome({
-  sheet, hidden, batch,
+  sheet,
+  hidden,
+  batch,
 }: {
   sheet: ConversationSheet;
   hidden: boolean;
@@ -175,27 +184,43 @@ export function DeskHome({
           : (desk.index?.links.filter((e) => "session" in e.to) ?? []);
   return (
     <>
-      {!hidden && !!enabled && <View style={{ flexDirection: "row", paddingHorizontal: space.md, alignItems: "center" }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("desk.today")}
-          style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
-          onPress={sheet.openList}
-        >
-          <Text numberOfLines={1} style={styles.muted}>
-            {t("desk.today")} · {t("desk.due")} {desk.due.length} · {t("desk.unread")} {changes.length} ›
-          </Text>
-        </Pressable>
-        <Action secondary label={t("desk.batch")} onPress={batch} />
-      </View>}
+      {!hidden && !!enabled && (
+        <View style={{ flexDirection: "row", paddingHorizontal: space.md, alignItems: "center" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("desk.today")}
+            style={{ flex: 1, minHeight: 44, justifyContent: "center" }}
+            onPress={sheet.openList}
+          >
+            <Text numberOfLines={1} style={styles.muted}>
+              {t("desk.today")} · {t("desk.due")} {desk.due.length} · {t("desk.unread")} {changes.length} ›
+            </Text>
+          </Pressable>
+          <Action secondary label={t("desk.batch")} onPress={batch} />
+        </View>
+      )}
       <WorkPreview {...sheet} listTitle={sheet.listOpen ? t("desk.today") : undefined}>
         {desk.resume && <EntryRow row={desk.resume} desk={desk} show={sheet.show} />}
         {!!desk.marks.resume && (
           <Action secondary label={t("desk.clear")} onPress={() => void desk.personal.change("clear", "")} />
         )}
         <Tabs desk={desk} value={filter} set={select} />
-        <Notice text={t(desk.personal.failed ? "desk.failed" : desk.error ? "desk.error" : desk.index?.partial ? "desk.partial" : "desk.device")} />
-        {!entries.length && <Notice text={t("desk.empty")} />}
+        <Notice
+          text={t(
+            desk.personal.failed
+              ? "desk.failed"
+              : desk.error
+                ? "desk.error"
+                : desk.index?.partial
+                  ? "desk.partial"
+                  : "desk.device",
+          )}
+        />
+        {filter === "later" ? (
+          <Notice text={t(entries.length ? "desk.laterInfo" : "desk.laterEmpty")} />
+        ) : (
+          !entries.length && <Notice text={t("desk.empty")} />
+        )}
         {entries.map((e) => (
           <EntryRow key={e.key} row={e} desk={desk} show={sheet.show} />
         ))}

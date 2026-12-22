@@ -99,7 +99,9 @@ export interface MainEvent {
   error?: string;
 }
 
+export const relatedStatuses = ["progress", "attention", "verified", "recorded", "closed", "cancelled", "superseded", "ended"] as const;
 export interface TaskVersion {
+  relatedStatus?: typeof relatedStatuses[number];
   id: string;
   version: number;
   source: string;
@@ -113,6 +115,7 @@ export interface TaskVersion {
 }
 
 export interface MainOverview {
+  relatedTotal?: number;
   tasks?: Record<string, TaskVersion[]>;
   contextRuns?: (MainCost & { stage?: "inbox"; session: string; sequence: number; finished: string; error?: string })[];
   events: MainEvent[];

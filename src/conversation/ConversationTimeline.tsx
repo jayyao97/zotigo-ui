@@ -1,4 +1,5 @@
 import {Mark} from "./Attention";
+import { mainReport } from "../../shared/workLinks";
 import { WorkMessage } from "./WorkLinks";
 import { codexActivity, type CodexActivity } from "../../shared/codexActivity";
 import { stateLabel } from "../../shared/i18n/display";
@@ -154,7 +155,21 @@ export const SessionTimeline = memo(function SessionTimeline({
   );
   // Search windows contain only dialogue, without the turn boundaries.
   const orderedItems = useMemo(() => searchTarget === undefined ? orderLateTurnItems(displayItems) : displayItems, [displayItems, searchTarget]);
-  const turnActions = useMemo(() => sessionTurnActions(orderedItems), [orderedItems]);
+  const sessionId = binding?.daemon_session_id ?? "";
+  const {turnActions, latestResponse} = useMemo(() => {
+    // A standalone report can arrive after a completed turn or during a new one.
+    // It competes for the same visible footer but can never own a fork action.
+    const turns = sessionTurnActions(sessionId === "sess_main_agent"
+      ? orderedItems.filter(item => !mainReport(sessionId, item)) : orderedItems);
+    for (let i = orderedItems.length - 1; i >= 0; i--) {
+      const item = orderedItems[i];
+      if (!item.subagent && (item.type === "turn_started" || item.type === "user_message")) break;
+      if (turns.get(item.id)?.latest || mainReport(sessionId, item)) {
+        return {turnActions: turns, latestResponse: item.id};
+      }
+    }
+    return {turnActions: turns, latestResponse: undefined};
+  }, [orderedItems, sessionId]);
   const recordedActiveTurn = latestActiveTurn(items);
   const activeTurn = itemsAuthoritative && (session?.state === "starting" || session?.state === "running")
     ? recordedActiveTurn
@@ -210,7 +225,7 @@ export const SessionTimeline = memo(function SessionTimeline({
               {timelineGroups.map((group) => {
                 const renderItem = (item: DisplayItem) => {
                   const rendered = (
-                  <WorkMessage key={item.id} items={[item]} session={binding.daemon_session_id}>
+                  <WorkMessage key={item.id} latest={item.id === latestResponse} items={[item]} session={binding.daemon_session_id}>
                   <DisplayTimelineItem
                     key={item.id}
                     item={item}
@@ -236,7 +251,7 @@ export const SessionTimeline = memo(function SessionTimeline({
                   );
                   const action = turnActions.get(item.id);
                   if (!action || !onFork) return rendered;
-                  return <div key={item.id} className={`turn-response ${action.latest ? "is-latest" : ""}`}>
+                  return <div key={item.id} className={`turn-response ${item.id === latestResponse ? "is-latest" : ""}`}>
                     {rendered}
                     <TurnActions mark={<Mark item={item} session={binding.daemon_session_id}/>} text={action.text} disabled={!itemsAuthoritative || forkBusy}
                       title={t("conversationTimeline.forkFromThisTurn")}

@@ -1,4 +1,14 @@
-import { createContext, useState, useMemo, useSyncExternalStore, useEffect, useContext } from "react";
+import { createPortal } from "react-dom";
+import {
+  useLayoutEffect,
+  useRef,
+  createContext,
+  useState,
+  useMemo,
+  useSyncExternalStore,
+  useEffect,
+  useContext,
+} from "react";
 import { Bookmark, X, Check, Clock, BookmarkCheck, Undo2 } from "lucide-react";
 import {
   resumeText,
@@ -111,53 +121,112 @@ export function useDesk(client: ClientApi, scope: string, active: boolean, enabl
 type Desk = ReturnType<typeof useDesk>;
 export const Marker = createContext<{ desk: Desk; retry: (id: string) => void } | null>(null);
 export function Mark({ session, item }: { session: string; item: DisplayItem }) {
-  const [open, set] = useState(false);
   const context = useContext(Marker);
   if (!context || !isText(item)) return null;
-  const { marks, personal } = context.desk;
-  const key = anchor({ session, sequence: item.sequence });
-  const saved = !!marks.pins[key],
-    point = marks.resume === key;
+  const id = anchor({ session, sequence: item.sequence });
+  return <BookmarkMenu key={id} id={id} desk={context.desk} />;
+}
+
+function BookmarkMenu({ id, desk }: { id: string; desk: Desk }) {
+  const [open, set] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const saved = !!desk.marks.pins[id];
+  const point = desk.marks.resume === id;
+  const later = desk.marks.until[id] > Date.now();
   const Icon = saved || point ? BookmarkCheck : Bookmark;
+  const label = t(saved ? "desk.bookmarkSaved" : point ? "desk.bookmarkResume" : "desk.bookmark");
+  function close() {
+    set(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  function choose(action: Parameters<Personal["change"]>[0]) {
+    close();
+    void desk.personal.change(action, id);
+  }
+  useLayoutEffect(() => {
+    if (!open) return;
+    const box = menu.current!;
+    const button = trigger.current!;
+    const r = button.getBoundingClientRect();
+    box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
+    const top = r.bottom + box.offsetHeight + 12 <= innerHeight ? r.bottom + 4 : r.top - box.offsetHeight - 4;
+    box.style.top = Math.max(8, top) + "px";
+    box.querySelector("button")?.focus({ preventScroll: true });
+    function outside(e: Event) {
+      if (e.target instanceof Node && (button.contains(e.target) || box.contains(e.target))) return;
+      set(false);
+    }
+    window.addEventListener("pointerdown", outside, true);
+    window.addEventListener("focusin", outside);
+    window.addEventListener("blur", outside);
+    window.addEventListener("scroll", outside, true);
+    window.addEventListener("resize", outside);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("focusin", outside);
+      window.removeEventListener("blur", outside);
+      window.removeEventListener("scroll", outside, true);
+      window.removeEventListener("resize", outside);
+    };
+  }, [open]);
   return (
-    <span
-      className="desk-mark"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) set(false);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") set(false);
-      }}
-    >
+    <span className="desk-mark">
       <button
+        ref={trigger}
         type="button"
         aria-expanded={open}
-        aria-label={t("desk.bookmark")}
-        title={t("desk.bookmark")}
+        aria-label={label}
+        title={label}
         onClick={() => set(!open)}
       >
         <Icon size={15} />
       </button>
-      {open && (
-        <span>
-          <button
-            onClick={() => {
-              void personal.change(saved ? "done" : "save", key);
-              set(false);
+      {open &&
+        createPortal(
+          <div
+            className="bookmark-menu"
+            role="group"
+            aria-label={label}
+            ref={menu}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") {
+                e.preventDefault();
+                close();
+              }
+              if (e.key === "Tab") {
+                const buttons = e.currentTarget.querySelectorAll("button");
+                if (e.target === buttons[e.shiftKey ? 0 : buttons.length - 1]) close();
+              }
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const items = [...e.currentTarget.querySelectorAll("button")];
+                const delta = e.key === "ArrowDown" ? 1 : -1;
+                items[
+                  (items.indexOf(document.activeElement as HTMLButtonElement) + items.length + delta) %
+                    items.length
+                ]?.focus();
+              }
             }}
           >
-            {t(saved ? "desk.done" : "desk.save")}
-          </button>
-          <button
-            onClick={() => {
-              void personal.change(point ? "clear" : "resume", key);
-              set(false);
-            }}
-          >
-            {t(point ? "desk.clear" : "desk.point")}
-          </button>
-        </span>
-      )}
+            <button type="button" onClick={() => choose(saved ? "done" : "save")}>
+              {saved ? <Check size={16} /> : <Bookmark size={16} />} {t(saved ? "desk.done" : "desk.save")}
+            </button>
+            <button
+              type="button"
+              title={later ? undefined : t("desk.laterHint")}
+              onClick={() => choose(later ? "now" : "saveLater")}
+            >
+              {later ? <Undo2 size={16} /> : <Clock size={16} />} {t(later ? "desk.now" : "desk.saveLater")}
+            </button>
+            <hr />
+            <button type="button" onClick={() => choose(point ? "clear" : "resume")}>
+              <BookmarkCheck size={16} /> {t(point ? "desk.clear" : "desk.point")}
+            </button>
+          </div>,
+          document.body,
+        )}
     </span>
   );
 }
@@ -229,8 +298,19 @@ export function ActivityDesk({
       </div>
       {(filter === "due" || filter === "later") && (
         <>
-          <small>{t(desk.personal.failed ? "desk.failed" : desk.error ? "desk.error" : desk.index.partial ? "desk.partial" : "desk.device")}</small>
-          {!entries.length && <p>{t("desk.empty")}</p>}
+          <small>
+            {t(
+              desk.personal.failed
+                ? "desk.failed"
+                : desk.error
+                  ? "desk.error"
+                  : desk.index.partial
+                    ? "desk.partial"
+                    : "desk.device",
+            )}
+          </small>
+          {filter === "later" && <p>{t(entries.length ? "desk.laterInfo" : "desk.laterEmpty")}</p>}
+          {filter !== "later" && !entries.length && <p>{t("desk.empty")}</p>}
           {entries.map((e) => (
             <Line key={e.key} {...{ e, desk, show }} />
           ))}
@@ -327,7 +407,10 @@ export function Mentions({
   }, [term, client]);
   const results = m && !dismissed ? references(index.links, id, items, m.query) : [];
   // Session/task results can arrive after the user highlighted a local message.
-  const selected = Math.max(0, results.findIndex(e => e.key === highlight));
+  const selected = Math.max(
+    0,
+    results.findIndex((e) => e.key === highlight),
+  );
   function choose(e: Entry) {
     if (!m) return;
     const next = insertMention(prompt, m, e);
@@ -336,8 +419,16 @@ export function Mentions({
   useEffect(() => {
     if (!results.length) return;
     function keys(e: KeyboardEvent) {
-      if (e.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey ||
-          !(e.target instanceof Element) || !e.target.closest("form.composer [contenteditable=true], form.composer textarea")) return;
+      if (
+        e.isComposing ||
+        e.shiftKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        !(e.target instanceof Element) ||
+        !e.target.closest("form.composer [contenteditable=true], form.composer textarea")
+      )
+        return;
       if (e.key === "Escape") {
         dismiss(true);
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dispatchRows, mainReport, parseReport, taskRefreshSequence, workDetail, workLink } from "../shared/workLinks";
+import { relatedQuery, relatedPage, dispatchRows, mainReport, parseReport, taskRefreshSequence, workDetail, workLink } from "../shared/workLinks";
 import { parseDisplayItem } from "../backend/daemon/displayParsers";
 import { mainSessionId } from "../shared/runtimeSwitches";
 import type { DisplayItem } from "../shared/zotigod";
@@ -161,4 +161,24 @@ test("related tasks refresh at a new turn and completion, not on assistant delta
   assert.equal(taskRefreshSequence([]), 0);
   assert.equal(taskRefreshSequence([start, row]), 1);
   assert.equal(taskRefreshSequence([start, row, end]), 4);
+});
+
+test("related pages count task identities, preserve same-name tasks and fall back on legacy hosts", () => {
+  const tasks = Object.fromEntries(Array.from({length: 7}, (_, i) => {
+    const id = "task_" + i;
+    const task = {id, source:"turn", version:1, goal:"Same", state:"active" as const, created:new Date(i).toISOString()};
+    return [id, [task, {...task, version:2}]];
+  }));
+  const legacy = {tasks, events:[], turns:[]};
+  const first = relatedPage(legacy, "open", 0);
+  assert.equal(first.total, 7);
+  assert.equal(first.rows.length, 5);
+  assert.equal(first.rows[0].version, 2);
+  assert.equal(relatedPage(legacy,"ended",0).total,0);
+  assert.deepEqual(relatedPage(legacy,"open",1).rows.map(r => r.id), ["task_1","task_0"]);
+  assert.deepEqual(relatedQuery("sess_a","ended",4), {view:"related",session_id:"sess_a",filter:"ended",offset:"20",limit:"5"});
+  const last = relatedPage({...legacy, tasks:{task_0:tasks.task_0},relatedTotal:21},"ended",4);
+  assert.equal(last.rows.length,1);
+  assert.equal(last.last,4);
+  assert.equal(last.total,21);
 });
