@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mainRuntimePicker } from "../shared/mainRuntime";
+import { mainRuntimePicker, runtimeTarget } from "../shared/mainRuntime";
 import { parseMainSettings, parseMainOverview } from "../backend/daemon/mainAgent";
 import { taskStatusKey, boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, taskHighlight, type MainEvent } from "../shared/mainAgent";
 
@@ -296,12 +296,14 @@ test("a receipt recorded without review still reports execution failure or inter
 test("only supported daemons get Codex choices and each slot sends one explicit setting", () => {
   const settings = { enabled: true, current_profile: "", initial_profile: "", review_profile: "", review_enabled: false };
   const models = [{ id: "astra", display_name: "Astra", is_default: true, supported_reasoning_efforts: ["medium", "high"] }];
-  const profiles = [{ name: "local", model: "chat", provider: "native" }];
+  const profiles = [{ name: "local", display_name: "Local chat", model: "chat", provider: "native" }];
   assert.equal(mainRuntimePicker(parseMainSettings(settings), "initial", profiles, models).options.length, 2);
   const codex = { model: "astra", reasoning_effort: "high" };
   const data = parseMainSettings({ ...settings, runtime_selection: true, context_codex: codex });
   for (const slot of ["initial", "review", "context"] as const) {
     const { options } = mainRuntimePicker(data, slot, profiles, models);
+    assert.equal(options[1].label, "Local chat · chat");
+    assert.deepEqual(options[1].change, { [slot + "_profile"]: "local" });
     assert.deepEqual(options[3].change, { [slot + "_codex"]: codex });
     assert.equal(options[3].selected, slot === "context");
     assert.deepEqual(options[0].change, { [slot + "_profile"]: "" });
@@ -314,6 +316,9 @@ test("only supported daemons get Codex choices and each slot sends one explicit 
   assert.deepEqual(back.options[1].change, { switch_runtime: { agent: "zotigo", profile: "local" } });
   const native = parseMainSettings({ ...data, current_runtime: { agent: "zotigo", profile: "local" } });
   const forward = mainRuntimePicker(native, "initial", profiles, models);
+  assert.equal(forward.label, "Zotigo · Local chat");
+  const target = { agent: "zotigo", profile: "local" } as const;
+  assert.deepEqual(runtimeTarget(target, profiles), { target, label: forward.label });
   assert.equal(forward.options.length, 2);
   assert.deepEqual(forward.options[1].change, { switch_runtime: current });
   assert.throws(() => parseMainSettings({ ...data, initial_codex: { model: "astra" } }));

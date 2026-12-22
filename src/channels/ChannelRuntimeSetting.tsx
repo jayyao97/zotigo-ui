@@ -1,3 +1,4 @@
+import { profileLabel } from "../../shared/modelSettings";
 import { useEffect, useState } from "react";
 import { t } from "../../shared/i18n";
 import { stateLabel } from "../../shared/i18n/display";
@@ -9,9 +10,9 @@ import { compatibleReasoningEffort, RuntimeSettingsPicker } from "../conversatio
 
 type RuntimeChoices = { favorites: Omit<ModelFavoritesControl, "select">; agents: AgentCatalogEntry[] };
 
-export function runtimeLabel(runtime?: ChannelRuntime | null) {
+export function runtimeLabel(runtime?: ChannelRuntime | null, profiles?: RuntimeProfile[]) {
   if (runtime?.agent === "codex") return ["Codex", runtime.model, stateLabel(runtime.reasoning_effort ?? "")].filter(Boolean).join(" · ");
-  return `Zotigo · ${runtime?.profile_name || t("channelsPage.workspaceDefault2")}`;
+  return `Zotigo · ${profileLabel(runtime?.profile_name ?? "", profiles, t("channelsPage.workspaceDefault2")) || t("channelsPage.workspaceDefault2")}`;
 }
 
 export function ChannelRuntimePicker({ runtime, onChange, profiles, defaultProfile, profilesLoading, favorites, agents, disabled, allowDefaultProfile = true }: RuntimeChoices & {
@@ -47,31 +48,33 @@ export function ChannelRuntimePicker({ runtime, onChange, profiles, defaultProfi
     codexModels={codexModels} selectedCodexModel={runtime.model ?? ""} onSelectCodexModel={selectModel}
     selectedCodexReasoningEffort={runtime.reasoning_effort ?? ""}
     onSelectCodexReasoningEffort={(reasoning_effort) => onChange({ agent: "codex", model: runtime.model, reasoning_effort })}
-    allowDefaultProfile={allowDefaultProfile} requireNamedProfile={!allowDefaultProfile} defaultProfileLabel={defaultProfile ? t("channels.workspaceDefault", { profile: defaultProfile }) : t("channelsPage.workspaceDefault2")}
+    allowDefaultProfile={allowDefaultProfile} requireNamedProfile={!allowDefaultProfile} defaultProfileLabel={defaultProfile ? t("channels.workspaceDefault", { profile: profileLabel(defaultProfile, profiles) }) : t("channelsPage.workspaceDefault2")}
     profileDisabled={profilesLoading} codexSettingsDisabled={!codexModels.length} disabled={disabled}
   />;
 }
 
 /** Connection defaults use the host catalog; a workspace alias can also use its local profiles. */
-export function ChannelDefaultRuntime({ label, inherited, value, onChange, workspaceRoot, disabled, ...choices }: RuntimeChoices & {
+export function ChannelDefaultRuntime({ label, inherited, value, onChange, workspaceRoot, surfaceActive = true, disabled, ...choices }: RuntimeChoices & {
   label: string; inherited?: ChannelRuntime; value?: ChannelRuntime;
-  onChange: (runtime?: ChannelRuntime) => void; workspaceRoot?: string; disabled: boolean;
+  onChange: (runtime?: ChannelRuntime) => void; workspaceRoot?: string | null; surfaceActive?: boolean; disabled: boolean;
 }) {
   const { api } = useClient();
   const [catalog, setCatalog] = useState<ProfilesResponse>();
   const configured = !!value;
+  const needsCatalog = configured || !!inherited?.profile_name;
   useEffect(() => {
     let active = true;
     setCatalog(undefined);
-    if (configured) void Promise.resolve().then(() => workspaceRoot ? api.getProfiles(workspaceRoot) : api.getProfiles(undefined, "global"))
+    // An absent alias workspace cannot be resolved against the host catalog.
+    if (surfaceActive && needsCatalog && workspaceRoot !== null) void Promise.resolve().then(() => workspaceRoot ? api.getProfiles(workspaceRoot) : api.getProfiles(undefined, "global"))
       .then((result) => { if (active) setCatalog(result); })
       .catch(() => { if (active) setCatalog({ profiles: [], default_profile: "" }); });
     return () => { active = false; };
-  }, [api, workspaceRoot, configured]);
+  }, [api, surfaceActive, workspaceRoot, needsCatalog]);
   return <div className="channels-runtime-setting">
     <label>{label}<select disabled={disabled} value={configured ? "replace" : "inherit"}
       onChange={(event) => onChange(event.target.value === "replace" ? inherited ?? { agent: "zotigo" } : undefined)}>
-      <option value="inherit">{t("channelsPage.inheritRuntime")} · {runtimeLabel(inherited)}</option>
+      <option value="inherit">{t("channelsPage.inheritRuntime")} · {runtimeLabel(inherited, catalog?.profiles)}</option>
       <option value="replace">{t("channelsPage.overrideRuntime")}</option>
     </select></label>
     {value && <ChannelRuntimePicker {...choices} runtime={value} onChange={onChange}

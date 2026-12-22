@@ -1,3 +1,4 @@
+import { profileLabel } from "@zotigo/shared/modelSettings";
 import { useEffect, useState } from "react";
 import type { ChannelRuntime } from "@zotigo/shared/channels";
 import { t } from "@zotigo/shared/i18n/index";
@@ -17,9 +18,9 @@ export type RuntimeTarget = {
   title: string;
 };
 
-export function runtimeLabel(runtime?: ChannelRuntime | null) {
+export function runtimeLabel(runtime?: ChannelRuntime | null, catalog?: ProfilesResponse) {
   if (runtime?.agent === "codex") return ["Codex", runtime.model, runtime.reasoning_effort].filter(Boolean).join(" · ");
-  return "Zotigo · " + (runtime?.profile_name || t("channelsPage.workspaceDefault2"));
+  return "Zotigo · " + (profileLabel(runtime?.profile_name ?? "", catalog?.profiles, t("channelsPage.workspaceDefault2")) || t("channelsPage.workspaceDefault2"));
 }
 
 export function ChannelRuntimeSheet({ target, busy, error, onClose, onSave }: {

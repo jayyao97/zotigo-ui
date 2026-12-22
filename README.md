@@ -109,6 +109,7 @@ logs, LAN and HTTPS setups, and uninstalling.
   image and video viewers.
 - Remote hosts: save several daemons and switch between them.
 - Channels: connect a Feishu/Lark bot to a Workspace or session.
+- Edit the display name in **Settings → Models** to relabel a profile while keeping existing sessions linked.
 - Desktop and Web show the profile name before you confirm deletion in **Settings → Models**.
 - Model favorites shared by Desktop, Web and Mobile on the same daemon.
 - Open the bell on Desktop, Web or iOS to see unread and recent sessions across projects.

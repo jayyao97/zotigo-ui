@@ -193,6 +193,8 @@ export const zhCN: Record<MessageKey, Message> = {
   "models.add": "添加模型",
   "models.empty": "添加 API 模型即可开始对话。使用服务商的 API Key，或在这台机子上配置对应环境变量。",
   "models.codex": "Codex 使用独立的登录与模型目录，下方 API 配置不会修改 Codex 设置。",
+  "models.displayName": "显示名称",
+  "models.displayNameHelp": "留空时显示配置名称。修改显示名称不会影响已有会话。",
   "models.name": "配置名称",
   "models.provider": "服务商 / API 协议",
   "models.model": "模型 ID",

@@ -12,6 +12,8 @@ To switch runtimes or use Codex for Main Agent, update both the client and the d
 
 The UI installer builds Desktop (default) or Web, and installs the matching local `zotigod` by running the daemon repository's own installer. Both clients can also connect to saved remote daemons; see [Hosts](usage.md#hosts).
 
+To edit profile display names, update both the client and the connected daemon. The field stays hidden with older daemons.
+
 The model profile confirmation dialog only requires a Desktop or Web client update.
 
 Install the updated iOS app for selectable file previews and source editing. These use the existing file endpoints.

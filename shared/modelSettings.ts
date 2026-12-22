@@ -1,5 +1,6 @@
 export interface ModelProfile {
   name: string;
+  display_name?: string;
   provider: string;
   model: string;
   base_url: string;
@@ -10,6 +11,16 @@ export interface ModelProfile {
   has_api_key: boolean;
   default_max_output_tokens?: number;
 }
+// Keep the stored key as the option value, even when labels collide.
+export function profileLabel(name: string, profiles: readonly Pick<ModelProfile, "name" | "display_name">[] = [], reserved?: string): string {
+  const label = profiles.find(p => p.name === name)?.display_name || name;
+  // A custom label can itself look like another option with its key appended.
+  const ambiguous = profiles.some(p => p.name !== name &&
+    ((p.display_name || p.name) === label || label.endsWith(` (${p.name})`)));
+  const title = ambiguous ? `${label} (${name})` : label;
+  return title === reserved ? `${title} (${name})` : title;
+}
+
 export interface SearchSettings {
   provider: string;
   has_tavily_key: boolean;
@@ -51,6 +62,7 @@ export function parseSettingsUpdate(value: unknown): SettingsUpdate {
   return change;
 }
 export interface ModelSettings {
+  supports_display_name?: boolean;
   web_search?: SearchSettings;
   defaults?: {context_window: number; max_output_tokens: number};
   revision: string;
@@ -76,7 +88,7 @@ export function parseModelSettings(value: unknown): ModelSettings {
   if (data.web_search !== undefined && (!data.web_search || typeof data.web_search.provider !== "string" || typeof data.web_search.has_tavily_key !== "boolean" || typeof data.web_search.has_deepseek_key !== "boolean")) throw new Error("Invalid web search settings");
   for (const p of data.profiles) {
     if (p?.default_max_output_tokens !== undefined && (!Number.isInteger(p.default_max_output_tokens) || p.default_max_output_tokens <= 0)) throw new Error("Invalid profile default");
-    if (!p || [p.name,p.provider,p.model,p.base_url,p.thinking_level,p.mode].some(v => typeof v !== "string") || typeof p.has_api_key !== "boolean" || !Number.isInteger(p.context_window) || (p.max_output_tokens !== null && !Number.isInteger(p.max_output_tokens))) throw new Error("Invalid model profile response");
+    if (!p || (p.display_name !== undefined && typeof p.display_name !== "string") || [p.name,p.provider,p.model,p.base_url,p.thinking_level,p.mode].some(v => typeof v !== "string") || typeof p.has_api_key !== "boolean" || !Number.isInteger(p.context_window) || (p.max_output_tokens !== null && !Number.isInteger(p.max_output_tokens))) throw new Error("Invalid model profile response");
   }
   return data;
 }
@@ -88,5 +100,5 @@ export function parseModelSettingsChange(value: unknown): ModelSettingsChange {
   if (!["create","save","delete","default"].includes(data.action) || (data.api_key !== undefined && typeof data.api_key !== "string")) throw new Error("Invalid model settings request");
   // Forward only declared fields; never accept arbitrary daemon configuration.
   const p=data.profile;
-  return {revision:data.revision,action:data.action,profile:{name:p.name,provider:p.provider,model:p.model,base_url:p.base_url,thinking_level:p.thinking_level,context_window:p.context_window,max_output_tokens:p.max_output_tokens,mode:p.mode,has_api_key:p.has_api_key},...(data.api_key === undefined ? {} : {api_key:data.api_key})};
+  return {revision:data.revision,action:data.action,profile:{name:p.name,...(p.display_name === undefined ? {} : {display_name:p.display_name}),provider:p.provider,model:p.model,base_url:p.base_url,thinking_level:p.thinking_level,context_window:p.context_window,max_output_tokens:p.max_output_tokens,mode:p.mode,has_api_key:p.has_api_key},...(data.api_key === undefined ? {} : {api_key:data.api_key})};
 }

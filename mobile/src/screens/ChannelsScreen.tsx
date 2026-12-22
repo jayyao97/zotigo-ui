@@ -1,3 +1,4 @@
+import type { ProfilesResponse } from "@zotigo/shared/zotigod";
 import { ChannelRuntimeSheet, runtimeLabel, type RuntimeTarget } from "./ChannelRuntimeSheet";
 import { type ChannelRuntime, defaultFeishuCOTDomain } from "@zotigo/shared/channels";
 import { t } from "@zotigo/shared/i18n/index";
@@ -56,6 +57,30 @@ export function ChannelsScreen({
   const [runtimeTarget, setRuntimeTarget] = useState<RuntimeTarget>();
   const [domainEdit, setDomainEdit] = useState<{ id: string; initial: string; value: string }>();
   const [selected, setSelected] = useState<ChannelConversation>();
+  const [catalogs, setCatalogs] = useState(new Map<string, ProfilesResponse>());
+  useEffect(() => {
+    let active = true;
+    const scopes = new Set<string>();
+    if (selected) {
+      if (selected.workspace_id && selected.profile_name) scopes.add(selected.workspace_id);
+    } else {
+      for (const connection of connections) {
+        if (connection.default_runtime?.profile_name) scopes.add("global");
+        for (const alias of connection.bind_aliases ?? []) {
+          if (alias.target.startsWith("workspace") && (alias.runtime ?? connection.default_runtime)?.profile_name) scopes.add(alias.target);
+        }
+      }
+    }
+    setCatalogs(new Map());
+    for (const scope of scopes) {
+      const request = scope === "global" ? client.profiles(undefined, "global")
+        : client.workspace(scope).then(ws => client.profiles(ws.root_path));
+      void request.then(catalog => {
+        if (active) setCatalogs(current => new Map(current).set(scope, catalog));
+      }).catch(() => { /* Keep the stored key visible when the catalog is unavailable. */ });
+    }
+    return () => { active = false; };
+  }, [client, connections, selected]);
   const [messages, setMessages] = useState<ChannelMessage[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -263,7 +288,7 @@ export function ChannelsScreen({
                   }
                   onPress={() => setPermissionTarget({ kind: "conversation", id: selected.id })}
                 />
-                {selected.runtime_source && <ListRow title={t("favoriteModelSettings.runtime2")} subtitle={runtimeLabel(selected) + "\n" + [t(`channelsPage.runtimeSource.${selected.runtime_source}`), selected.runtime_source === "alias" && selected.bind_alias].filter(Boolean).join(" · ")}
+                {selected.runtime_source && <ListRow title={t("favoriteModelSettings.runtime2")} subtitle={runtimeLabel(selected, catalogs.get(selected.workspace_id ?? "")) + "\n" + [t(`channelsPage.runtimeSource.${selected.runtime_source}`), selected.runtime_source === "alias" && selected.bind_alias].filter(Boolean).join(" · ")}
                   disabled={busy || !!selected.session_id || !!selected.root_id || !selected.workspace_id}
                   onPress={() => editRuntime({connectionId: selected.connection_id, groupId: selected.id,
                     workspaceId: selected.workspace_id, effective: selected, inherited: selected.runtime_mode === "inherit", title: t("favoriteModelSettings.runtime2")})} />}
@@ -369,11 +394,11 @@ export function ChannelsScreen({
                     onPress={() => setPermissionTarget({ kind: "connection", id: connection.id })}
                   />,
                   connection.default_runtime !== undefined && <ListRow key={connection.id + "-runtime"} title={t("channelsPage.botDefaultRuntime")}
-                    subtitle={runtimeLabel(connection.default_runtime)} disabled={busy}
+                    subtitle={runtimeLabel(connection.default_runtime, catalogs.get("global"))} disabled={busy}
                     onPress={() => editRuntime({connectionId: connection.id, effective: connection.default_runtime, inherited: !connection.default_runtime, title: t("channelsPage.botDefaultRuntime")})} />,
                   ...(connection.default_runtime === undefined ? [] : (connection.bind_aliases ?? []).filter(alias => alias.target.startsWith("workspace")).map(alias =>
                     <ListRow key={connection.id + "-alias-" + alias.name} title={t("mobile.aliasRuntime", { name: alias.name })}
-                      subtitle={runtimeLabel(alias.runtime ?? connection.default_runtime)} value={alias.runtime ? undefined : t("channelsPage.inheritRuntime")} disabled={busy}
+                      subtitle={runtimeLabel(alias.runtime ?? connection.default_runtime, catalogs.get(alias.target))} value={alias.runtime ? undefined : t("channelsPage.inheritRuntime")} disabled={busy}
                       onPress={() => editRuntime({connectionId: connection.id, alias: alias.name, workspaceId: alias.target,
                         effective: alias.runtime ?? connection.default_runtime, inherited: !alias.runtime, title: t("mobile.aliasRuntime", { name: alias.name })})} />)),
                   connection.cot_domain !== undefined && <ListRow key={connection.id + "-domain"} title={t("channelsPage.cotDomain")}

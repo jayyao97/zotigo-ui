@@ -1,3 +1,4 @@
+import { profileLabel } from "./modelSettings";
 import type { ModelFavorite } from "./modelFavorites";
 import { mainSessionId } from "./runtimeSwitches";
 import type { MainRuntime, MainSettings, MainSettingsChange, MainCodex } from "./mainAgent";
@@ -19,11 +20,11 @@ export function mainInboxControl(settings: MainSettings) {
   };
 }
 
-export function runtimeTarget(choice: ModelFavorite): { target: MainRuntime; label: string } {
+export function runtimeTarget(choice: ModelFavorite, profiles: RuntimeProfile[] = []): { target: MainRuntime; label: string } {
   const target: MainRuntime = choice.agent === "codex"
     ? { agent: "codex", model: choice.model, reasoning_effort: choice.reasoningEffort }
     : choice;
-  return { target, label: target.agent === "codex" ? codexLabel(target) : "Zotigo · " + target.profile };
+  return { target, label: target.agent === "codex" ? codexLabel(target) : "Zotigo · " + profileLabel(target.profile, profiles) };
 }
 
 // Before first use there is no session to switch. An empty profile follows
@@ -65,7 +66,7 @@ export function mainRuntimePicker(settings: MainSettings, slot: MainSlot, profil
   const options: RuntimeOption[] = [];
   if (current?.agent !== "zotigo") {
     for (const p of [{ name: "", model: "" }, ...profiles]) {
-      const label = p.name ? `${p.name} · ${p.model}` : fallback;
+      const label = p.name ? `${profileLabel(p.name, profiles)} · ${p.model}` : fallback;
       options.push({
         label: current ? "Zotigo · " + label : label,
         selected: !current && !codex && profile === p.name,
@@ -85,7 +86,8 @@ export function mainRuntimePicker(settings: MainSettings, slot: MainSlot, profil
       }
     }
   }
-  const label = current ? current.agent === "codex" ? codexLabel(current) : "Zotigo · " + current.profile
-    : (isMain && settings.current_profile) || (codex ? codexLabel(codex) : profile || fallback);
+  const label = current ? current.agent === "codex" ? codexLabel(current) : "Zotigo · " + profileLabel(current.profile, profiles)
+    : isMain && settings.current_profile ? profileLabel(settings.current_profile, profiles)
+    : codex ? codexLabel(codex) : profileLabel(profile, profiles, fallback) || fallback;
   return { options, label, switching: !!current };
 }

@@ -80,7 +80,7 @@ async function shot(name) {
   const result = await call('Page.captureScreenshot', { format: 'png' });
   const filename = name + '.png'; await fs.writeFile(path.join(output, filename), Buffer.from(result.data, 'base64')); screenshots.push(filename);
 }
-async function bodyIncludes(text) { await wait(`document.body.innerText.includes(${JSON.stringify(text)})`, 'text ' + text); }
+async function bodyIncludes(text) { await wait(`document.body?.innerText.includes(${JSON.stringify(text)})`, 'text ' + text); }
 try {
   await call('Runtime.enable'); await call('Page.enable');
   await call('Emulation.setDeviceMetricsOverride', { width: 393, height: 852, deviceScaleFactor: 2, mobile: true });
@@ -162,7 +162,7 @@ try {
   await evaluate(`${summaries}.click()`);
   await wait(`!${reminders}.checked && ${reminders}.disabled && !${summaries}.disabled`);
   await click('Summary model');
-  await click('review · gpt-5.3-codex', '[role="dialog"]');
+  await click('Release reviewer · gpt-5.3-codex', '[role="dialog"]');
   await wait(`!document.querySelector('[role="dialog"]') && !${summaries}.disabled`);
   await evaluate(`${summaries}.click()`);
   await wait(`${summaries}.checked && !${reminders}.disabled`);
@@ -271,6 +271,9 @@ try {
   assert.equal(await evaluate("document.body.innerText.includes('Release check #21')"), false);
   await shot('02-schedules-current');
   await click('Review release notes'); await bodyIncludes('Check the release notes before launch.');
+  await bodyIncludes('Zotigo · Release reviewer');
+  checks.push('Schedule details show the display name for the stored workspace profile');
+  await shot('02-schedule-display-name');
   await click('Close sheet'); await delay(400);
   const selectScheduleTab = async label => {
     await evaluate(`[...document.querySelectorAll('[role="tab"]')].find(e => e.textContent === ${JSON.stringify(label)}).click()`);
@@ -345,6 +348,15 @@ try {
         await wait(`document.querySelectorAll('[aria-label^="Remove favorite"]').length === ${count}`, "favorite removed");
       }
       checks.push("Adding favorites excludes duplicates and supports distinct efforts");
+      await click("Model profiles"); await click("Release reviewer");
+      await input("Display name", "Team reviewer"); await shot("02b-profile-edit");
+      await click("Save"); await bodyIncludes("Team reviewer"); await back();
+      await click("Add favorite");
+      await wait(`[...document.querySelectorAll('[role="dialog"] [role="tab"]')].some(e => e.textContent === 'Zotigo')`);
+      await evaluate(`[...document.querySelectorAll('[role="dialog"] [role="tab"]')].find(e => e.textContent === "Zotigo").click()`);
+      await bodyIncludes("Team reviewer"); await shot("02b-profile-picker");
+      await click("Close sheet"); await delay(400);
+      checks.push("Returning from profile editing refreshes the favorite picker label");
     }
     if (row === "Model profiles") {
       await bodyIncludes("Web search");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handoffExplanation, handoffOptions, handoffTarget, runtimeFailureText, runtimeSwitches, stripHandoff } from "../shared/runtimeSwitches";
+import { handoffExplanation, handoffOptions, handoffTarget, handoffTargetLabel, runtimeFailureText, runtimeSwitches, stripHandoff } from "../shared/runtimeSwitches";
 import { parseHandoffPreview, parseMainSettings, parseRuntimeSwitch } from "../shared/mainAgentWire";
 
 const codex = { agent: "codex", model: "astra", reasoning_effort: "high" } as const;
@@ -67,6 +67,9 @@ test("handoff choices bind the resolved model and the one-time preview to a sing
   assert.equal(parseMainSettings({ ...settings, runtime_handoff_choice: true }).runtime_handoff_choice, true);
   assert.throws(() => parseMainSettings({ ...settings, runtime_handoff_choice: "true" }));
   assert.deepEqual(parseHandoffPreview(preview), preview);
+  const detailed = { ...preview, target: native, target_label: "Zotigo · local · provider" };
+  assert.equal(handoffTargetLabel("Zotigo · Work", detailed), "Zotigo · Work — Zotigo · local · provider");
+  assert.equal(handoffTargetLabel("Zotigo · local", detailed), detailed.target_label);
   assert.equal(parseHandoffPreview({ ...preview, source: { agent: "zotigo" } }).target_label, "Codex");
   assert.throws(() => parseHandoffPreview({ ...preview, target: { agent: "zotigo", profile: "" } }));
   for (const change of [{ operation_id: "" }, { revision: null }, { visible_messages: -1 }, { mode: "other" }]) {

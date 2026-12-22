@@ -330,6 +330,7 @@ export type SessionDisplayEvent =
   | { type: "delta"; delta: DisplayDelta };
 
 export interface RuntimeProfile {
+  display_name?: string;
   name: string;
   provider: string;
   model: string;

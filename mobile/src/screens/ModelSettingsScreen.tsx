@@ -145,7 +145,7 @@ function ModelSettingsContent({ hostList, selecting, hostError, onSelect }: { ho
     {settings && !loading && <>
       {!draft && <Section title={t("mobileUi.modelProfiles")} footer={t("models.help")}>
         <ListGroup>
-          {settings.profiles.map(profile => <ListRow key={profile.name} title={profile.name} subtitle={`${profile.provider} · ${profile.model}`} value={profile.name === settings.default_profile ? t("models.default") : undefined} disabled={busy} onPress={() => open(profile)} />)}
+          {settings.profiles.map(profile => <ListRow key={profile.name} title={profile.display_name || profile.name} subtitle={`${profile.display_name && profile.display_name !== profile.name ? profile.name + " · " : ""}${profile.provider} · ${profile.model}`} value={profile.name === settings.default_profile ? t("models.default") : undefined} disabled={busy} onPress={() => open(profile)} />)}
           <ListRow icon={Plus} title={t("models.add")} chevron={false} disabled={busy} onPress={() => open()} />
         </ListGroup>
         {!settings.profiles.length && <Notice text={t("models.empty")} />}
@@ -154,6 +154,7 @@ function ModelSettingsContent({ hostList, selecting, hostError, onSelect }: { ho
       {draft && <>
         <View style={form}>
           <TextField label={t("models.name")} value={draft.name} editable={!busy && !editing} maxLength={64} onChangeText={name => patch({ name })} help={editing ? undefined : t("models.nameHelp")} />
+          {settings.supports_display_name === true && <TextField label={t("models.displayName")} value={draft.display_name ?? ""} placeholder={draft.name} editable={!busy} maxLength={128} onChangeText={display_name => patch({ display_name })} help={t("models.displayNameHelp")} />}
           <View style={inset}><ListRow title={t("models.provider")} value={draft.provider} disabled={busy} onPress={() => setChoice("provider")} /></View>
           <TextField label={t("models.model")} value={draft.model} editable={!busy} maxLength={256} onChangeText={model => patch({ model })} />
           <TextField label={t("models.url")} value={draft.base_url} editable={!busy} keyboardType="url" onChangeText={base_url => patch({ base_url })} />

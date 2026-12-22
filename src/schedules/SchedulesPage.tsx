@@ -14,7 +14,7 @@ import { ConfirmActionDialog } from "../ConfirmActionDialog";
 import { useLocale } from "../i18n";
 import type { ModelFavoritesControl } from "../modelFavorites";
 
-type ScheduleClient = Pick<ClientApi, "listSchedules" | "createSchedule" | "updateSchedule" | "deleteSchedule" | "runSchedule">;
+type ScheduleClient = Pick<ClientApi, "listSchedules" | "createSchedule" | "updateSchedule" | "deleteSchedule" | "runSchedule"> & Partial<Pick<ClientApi, "getProfiles">>;
 
 const refreshInterval = 30_000;
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -30,7 +30,7 @@ function useSchedules(client: Pick<ClientApi, "listSchedules">, active: boolean)
     try {
       const result = await client.listSchedules();
       if (current !== request.current) return;
-      setItems(result); setError("");
+      setItems(result && [...result]); setError("");
     } catch (err) {
       if (current === request.current) setError(errorText(err));
     } finally {
@@ -66,6 +66,7 @@ const runStatusKey = (run: ScheduleRun): MessageKey => `schedules.run.${run.stat
 
 
 interface SchedulesPageProps {
+  surfaceActive?: boolean;
   initialScheduleId?: string;
   client: ScheduleClient;
   projects: DesktopProject[];
@@ -78,9 +79,9 @@ interface SchedulesPageProps {
   onOpenSession: (sessionId: string) => Promise<void>;
 }
 
-export function SchedulesPage({ initialScheduleId, client, projects, workspaces, conversations, bindings, favorites, agents, sessionTitle, onOpenSession }: SchedulesPageProps) {
+export function SchedulesPage({ surfaceActive = true, initialScheduleId, client, projects, workspaces, conversations, bindings, favorites, agents, sessionTitle, onOpenSession }: SchedulesPageProps) {
   useLocale();
-  const { items, loaded, error, refresh } = useSchedules(client, true);
+  const { items, loaded, error, refresh } = useSchedules(client, surfaceActive);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
   // Confirmations fade; errors stay until the next action.
   useEffect(() => {
@@ -99,6 +100,22 @@ export function SchedulesPage({ initialScheduleId, client, projects, workspaces,
   const [showCompleted, setShowCompleted] = useState(false);
   const [page, setPage] = useState(1);
   const { pageCount, currentPage, items: pageItems } = completedSchedulePage(completed, page);
+  // Resolve only visible cards. The same key may refer to different profiles in two workspaces.
+  const [catalogs, setCatalogs] = useState(new Map<string, ProfilesResponse>());
+  useEffect(() => {
+    if (!surfaceActive || !client.getProfiles) return;
+    let active = true;
+    const roots = new Set((showCompleted ? pageItems : [...recurring, ...once]).flatMap(item => {
+      const root = workspaceById.get(item.workspace_id)?.root_path;
+      return root && item.target === "new_session" && item.agent === "zotigo" && item.profile ? [root] : [];
+    }));
+    for (const root of roots) {
+      void client.getProfiles(root).then(catalog => {
+        if (active) setCatalogs(current => new Map(current).set(root, catalog));
+      }).catch(() => { /* Retain the last label or the stored key while offline. */ });
+    }
+    return () => { active = false; };
+  }, [client, surfaceActive, items, workspaceById, showCompleted, currentPage]);
   const toolbar = useRef<HTMLDivElement>(null);
   useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
 
@@ -159,7 +176,7 @@ export function SchedulesPage({ initialScheduleId, client, projects, workspaces,
         {schedule.at && schedule.at !== last?.at && <div><dt>{t("schedules.scheduledFor")}</dt><dd>{formatScheduleDate(schedule.at)}</dd></div>}
         <div><dt>{t("schedules.target")}</dt><dd>{schedule.target === "this_session" && schedule.session_id
           ? <>{t("schedules.intoSessionLabel")} {sessionLink(schedule.session_id)}</>
-          : <>{t("schedules.newSessionEachRun")}{runtime && <span className="schedule-runtime"> · {runtimeLabel(runtime)}</span>}{schedule.approval_policy && <span className="schedule-runtime"> · {approvalPolicyLabel(schedule.approval_policy as ApprovalPolicy)}</span>}</>}</dd></div>
+          : <>{t("schedules.newSessionEachRun")}{runtime && <span className="schedule-runtime"> · {runtimeLabel(runtime, workspace && catalogs.get(workspace.root_path)?.profiles)}</span>}{schedule.approval_policy && <span className="schedule-runtime"> · {approvalPolicyLabel(schedule.approval_policy as ApprovalPolicy)}</span>}</>}</dd></div>
         {schedule.created_by_session_id && schedule.created_by_session_id !== schedule.session_id && <div><dt>{t("schedules.createdBy")}</dt><dd>{sessionLink(schedule.created_by_session_id)}</dd></div>}
         {schedule.cron && schedule.next_run_at && schedule.state === "active" && <div><dt>{t("schedules.nextRun")}</dt><dd>{formatScheduleDate(schedule.next_run_at)}</dd></div>}
         {last && <div><dt>{t("schedules.lastRun")}</dt><dd><span className={`schedule-run-status ${last.status}`}>{t(runStatusKey(last))}</span> · {formatScheduleDate(last.at)}</dd></div>}
@@ -445,7 +462,7 @@ function ScheduleDialog({ client, schedule, currentState, onCompleted, projects,
           <small>{frequency.kind === "cron" ? t("schedules.cronHelp") : t("schedules.timezoneHelp")}</small>
         </label>}
         {!schedule && target === "new_session" && <ChannelDefaultRuntime label={t("schedules.runtime")} value={runtime} onChange={setRuntime}
-          workspaceRoot={workspace?.root_path} favorites={favorites} agents={agents} disabled={busy} />}
+          workspaceRoot={workspace?.root_path ?? null} favorites={favorites} agents={agents} disabled={busy} />}
         {/* A saved schedule has a resolved runtime the daemon cannot reset to
             "inherit", so editing offers only another runtime. */}
         {schedule?.target === "new_session" && runtime && <ScheduleRuntimeEditor runtime={runtime} onChange={setRuntime}

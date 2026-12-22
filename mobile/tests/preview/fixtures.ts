@@ -751,8 +751,8 @@ const agents = {
 };
 
 const modelSettings: Record<string, ModelSettings> = Object.fromEntries(["home", "work"].map(host => [host, {
-  revision: "1", web_search: { provider: "tavily", has_tavily_key: true, has_deepseek_key: false }, default_profile: "balanced", defaults: { context_window: 200000, max_output_tokens: 32000 },
-  profiles: ["balanced", "review"].map(name => ({ name, provider: "openai", model: "gpt-5.3-codex", base_url: "", thinking_level: name === "review" ? "high" : "", context_window: 0, max_output_tokens: null, mode: "", has_api_key: true })),
+  supports_display_name: true, revision: "1", web_search: { provider: "tavily", has_tavily_key: true, has_deepseek_key: false }, default_profile: "balanced", defaults: { context_window: 200000, max_output_tokens: 32000 },
+  profiles: ["balanced", "review"].map(name => ({ name, display_name: name === "review" ? "Release reviewer" : name, provider: "openai", model: "gpt-5.3-codex", base_url: "", thinking_level: name === "review" ? "high" : "", context_window: 0, max_output_tokens: null, mode: "", has_api_key: true })),
 }]));
 
 /** Paths requested so far, for smoke checks on how often a screen reloads. */
@@ -941,7 +941,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     } else if (change.action === "default") settings.default_profile = change.profile.name;
     else if (change.action === "delete") settings.profiles = settings.profiles.filter(p => p.name !== change.profile.name);
     else {
-      const profile = { ...change.profile, has_api_key: change.api_key === undefined ? change.profile.has_api_key : !!change.api_key };
+      const profile = { ...change.profile, display_name: change.profile.display_name?.trim() || change.profile.name, has_api_key: change.api_key === undefined ? change.profile.has_api_key : !!change.api_key };
       settings.profiles = [...settings.profiles.filter(p => p.name !== profile.name), profile];
     }
     settings.revision = String(Number(settings.revision) + 1);
@@ -1889,7 +1889,7 @@ function fixtureSchedules(): import("@zotigo/shared/schedules").Schedule[] {
     },
     {
       id: "schedule-once", workspace_id: "workspace-review", target: "new_session", title: "Review release notes",
-      prompt: "Check the release notes before launch.", state: "active", at: at(day),
+      agent: "zotigo", profile: "review", prompt: "Check the release notes before launch.", state: "active", at: at(day),
       created_at: at(-day), updated_at: at(-day), runs: [],
     },
     ...Array.from({ length: 21 }, (_, index) => {

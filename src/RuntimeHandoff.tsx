@@ -3,7 +3,7 @@ import { CircleAlert, LoaderCircle, X } from "lucide-react";
 import { t } from "../shared/i18n/index";
 import type { MainRuntime, MainSettings } from "../shared/mainAgent";
 import {
-  handoffExplanation, handoffOptions, handoffTarget, mainSessionId,
+  handoffExplanation, handoffOptions, handoffTarget, handoffTargetLabel, mainSessionId,
   runtimeFailureText, runtimeSwitches, stripHandoff,
   type HandoffPreview, type HandoffStrategy, type RuntimeSwitch,
 } from "../shared/runtimeSwitches";
@@ -56,7 +56,7 @@ export function RuntimeHandoffDialog({ request, inbox, disabled, onClose, onConf
     ? t(main ? "main.switchHelp" : "runtime.switchHelp") + (main && inbox ? " " + t("main.inboxSwitch") : "")
     : preview ? handoffExplanation(preview, main, settings?.inbox_enabled, !!followers) : failed ? t("handoff.previewFailed") : t("handoff.loading");
   return <ConfirmActionDialog destructive={false} busy={false}
-    title={t("main.switchTitle", { model: preview?.target_label ?? label })}
+    title={t("main.switchTitle", { model: handoffTargetLabel(label, preview) })}
     description={description} action={t(failed ? "handoff.retry" : "main.switchAction")}
     confirmDisabled={disabled || (choice && !preview && !failed)} onCancel={onClose}
     onConfirm={() => {
