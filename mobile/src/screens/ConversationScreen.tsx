@@ -479,7 +479,7 @@ function ConversationContent() {
   const sheet = {
     listOpen,
     openList: () => setListOpen(true),
-    to: workStack.at(-1),
+    pages: workStack,
     anchor: composerAnchor,
     show: showWork,
     close: closeWork,

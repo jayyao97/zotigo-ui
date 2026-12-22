@@ -80,7 +80,7 @@ export function useAgenda(active: boolean) {
   return { ...agenda, marks, personal, index: data, error, excerpt };
 }
 type Desk = ReturnType<typeof useAgenda>;
-export function SaveMark({ session, item }: { session: string; item: DisplayItem }) {
+export function SaveMark({ session, item, context }: { session: string; item: DisplayItem; context?: string }) {
   const personal = personalFor(useDaemon()),
     marks = useSyncExternalStore(personal.subscribe, personal.snapshot);
   if (!isText(item)) return null;
@@ -95,7 +95,7 @@ export function SaveMark({ session, item }: { session: string; item: DisplayItem
   return (
     <IconButton
       icon={saved || point ? BookmarkCheck : Bookmark}
-      label={t(saved ? "desk.bookmarkSaved" : point ? "desk.bookmarkResume" : "desk.bookmark")}
+      label={[t(saved ? "desk.bookmarkSaved" : point ? "desk.bookmarkResume" : "desk.bookmark"), context].filter(Boolean).join(" · ")}
       onPress={() => {
         const later = marks.until[key] > Date.now();
         Alert.alert(

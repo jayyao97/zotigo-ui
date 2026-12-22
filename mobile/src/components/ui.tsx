@@ -136,6 +136,7 @@ export function TextField({
  */
 export function Action({
   label,
+  accessibilityLabel,
   onPress,
   disabled,
   danger,
@@ -145,6 +146,7 @@ export function Action({
   icon: Icon,
 }: {
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   disabled?: boolean;
   danger?: boolean;
@@ -165,6 +167,7 @@ export function Action({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled }}
       onPress={onPress}
       disabled={disabled}

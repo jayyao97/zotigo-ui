@@ -151,6 +151,7 @@ test("a historical assignment cannot acquire a newer revision's verdict or sessi
     detail.links.map((l) => l.to.session),
     ["sess_old"],
   );
+  assert.deepEqual(detail.task?.summaries, ["Needs review"]);
   assert.ok(detail.paragraphs.includes("Needs review"));
   assert.ok(!detail.paragraphs.includes("New evidence"));
 });

@@ -146,17 +146,70 @@ try {
   assert.equal(await evaluate('window.workDialog?.isConnected'), true, 'Overview retains its sheet on return');
   await click('Close sheet'); await delay(400);
   checks.push('Snooze and restore an outstanding request from the overview');
-  await click('View original'); await bodyIncludes('The selected conversation and draft survived both rotations.');
-  await shot('main-original'); await click('Close sheet'); await delay(400);
-  await click('View task'); await bodyIncludes('Keep the conversation and draft on rotation.');
+  for (const title of ['Verify release build', 'Check iPad navigation']) {
+    for (const action of ['Open session', 'View original', 'View task']) {
+      await wait(`${visibleButtons}.some(e => e.getAttribute('aria-label') === '${action} · ${title}')`);
+    }
+  }
+  checks.push('VoiceOver labels identify which report each action belongs to');
+  await click('View original · Check iPad navigation'); await bodyIncludes('The selected conversation and draft survived both rotations.');
+  const openButton = `${visibleButtons}.find(e => e.closest('[role="dialog"]') && e.textContent.trim()==='Open session')`;
+  const buttonTop = () => evaluate(`(${openButton}).getBoundingClientRect().top`);
+  await delay(400);
+  const top = await buttonTop();
+  async function checkSessionAction() {
+    await wait(`(() => {
+      const button = (${openButton})?.getBoundingClientRect();
+      if (!button) return false;
+      const sheet = document.querySelector('[data-testid="bottom-sheet"]').getBoundingClientRect();
+      return button.width >= 44 && button.height >= 44 && button.top >= sheet.top &&
+        button.top - sheet.top < 24 && sheet.right - button.right <= 20 && sheet.right >= button.right;
+    })()`, 'Open session has a full touch target at the trailing edge of the sheet header');
+  }
+  await checkSessionAction();
+  await shot('main-original');
+  await evaluate(`(() => {
+    const scroller = [...document.querySelectorAll('[role="dialog"] *')].find(e =>
+      getComputedStyle(e).overflowY === 'auto' && e.scrollHeight > e.clientHeight + 50);
+    if (!scroller) throw Error("Expected long preview");
+    scroller.scrollTop = scroller.scrollHeight;
+    if (!scroller.scrollTop) throw Error("Preview did not scroll");
+  })()`);
+  await delay(150);
+  assert.equal(await buttonTop(), top, 'Open session stays fixed when scrolling');
+  await shot('main-original-end');
+  for (const [width, height] of [[320, 568], [1024, 768], [393, 852]]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
+    await delay(450);
+    await checkSessionAction();
+    if (width !== 393) await shot('main-original-' + width);
+  }
+  await click('Close sheet'); await delay(400);
+  await click('View task · Check iPad navigation'); await bodyIncludes('Keep the conversation and draft on rotation.');
+  await checkSessionAction();
   await shot('main-linked-task');
   await evaluate(`window.workDialog = document.querySelector('[role="dialog"]'); true`);
-  await click('Check iPad navigation', '[role="dialog"]');
+  await click('Preview', '[role="dialog"]');
   await bodyIncludes('The selected conversation and draft survived both rotations.');
+  await shot('main-related-preview');
   await click('Back', '[role="dialog"]'); await bodyIncludes('Keep the conversation and draft on rotation.');
+  await evaluate(`__ZOTIGO_PREVIEW__.fault('home','source-unavailable')`);
+  await click('Preview', '[role="dialog"]'); await bodyIncludes('Source unavailable.');
+  await click('Back', '[role="dialog"]');
+  await bodyIncludes('Keep the conversation and draft on rotation.');
+  assert.equal(await evaluate("document.body.innerText.includes('Source unavailable.')"), false);
+  await checkSessionAction();
+  await evaluate(`__ZOTIGO_PREVIEW__.fault('home','none')`);
+  checks.push('Back after a failed preview restores the loaded task even when its endpoint is unavailable');
   assert.equal(await evaluate('window.workDialog?.isConnected'), true, 'Task and source share one native sheet');
   await click('Close sheet'); await delay(400);
-  await click('View original'); await click('Open session', '[role="dialog"]');
+  await click('Open session · Check iPad navigation');
+  await wait(`document.querySelectorAll('[aria-label="Conversation details"]').length > 1`);
+  await delay(400);
+  assert.equal(await evaluate(`!!document.querySelector('[role="dialog"]')`), false);
+  await back(); await bodyIncludes('The iPad split view needs one more check');
+  checks.push('Reports open the source session in one tap, with a separate scrollable preview');
+  await click('View original · Check iPad navigation'); await delay(400); await tapSheet('Open session');
   const details = `[...document.querySelectorAll('[aria-label="Conversation details"]')].at(-1)`;
   await wait(`document.querySelectorAll('[aria-label="Conversation details"]').length > 1`);
   await delay(400);
@@ -165,8 +218,22 @@ try {
   await bodyIncludes('No matching tasks');
   await evaluate("[...document.querySelectorAll('[role=tab]')].find(x=>x.textContent==='Ended').click()");
   await bodyIncludes('Verified ·'); await shot('related-ended');
+  await call('Emulation.setDeviceMetricsOverride', {width: 320, height: 480, deviceScaleFactor: 2, mobile: true});
+  await delay(450);
+  const listScroll = `[...document.querySelectorAll('[role="dialog"] *')].find(e =>
+    getComputedStyle(e).overflowY === 'auto' && e.clientHeight && e.scrollHeight > e.clientHeight + 50)`;
+  await wait(`!!(${listScroll})`, 'related tasks scroll on a small screen');
+  const offset = await evaluate(`(() => {
+    const list = ${listScroll};
+    list.scrollTop = list.scrollHeight;
+    return list.scrollTop;
+  })()`);
+  assert.ok(offset > 0);
   await click('Check iPad navigation', '[role="dialog"]'); await bodyIncludes('Keep the conversation and draft on rotation.');
   await click('Back', '[role="dialog"]'); await bodyIncludes('Verified ·');
+  assert.equal(await evaluate(`(${listScroll}).scrollTop`), offset, 'Back preserves the related task list offset');
+  await call('Emulation.setDeviceMetricsOverride', {width: 393, height: 852, deviceScaleFactor: 2, mobile: true});
+  await delay(450);
   await click('Close sheet'); await delay(400); await back();
   await bodyIncludes('The iPad split view needs one more check');
   checks.push('Conversation details keeps related tasks out of chat, filters history and preserves the filter on return');

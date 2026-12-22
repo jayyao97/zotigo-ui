@@ -255,6 +255,8 @@ can limit coverage. The page does not estimate currency amounts.
 
 Task reports and session updates have separate dated headings. Use **View original** for a cited message or **View conversation** for the exchange near completion. The preview reads stored text without opening the target conversation or acknowledging its unread messages. **Open session** takes you into the live conversation. A report with several sources can have several links. Older reports may only have a heading.
 
+On mobile, tap **Open session** on a report to continue working. Tap the document icon to preview the source or the checklist to see task details. The preview keeps **Open session** in the upper right while you scroll.
+
 A dispatch row records the submission status at that time. Select **View task** for the assignment, acceptance criteria and result. Open **Session details → Related tasks** in the execution session (**… → Related tasks** on mobile). The list opens on unfinished assignments, including blocked and partial results. Choose **Ended** or **All** to inspect earlier work. Each page shows up to five tasks, one per task ID. Older hosts show at most 20 assignments and may include completed work under Open. One conversation can cover several tasks. An assignment can be older than the current version. Previewing it never reruns it. Links in assistant replies navigate only within the selected host.
 
 ## Workspace session order

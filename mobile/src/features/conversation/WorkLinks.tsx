@@ -1,6 +1,9 @@
 import { SaveMark } from "./Attention";
 import { useCallback, useEffect, useState } from "react";
 import { Text, View } from "react-native";
+import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
+import FileText from "lucide-react-native/icons/file-text";
+import ListChecks from "lucide-react-native/icons/list-checks";
 import Bell from "lucide-react-native/icons/bell";
 import { t } from "@zotigo/shared/i18n/index";
 import {
@@ -16,7 +19,7 @@ import {
 } from "@zotigo/shared/workLinks";
 import type { DisplayItem } from "@zotigo/shared/zotigod";
 import { WorkPreview, type ConversationSheet } from "./WorkPreview";
-import { Action, ListRow, Loading, Notice, Segmented, colors, space, styles } from "../../components/ui";
+import { Action, IconButton, ListGroup, ListRow, Loading, Notice, Segmented, colors, space, styles } from "../../components/ui";
 import { useDaemon } from "../../platform/context";
 import { useCatalogLoad } from "../catalog/hooks";
 
@@ -33,18 +36,17 @@ export function ReportHeading({ item, id }: { item: DisplayItem; id: string }) {
         paddingTop: space.md,
         borderTopWidth: 1,
         borderColor: colors.border,
-        flexDirection: "row",
-        alignItems: "center",
         gap: space.sm,
-        flexWrap: "wrap",
       }}
     >
-      <Bell size={15} color={colors.muted} />
-      <Text style={styles.muted}>{t(report.kind === "task" ? "work.report" : "work.inbox")}</Text>
-      <Text style={styles.muted}>{reportTime(item)}</Text>
-      {!report.task_id && !report.sources?.length && <SaveMark session={id} item={item} />}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+        <Bell size={15} color={colors.muted} />
+        <Text style={styles.muted}>{t(report.kind === "task" ? "work.report" : "work.inbox")}</Text>
+        <Text style={[styles.muted, { marginLeft: "auto" }]}>{reportTime(item)}</Text>
+        {!report.task_id && !report.sources?.length && <SaveMark session={id} item={item} context={report.title || reportTime(item)} />}
+      </View>
       {!!report.title && (
-        <Text numberOfLines={2} style={styles.text}>
+        <Text style={[styles.text, { fontWeight: "600" }]}>
           {report.title}
         </Text>
       )}
@@ -56,28 +58,48 @@ export function ReportLinks({ item, id, show }: { item: DisplayItem; id: string;
   const report = mainReport(id, item);
   const sources = report?.sources ?? [];
   if (!report || (!report.task_id && !sources.length)) return null;
+  const context = report.title || reportTime(item);
+  const describe = (label: string) => context ? label + " · " + context : label;
+  const single = sources.length === 1 ? sources[0] : undefined;
+  const task = report.task_id ? { task: report.task_id, version: report.version } : undefined;
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: space.sm }}>
-      {sources.map((s, i) => (
-        <Action
-          secondary
-          key={s.session}
-          onPress={() => show(s)}
-          label={
-            sources.length > 1
-              ? t("work.source", { number: i + 1 })
-              : t(s.sequence ? "work.original" : s.through ? "work.context" : "work.open")
-          }
-        />
-      ))}
-      {report.task_id && (
-        <Action
-          secondary
-          label={t("work.task")}
-          onPress={() => show({ task: report.task_id!, version: report.version })}
-        />
+    <View style={{ paddingHorizontal: space.sm }}>
+      {sources.length > 1 && (
+        <ListGroup style={{ marginHorizontal: space.sm }}>
+          {sources.map((source, index) => (
+            <ListRow
+              key={source.session}
+              title={t("work.openSource", { number: index + 1 })}
+              accessibilityLabel={describe(t("work.openSource", { number: index + 1 }))}
+              onPress={() => show({ session: source.session })}
+              chevron={false}
+              icon={ArrowUpRight}
+              accessory={!!(source.sequence || source.through) && (
+                <IconButton icon={FileText} label={describe(t("work.previewSource", { number: index + 1 }))} onPress={() => show(source)} />
+              )}
+            />
+          ))}
+        </ListGroup>
       )}
-      <SaveMark session={id} item={item} />
+      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
+        {single ? (
+          <Action secondary icon={ArrowUpRight} label={t("work.open")}
+            accessibilityLabel={describe(t("work.open"))} onPress={() => show({ session: single.session })} />
+        ) : task && (
+          <Action secondary icon={ListChecks} label={t("work.task")}
+            accessibilityLabel={describe(t("work.task"))} onPress={() => show(task)} />
+        )}
+        <View style={{ marginLeft: "auto", flexDirection: "row" }}>
+          {single && !!(single.sequence || single.through) && (
+            <IconButton icon={FileText}
+              label={describe(t(single.sequence ? "work.original" : "work.previewConversation"))} onPress={() => show(single)} />
+          )}
+          {single && task && (
+            <IconButton icon={ListChecks} label={describe(t("work.task"))} onPress={() => show(task)} />
+          )}
+          <SaveMark session={id} item={item} context={context} />
+        </View>
+      </View>
     </View>
   );
 }

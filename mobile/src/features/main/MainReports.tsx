@@ -89,7 +89,7 @@ function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; t
           onPress={() => nav.navigate("Conversation", { id: item.target!, title: item.title })} />}
       </View>)}
     </View>}
-    {source && <WorkPreview to={source} close={() => setSource(undefined)} show={to => {
+    {source && <WorkPreview pages={[source]} close={() => setSource(undefined)} show={to => {
       setSource(undefined);
       if ("session" in to) nav.navigate("Conversation",{id:to.session,title});
     }}/>}

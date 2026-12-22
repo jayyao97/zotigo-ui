@@ -189,6 +189,7 @@ type Reader = {
 };
 export interface WorkDetail {
   heading: string;
+  task?: { version: string; status: string; instruction?: string; acceptance?: string; summaries: string[] };
   paragraphs: string[];
   links: { title: string; to: Source }[];
   before?: string;
@@ -226,14 +227,22 @@ export async function workDetail(to: WorkLink, read: Reader): Promise<WorkDetail
             ? t(taskStatusKey(event))
             : t("main.awaiting");
     const matches = data.events.filter((e) => e.task === to.task && e.version === version.version);
+    const task = {
+      version: t("main.version", { version: version.version }),
+      status: latest && latest.version !== version.version ? t("work.newer", { version: latest.version }) : status,
+      instruction: version.instruction,
+      acceptance: version.acceptance,
+      summaries: [...new Set(matches.flatMap((e) => (e.summary ? [e.summary] : [])))],
+    };
     return {
       heading: version.goal,
+      task,
       paragraphs: [
-        t("main.version", { version: version.version }),
-        latest && latest.version !== version.version ? t("work.newer", { version: latest.version }) : status,
-        version.instruction && t("main.instruction") + "\n" + version.instruction,
-        version.acceptance && t("main.criteria") + "\n" + version.acceptance,
-        ...new Set(matches.flatMap((e) => (e.summary ? [e.summary] : []))),
+        task.version,
+        task.status,
+        task.instruction && t("main.instruction") + "\n" + task.instruction,
+        task.acceptance && t("main.criteria") + "\n" + task.acceptance,
+        ...task.summaries,
       ].filter((p): p is string => !!p),
       links: matches.flatMap((e) =>
         e.target && sessionID.test(e.target)

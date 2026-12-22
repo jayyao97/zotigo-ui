@@ -23,6 +23,7 @@ type Fault =
   | "unauthorized"
   | "catalog"
   | "save-conflict"
+  | "source-unavailable"
   | "runtime-rejected"
   | "runtime-long"
   | "runtime-preview-failed"
@@ -526,7 +527,16 @@ function makeHost(work: boolean): HostState {
     release.title = "Check iPad navigation";
     release.items = [
       display(1,"user_message",{content:[{type:"text",text:"Check that split view keeps the selected conversation."}]}),
-      display(2,"assistant_message",{content:[{type:"text",text:"The selected conversation and draft survived both rotations."}]}),
+      display(2, "assistant_message", { content: [{ type: "text", text: [
+        "The selected conversation and draft survived both rotations.",
+        "Portrait kept the conversation list and the draft in place. Opening the keyboard left enough room to read the last reply.",
+        "After rotating to landscape, the selected workspace stayed visible in the sidebar. The conversation kept its reading position.",
+        "I switched between the project list and the conversation twice. The draft was still there when I returned.",
+        "With larger text enabled, the conversation title wrapped without hiding the Back button or the task actions.",
+        "The narrow split view moved the project list behind Back. Expanding the window restored the same selection.",
+        "I also tested a long report. Its preview scrolls independently of the button that opens the full session.",
+        "No messages were sent during these navigation checks.",
+      ].join("\n\n") }] }),
       display(3,"turn_completed",{turn:{id:"rotate"}}),
     ];
     const assistant = sessions.get("sess_main_agent")!;
@@ -541,7 +551,8 @@ function makeHost(work: boolean): HostState {
       display(2, "turn_started", { turn: { id: "release" } }),
       display(3, "assistant_message", { content: [{ type: "text", text: "The [iPad split view](#session-sess_release) needs one more check. I’ll track the test log and follow up when it arrives." }] }),
       display(4, "turn_completed", { turn: { id: "release" } }),
-      display(5, "assistant_message", { id: "main_report_preview", report:{kind:"task",title:"Check iPad navigation",task_id:"task_release",version:1,sources:[{session:"sess_release",sequence:2}]}, content: [{ type: "text", text: "The iPad split view passed the navigation checks." }] }),
+      display(5, "assistant_message", { id: "main_report_build", report:{kind:"task",title:"Verify release build",task_id:"task_build",version:1,sources:[{session:"sess_release",sequence:1}]}, content: [{ type: "text", text: "The release build is ready." }] }),
+      display(6, "assistant_message", { id: "main_report_preview", report:{kind:"task",title:"Check iPad navigation",task_id:"task_release",version:1,sources:[{session:"sess_release",sequence:2}]}, content: [{ type: "text", text: "The iPad split view passed the navigation checks." }] }),
     ];
   }
   return {
@@ -845,14 +856,14 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       const linked = url.searchParams.get("session_id") === "sess_release";
       const matched = linked && url.searchParams.get("filter") !== "open";
       const page = matched && !Number(url.searchParams.get("offset"));
-      return envelope({
-        view, turns: [], events: [], related_total: matched ? 1 : 0,
-        tasks: page ? { task_release: [{ id: "task_release", version: 1, goal: "Check iPad navigation",
-          source_turn: "release", state: "active", created_at: stamp, related_status: "verified" }] } : {},
-      });
+      const tasks = Object.fromEntries(["Review changes", "Install build", "Test rotation", "Check the draft", "Check iPad navigation"].map((goal, i) => {
+        const id = i === 4 ? "task_release" : "task_related_" + i;
+        return [id, [{ id, version: 1, goal, source_turn: "release", state: "active", created_at: stamp, related_status: "verified" }]];
+      }));
+      return envelope({view, turns: [], events: [], related_total: matched ? 5 : 0, tasks: page ? tasks : {}});
     }
     if (view === "task") {
-      const matched = url.searchParams.get("task_id") === "task_release";
+      const matched = host.fault !== "source-unavailable" && url.searchParams.get("task_id") === "task_release";
       return envelope({view,turns:[],tasks:matched ? {task_release:[{id:"task_release",version:1,goal:"Check iPad navigation",source_turn:"release",state:"active",created_at:stamp,acceptance:"Keep the conversation and draft on rotation."}]} : {},
         events:matched ? [{id:"event",title:"Check iPad navigation",target:"sess_release",review:{task_id:"task_release",version:1,created_at:stamp,state:"reviewed",verdict:"verified",target_sequence:3,calls:1,retries:0}}] : []});
     }
@@ -1434,6 +1445,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       });
     }
     if (action === "items/window") {
+      if (host.fault === "source-unavailable" && id === "sess_release") return failure("Missing original", 404);
       const index = session.items.findIndex(
         (item) => item.id === url.searchParams.get("message_id") || String(item.sequence) === url.searchParams.get("sequence"),
       );

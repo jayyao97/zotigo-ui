@@ -458,7 +458,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           onPress={() => switchView(!activity)} />
       </View>
       {!activity && !query && <MainEntry />}
-      {current&&<WorkPreview to={current} show={show} close={()=>push([])} back={stack.length>1?()=>push(s=>s.slice(0,-1)):undefined}/>}
+      {current&&<WorkPreview pages={stack} show={show} close={()=>push([])} back={stack.length>1?()=>push(s=>s.slice(0,-1)):undefined}/>}
       {activity && (
         <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, gap: space.sm }}>
           <Text accessibilityRole="header" style={{ ...type.title, color: colors.text, flex: 1 }}>{t("recentSessions.title")}</Text>
