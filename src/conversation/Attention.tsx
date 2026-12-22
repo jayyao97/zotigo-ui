@@ -21,6 +21,7 @@ import {
   emptyIndex,
   filters,
   insertMention,
+  shortMentionTitle,
   mentionQuery,
   references,
   dueTime,
@@ -368,25 +369,22 @@ export function Mentions({
   client,
   prompt,
   caret,
-  items,
-  id,
   onChange,
 }: {
   client: ClientApi;
   prompt: string;
   caret: number;
-  items: DisplayItem[];
-  id: string;
   onChange: (text: string, caret: number) => void;
 }) {
   const m = mentionQuery(prompt, caret);
-  const [index, set] = useState(emptyIndex);
+  const menu = useRef<HTMLDivElement>(null);
+  const [index, set] = useState<typeof emptyIndex>();
   const [highlight, select] = useState<string>();
   const [dismissed, dismiss] = useState(false);
   useEffect(() => dismiss(false), [prompt, caret]);
   const term = dismissed ? undefined : m?.query;
-  useEffect(() => {
-    set(emptyIndex);
+  useLayoutEffect(() => {
+    set(undefined);
     select(undefined);
     if (term === undefined) return;
     let live = true;
@@ -396,7 +394,7 @@ export function Mentions({
           (v) => {
             if (live) set(v);
           },
-          () => {},
+          () => { if (live) set(emptyIndex); },
         ),
       180,
     );
@@ -405,22 +403,27 @@ export function Mentions({
       clearTimeout(timer);
     };
   }, [term, client]);
-  const results = m && !dismissed ? references(index.links, id, items, m.query) : [];
-  // Session/task results can arrive after the user highlighted a local message.
+  const pending = term !== undefined && !index;
+  const results = m && !dismissed && index ? references(index.links) : [];
   const selected = Math.max(
     0,
     results.findIndex((e) => e.key === highlight),
   );
+  useLayoutEffect(() => {
+    menu.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
   function choose(e: Entry) {
     if (!m) return;
     const next = insertMention(prompt, m, e);
     onChange(next.text, next.caret);
   }
-  useEffect(() => {
-    if (!results.length) return;
+  useLayoutEffect(() => {
+    if (!pending && !results.length) return;
+    const form = menu.current?.closest<HTMLFormElement>("form.composer");
+    if (!form) return;
     function keys(e: KeyboardEvent) {
       if (
-        e.isComposing ||
+        e.isComposing || e.keyCode === 229 ||
         e.shiftKey ||
         e.ctrlKey ||
         e.metaKey ||
@@ -432,27 +435,29 @@ export function Mentions({
       if (e.key === "Escape") {
         dismiss(true);
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        select(results[(selected + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length].key);
-      } else if (e.key === "Tab" && results[selected]) choose(results[selected]);
-      else return;
+        if (!pending) select(results[(selected + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length].key);
+      } else if ((e.key === "Tab" || e.key === "Enter") && results[selected]) choose(results[selected]);
+      else if (!pending || e.key !== "Enter") return;
       e.preventDefault();
       e.stopPropagation();
     }
-    document.addEventListener("keydown", keys, true);
-    return () => document.removeEventListener("keydown", keys, true);
+    form.addEventListener("keydown", keys, true);
+    return () => form.removeEventListener("keydown", keys, true);
   });
+  if (pending) return <div hidden ref={menu} />;
   if (!results.length) return null;
   return (
-    <div className="desk desk-mentions" aria-label={t("desk.mention")}>
+    <div ref={menu} className="desk desk-mentions" aria-label={t("desk.mention")}>
       {results.map((e, i) => (
         <button
           type="button"
           key={e.key}
+          title={e.title}
           aria-pressed={i === selected}
           onMouseDown={(v) => v.preventDefault()}
           onClick={() => choose(e)}
         >
-          <small>{caption(e)}</small> {e.title}
+          <small>{caption(e)}</small> {shortMentionTitle(e.title) || caption(e)}
         </button>
       ))}
     </div>

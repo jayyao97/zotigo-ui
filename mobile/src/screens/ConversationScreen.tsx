@@ -857,7 +857,7 @@ function ConversationContent() {
           }
         />
         {updates>0&&<Action secondary label={t("desk.new",{count:updates})} onPress={()=>{setUpdates(0);scroll.scrollToLatest()}}/>}
-        {canEdit&&!saved.attempt&&<Mentions id={id} items={state.items} text={draft.text} caret={caret} change={(text,next)=>{update({text});setCaret(next)}}/>}
+        {canEdit&&!saved.attempt&&<Mentions key={id} text={draft.text} caret={caret} change={(text,next)=>{update({text});setCaret(next)}}/>}
         <ComposerSkills
           returnKey={skillReturn}
           text={draft.text}

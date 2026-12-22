@@ -1,3 +1,4 @@
+import { appendTaskMention } from "../shared/attention";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { JSDOM } from "jsdom";
@@ -145,4 +146,36 @@ test("board keeps the selected day and status across alerts, with history fetche
   await click(".board-bell");
   assert.equal(document.querySelector("input")!.value, day);
   assert.equal(document.querySelectorAll("select")[1].value, "progress");
+});
+
+test("board appends several references without opening a session and reflects edits to the draft", async context => {
+  const { root } = boardDOM(context);
+  const created = new Date().toISOString();
+  const ids = ["task_first", "task_second"];
+  const client: Pick<ClientApi, "mainOverview"> = {
+    async mainOverview() {
+      return {
+        tasks: Object.fromEntries(ids.map(id => [id, [{ id, created, source: "turn", version: 1, goal: "Review", state: "active" as const }]])),
+        turns: [],
+        events: [...ids, "legacy"].map(id => ({ id, task: id, version: 1, created, target: "sess_a", title: id, review: {}, retries: 0, state: "waiting" as const })),
+      };
+    },
+  };
+  let draft = "prior [$skill]";
+  const render = () => act(async () => root.render(<MainTasks active client={client} draft={draft}
+    onOpen={async () => assert.fail("must stay on the board")}
+    onReference={(id, title) => { draft = appendTaskMention(draft, id, title); }} />));
+  await render();
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>(".task-links button")].filter(b => b.title === t("desk.referenceTask"));
+  assert.equal(buttons().length, 2);
+  for (const button of buttons()) {
+    await act(async () => button.click());
+    await render();
+    assert.ok(button.disabled);
+  }
+  assert.equal(buttons().length, 0);
+  assert.equal(draft, "prior [$skill] @[Review](#task-task_first) @[Review](#task-task_second) ");
+  draft = "";
+  await render();
+  assert.equal(buttons().length, 2);
 });

@@ -282,10 +282,25 @@ Open **Settings → Archive management** or follow **View archives** after archi
 
 ## Search
 
-Press ⌘K / Ctrl+K, or click the search icon in the sidebar. The palette searches
-recent sessions by title, project or Workspace on the current host, lists
-matching Workspaces, and offers quick actions such as creating a session or a
-project. Use the arrow keys and Enter to open a result, Esc to close.
+Press ⌘K / Ctrl+K or click the sidebar search icon. The palette opens on
+**All** with recent sessions and quick actions. On hosts with unified search,
+switch tabs without retyping your query.
+
+| Tab | Results |
+| --- | --- |
+| All | Projects, workspaces and one result per session, with an excerpt when available |
+| Sessions | Session titles only |
+| Messages | Individual messages, newest first, with author and time when available |
+| Projects and workspaces | Matching locations, without pagination |
+
+Scroll down or use the arrow keys to load more sessions or messages. Click
+a title or press Enter to open the session at the match. Click an excerpt or
+press ⌘Enter / Ctrl+Enter to preview the original without leaving the current
+session. Press Esc to close.
+
+Message text search uses 2–64 characters. Archived sessions and workspaces
+are excluded. There is no date cutoff. New messages can take a little time
+to be indexed. Older hosts retain the original search without tabs.
 
 Inside a conversation, ⌘F / Ctrl+F searches its messages, including ones not yet
 loaded.
@@ -479,7 +494,7 @@ the app itself updates through its own distribution channel.
 
 | macOS | Windows / Linux | Action |
 | --- | --- | --- |
-| ⌘K | Ctrl+K | Search sessions and Workspaces |
+| ⌘K | Ctrl+K | Search sessions, Workspaces and messages |
 | ⌘P | Ctrl+P | Open the files panel |
 | ⌘⌥B | Ctrl+Alt+B | Show or hide the side panel |
 | ⌘F | Ctrl+F | Find in conversation |
@@ -498,6 +513,6 @@ Open **Overview** in Main Agent. Desktop and Web show a collapsible section abov
 
 * The bookmark beside a message lets you **Save for later**, **In one hour** or **Set reading position**. In one hour saves directly to Later and moves the message back to To do on this device when due, without sending a notification. An explicit position takes precedence over the automatically remembered one. Clear it to resume automatic tracking.
 * Activity has Recent, Unread, To do and Later. To do includes live approvals, blocking questions, explicitly saved messages and delivered task decisions. Approvals and questions must be answered in their original session. Handling a saved message or decision leaves its task and read state unchanged. The clock moves an item to Later for one hour. Bring it back at any time. These marks and positions are local to this client and host.
-* Type @ at the start of a word in an existing conversation. Pick a matching workspace session, task or message in loaded history. On Desktop use arrow keys and Tab. The reference is added to the editable draft. The label and identifier become part of the prompt when sent.
+* Type @ at the start of a word in an existing conversation. Pick a session or task. Type @ again to add another reference. On Desktop and Web use the arrow keys and press Enter or Tab to insert the selected reference. Press Escape to dismiss the menu. Desktop and Web show a compact label. Hover for the full draft label or delete the reference as one unit. On the Main Agent board, choose **Reference** on multiple task cards to append them to the draft without leaving the board or sending a message. The label and identifier become part of the prompt when sent.
 * Describe several assignments together or use **Multiple assignments** to start a list. Give each item its own destination, constraints and desired report. The model decides how to split them and can ask for clarification. Check the individual receipts. An uncertain submission requires verification before retrying. The retry control prepares an editable request for just that failed call. It never resubmits the batch.
 * While reading earlier messages or drafting a reply, tap the new updates count to return to the latest reports. Overview shows a bounded sample of recent changes. Open Activity for older unread conversations.

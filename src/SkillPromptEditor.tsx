@@ -1,6 +1,8 @@
 import { useLocale } from "./i18n";
 import { t, getLocale } from "../shared/i18n/index";
-import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { ListChecks, MessageSquare, Quote } from "lucide-react";
+import { mentionTokens, shortMentionTitle, type MentionToken } from "../shared/attention";
+import { useId, useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { minimalSetup } from "codemirror";
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, ViewPlugin, type ViewUpdate, placeholder } from "@codemirror/view";
@@ -28,9 +30,43 @@ class SkillWidget extends WidgetType {
     return span;
   }
 }
-function skillDecorations(names: string[]) {
-  const decorate = (view: EditorView) => Decoration.set(editorSkillTokens(view.state.doc.toString(), names).map(token =>
-    Decoration.replace({ widget: new SkillWidget(token.name) }).range(token.from, token.to)));
+class MentionWidget extends WidgetType {
+  ignoreEvent() { return false; }
+  constructor(readonly token: MentionToken, readonly icons: string) { super(); }
+  readonly locale = getLocale();
+  eq(other: MentionWidget) {
+    return this.token.href === other.token.href && this.token.label === other.token.label && this.locale === other.locale;
+  }
+  toDOM() {
+    const { kind, label } = this.token;
+    const span = document.createElement("span");
+    span.className = "inline-mention";
+    span.spellcheck = false;
+    const type = t(`desk.${kind}`);
+    span.title = label ? type + " · " + label : type;
+    span.setAttribute("role", "img");
+    span.setAttribute("aria-label", span.title);
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(icon.namespaceURI, "use");
+    use.setAttribute("href", "#" + this.icons + "-" + kind);
+    icon.append(use);
+    const text = document.createElement("span");
+    text.textContent = shortMentionTitle(label) || type;
+    span.append(icon, text);
+    return span;
+  }
+}
+function promptDecorations(names: string[], icons: string) {
+  const decorate = (view: EditorView) => {
+    const text = view.state.doc.toString();
+    return Decoration.set([
+      ...editorSkillTokens(text, names).map(token =>
+        Decoration.replace({ widget: new SkillWidget(token.name) }).range(token.from, token.to)),
+      ...mentionTokens(text).map(token =>
+        Decoration.replace({ widget: new MentionWidget(token, icons) }).range(token.from, token.to)),
+    ], true);
+  };
   const plugin = ViewPlugin.fromClass(class {
     decorations;
     constructor(view: EditorView) { this.decorations = decorate(view); }
@@ -51,6 +87,7 @@ export function SkillPromptEditor(props: {
   onPaste: (event: globalThis.ClipboardEvent) => void;
 }) {
   const locale = useLocale();
+  const icons = useId();
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const focusRequested = useRef(false);
@@ -65,10 +102,10 @@ export function SkillPromptEditor(props: {
     const view = new EditorView({ parent: host.current!, state: EditorState.create({ doc: p.value, selection: { anchor: p.value.length }, extensions: [
       minimalSetup, EditorView.lineWrapping,
       labels.current.of([placeholder(p.placeholder), EditorView.contentAttributes.of({ "aria-label": p.placeholder, "aria-multiline": "true", role: "textbox", spellcheck: "true" })]),
-      compartment.current.of(skillDecorations([...knownSkills.current])),
+      compartment.current.of(promptDecorations([...knownSkills.current], icons)),
       Prec.highest(EditorView.domEventHandlers({
         keydown(event, view) {
-          if (event.isComposing) return false;
+          if (event.isComposing || event.keyCode === 229) return false;
           const mac = /Mac|iPhone|iPad/.test(navigator.platform);
           const wordModifier = mac ? event.altKey && !event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey && !event.altKey;
           if (wordModifier && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
@@ -113,10 +150,19 @@ export function SkillPromptEditor(props: {
   }, [props.value]);
   const skillsKey = JSON.stringify(props.skills);
   useEffect(() => {
-    editor.current?.dispatch({ effects: compartment.current.reconfigure(skillDecorations([...knownSkills.current])) });
+    editor.current?.dispatch({ effects: compartment.current.reconfigure(promptDecorations([...knownSkills.current], icons)) });
   }, [skillsKey, locale]);
   useEffect(() => {
     editor.current?.dispatch({ effects: labels.current.reconfigure([placeholder(props.placeholder), EditorView.contentAttributes.of({ "aria-label": props.placeholder, "aria-multiline": "true", role: "textbox", spellcheck: "true" })]) });
   }, [props.placeholder]);
-  return <div className="skill-prompt-editor" ref={host} />;
+  return <>
+    <svg aria-hidden width="0" height="0" style={{ position: "absolute" }}>
+      <defs>
+        <MessageSquare id={icons + "-session"} size={14} />
+        <ListChecks id={icons + "-task"} size={14} />
+        <Quote id={icons + "-message"} size={14} />
+      </defs>
+    </svg>
+    <div className="skill-prompt-editor" ref={host} />
+  </>;
 }

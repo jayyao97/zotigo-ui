@@ -1,4 +1,6 @@
-import { Archive, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleAlert, CircleDashed, Columns3, Inbox, ListFilter } from "lucide-react";
+import { anchor, mentionTokens } from "../shared/attention";
+import { workLink } from "../shared/workLinks";
+import { Check, Quote, Archive, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleAlert, CircleDashed, Columns3, Inbox, ListFilter } from "lucide-react";
 import { WorkButton } from "./conversation/WorkLinks";
 import { useEffect, useRef, useState } from "react";
 import type { ClientApi } from "../shared/clientTypes";
@@ -110,7 +112,9 @@ function TaskHistory({ client, card, onOpen }: { client: BoardClient; card: Task
 
 const columnIcons = { progress: CircleDashed, attention: CircleAlert, results: Inbox, closed: Archive };
 
-function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardClient; onOpen: Open; byDate: boolean }) {
+type ReferenceTask = (id: string, title: string) => void;
+
+function Task({ card, client, onOpen, byDate, onReference, referenced }: { onReference?: ReferenceTask; referenced: boolean; card: TaskCard; client: BoardClient; onOpen: Open; byDate: boolean }) {
   const [history, setHistory] = useState(false);
   const created = new Date(card.created);
   const v = card.current;
@@ -147,6 +151,12 @@ function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardC
       {target && <button type="button" aria-label={t("main.openTarget", { title: item.title })} onClick={() => onOpen(target)}>
         {t("usage.openSession")}<ArrowUpRight size={14} aria-hidden />
       </button>}
+      {v && onReference && workLink(anchor({ task: v.id })) && <button type="button" disabled={referenced}
+        title={t(referenced ? "desk.referenced" : "desk.referenceTask")}
+        onClick={() => onReference(v.id, title || t("desk.task"))}>
+        {referenced ? <Check size={14} aria-hidden /> : <Quote size={14} aria-hidden />}
+        {t(referenced ? "desk.referenced" : "desk.reference")}
+      </button>}
       {v && <button type="button" aria-expanded={history} onClick={() => setHistory(!history)}>
         {t("main.history")}<ChevronDown size={14} aria-hidden />
       </button>}
@@ -155,7 +165,9 @@ function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardC
   </article>;
 }
 
-export function MainTasks({ client, active, onOpen }: {
+export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
+  draft?: string;
+  onReference?: ReferenceTask;
   client: Pick<ClientApi, "mainOverview">;
   active: boolean;
   onOpen: (id: string) => Promise<void>;
@@ -193,6 +205,7 @@ export function MainTasks({ client, active, onOpen }: {
     return () => { live = false; window.clearTimeout(timer); };
   }, [active, client, day, days, key, alerts]);
 
+  const referenced = new Set(mentionTokens(draft).map(token => token.href));
   const statusFilter = alerts ? "attention" : filter;
   const visible = (events ?? []).filter(item => !statusFilter || statusFilter === item.column);
   const columns = new Map<string, TaskCard[]>();
@@ -254,6 +267,7 @@ export function MainTasks({ client, active, onOpen }: {
           <h2><Icon size={19} aria-hidden />{byDate ? formatLongDate(group, getLocale()) : t(`main.group.${column}`)} <span>{items.length}</span></h2>
           <div>
             {items.map(item => <Task key={item.id} byDate={byDate} client={client} card={item}
+              onReference={onReference} referenced={referenced.has(anchor({ task: item.id }))}
               onOpen={id => void onOpen(id).catch(err => setOpenError(String(err)))} />)}
             {!items.length && <p>{t("main.noItems")}</p>}
           </div>

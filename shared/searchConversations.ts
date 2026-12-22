@@ -16,13 +16,12 @@ export function searchWorkspaces(projects: DesktopState["projects"], workspaces:
   if (!text) return [];
   const terms = text.split(/\s+/);
   const names = new Map(projects.map(project => [project.id, project.name]));
-  return workspaces.map(workspace => {
+  return workspaces.filter(workspace => terms.some(term => workspace.title.toLocaleLowerCase().includes(term))).map(workspace => {
     const project = names.get(workspace.project_id) ?? "";
     const title = workspace.title.toLocaleLowerCase();
     const context = `${project} ${title}`.toLocaleLowerCase();
     const rank = title === text ? 0 : title.startsWith(text) ? 1 : 2;
     return { workspace, project, context, rank };
   }).filter(row => terms.every(term => row.context.includes(term)))
-    .sort((a, b) => a.rank - b.rank || a.workspace.title.localeCompare(b.workspace.title) || a.project.localeCompare(b.project))
-    .slice(0, 50);
+    .sort((a, b) => a.rank - b.rank || a.workspace.title.localeCompare(b.workspace.title) || a.project.localeCompare(b.project));
 }

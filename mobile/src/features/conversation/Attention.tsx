@@ -17,6 +17,7 @@ import {
   dueTime,
   localKey,
   insertMention,
+  shortMentionTitle,
   mentionQuery,
   references,
   type Filter,
@@ -229,14 +230,10 @@ export function DeskHome({
   );
 }
 export function Mentions({
-  id,
-  items,
   text,
   caret,
   change,
 }: {
-  id: string;
-  items: DisplayItem[];
   text: string;
   caret: number;
   change: (value: string, next: number) => void;
@@ -265,14 +262,14 @@ export function Mentions({
     };
   }, [term, client]);
   if (!m) return null;
-  const results = references(links, id, items, term ?? "");
+  const results = references(links);
   if (!results.length) return null;
   return (
     <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 146 }}>
       {results.map((e) => (
         <ListRow
           key={e.key}
-          title={e.title}
+          title={shortMentionTitle(e.title) || caption(e)}
           subtitle={caption(e)}
           onPress={() => {
             const next = insertMention(text, m, e);

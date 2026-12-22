@@ -385,6 +385,7 @@ export interface ClientApi {
   cancelSessionRuntime(id: string, operationId: string): Promise<void>;
   switchSessionRuntime(id: string, target: import("./mainAgent").MainRuntime): Promise<ZotigoSession>;
   changeSessionCodexSettings(id: string, input: CodexSettingsInput): Promise<ZotigoSession>;
+  searchPalette?(query: string, scope: import("./zotigod").PaletteScope, cursor?: string): Promise<import("./zotigod").PaletteSearchResult>;
   searchSession(id: string, query: string): Promise<import("./zotigod").SessionSearchResponse>;
   getSessionItemWindow(id: string, target: number | string): Promise<SessionItemsResponse>;
   listSessionItems(id: string, query?: SessionItemsQuery): Promise<SessionItemsResponse>;

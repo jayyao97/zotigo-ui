@@ -250,7 +250,7 @@ export function WorkPreview({
   to: WorkLink;
   client: ClientApi;
   close: () => void;
-  open: (session: string) => void;
+  open: (session: string, sequence?: number) => void;
   back?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -307,7 +307,7 @@ export function WorkPreview({
       </section>
       {"session" in to && (
         <footer>
-          <button className="work-button" onClick={() => open(to.session)}>
+          <button className="work-button" onClick={() => open(to.session, to.sequence)}>
             <ArrowUpRight size={15} aria-hidden />
             {t("work.open")}
           </button>

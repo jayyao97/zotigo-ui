@@ -1,3 +1,6 @@
+import { mentionTokens, appendTaskMention, shortMentionTitle } from "../shared/attention";
+import { composerWordPosition } from "../src/composerWordMovement";
+import { skillPromptText } from "../shared/skillCommands";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -85,20 +88,14 @@ test("independent read, decision, saved and snoozed states survive reload withou
 test("references keep suffixes and distinguish historical text from navigable targets", () => {
   const prompt = "check @ori tomorrow";
   const m = mentionQuery(prompt, 10)!;
-  const [hit] = references([], "sess_a", [row], m.query);
+  const hit = { title: "original", to: {session:"sess_a", sequence:4} };
   const result = insertMention(prompt, m, hit);
   assert.equal(result.text, "check @[original](#session-sess_a/4)  tomorrow");
   assert.deepEqual(workLink(anchor(hit.to)), { session: "sess_a", sequence: 4 });
   assert.equal(mentionQuery("x@example.org", 13), undefined);
-  assert.equal(
-    references(
-      [],
-      "sess_a",
-      [{ ...row, command: undefined, content: [{ type: "reasoning", text: "private" }] }],
-      "",
-    ).length,
-    0,
-  );
+  const links = parseIndex({ pending: [], links: [{ session: "sess_a", title: "A" }, { task: "task_b", title: "B" }] }).links;
+  assert.deepEqual(references([...links, { ...links[0], ...hit }]), links);
+  assert.equal(references(Array(10).fill(links[0])).length, 8);
   assert.equal(
     parseIndex({ pending: [], links: [{ session: "sess_a/3", title: "smuggled" }] }).links.length,
     0,
@@ -207,4 +204,39 @@ test("a fresh bookmark can go straight to Later and returns exactly once at the 
   assert.equal(inbox(index, restored.snapshot(), Date.now()).due.length, 1);
   await restored.change("done", key);
   assert.equal(inbox(index, restored.snapshot(), deadline).due.length, 0);
+});
+
+test("inline references preserve draft offsets, skills and precise message destinations", () => {
+  const original = "👋 @[Code Review · https://example.test/core/merge_requests/12](#session-sess_r) [$build] @[$build](#session-sess_r/45)";
+  const draft = appendTaskMention(original, "task_r", "review [one]\ntwo");
+  const restored = JSON.parse(JSON.stringify({ prompt: draft })).prompt;
+  const tokens = mentionTokens(restored);
+  assert.deepEqual(tokens.map(t => [t.kind, workLink(t.href)]), [
+    ["session", { session: "sess_r" }],
+    ["message", { session: "sess_r", sequence: 45 }],
+    ["task", { task: "task_r" }],
+  ]);
+  assert.equal(shortMentionTitle(tokens[0].label), "Code Review · core !12");
+  assert.equal(shortMentionTitle("Design · sess_123"), "Design · #123");
+  assert.notEqual(shortMentionTitle("Design · sess_a"), shortMentionTitle("Design · sess_b"));
+  assert.equal(shortMentionTitle("sess_tool_123456789"), "#456789");
+  assert.equal(skillPromptText(restored, ["build"]), draft.replace(" [$build] ", " $build "));
+  for (const token of tokens) {
+    assert.equal(restored.slice(token.from, token.to), "@[" + token.label + "](" + token.href + ")");
+    assert.equal(composerWordPosition(restored, token.from, true, ["build"]), token.to);
+    assert.equal(composerWordPosition(restored, token.to, false, ["build"]), token.from);
+  }
+});
+
+test("board and picker deduplicate only identical destinations and keep other draft text", () => {
+  const first = appendTaskMention("keep", "task_a", "same");
+  assert.equal(first, "keep @[same](#task-task_a) ");
+  assert.equal(appendTaskMention(first.trimEnd(), "task_a", "renamed"), first.trimEnd());
+  const second = appendTaskMention(first, "task_b", "same");
+  assert.equal(second, first + "@[same](#task-task_b) ");
+  const m = mentionQuery(second + "@again", second.length + 6)!;
+  assert.equal(insertMention(second + "@again!", m, { to: { task: "task_b" }, title: "changed" }).text, second + "!");
+  assert.equal(mentionTokens(appendTaskMention("", "task_a", "😀".repeat(110)))[0].label, "😀".repeat(100));
+  assert.equal(appendTaskMention("x", "bad", "wrong"), "x");
+  assert.deepEqual(mentionTokens("[x](#task-task_a) @[x](https://example.test) @[x](#session-sess_a/0) @[x](#session-sess_review_hidden)"), []);
 });

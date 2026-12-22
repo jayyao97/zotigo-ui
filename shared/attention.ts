@@ -186,33 +186,62 @@ export function mentionQuery(text: string, caret: number) {
   const match = /(?:^|\s)@([^@\n\[\]]{0,60})$/.exec(text.slice(0, caret));
   return match ? { start: caret - match[1].length - 1, end: caret, query: match[1] } : undefined;
 }
-export function insertMention(text: string, m: NonNullable<ReturnType<typeof mentionQuery>>, entry: Entry) {
-  const label = entry.title.replace(/[\[\]\\\r\n]/g, " ").slice(0, 100);
-  const prefix = text.slice(0, m.start) + "@[" + label + "](" + anchor(entry.to) + ") ";
+export type MentionToken = {
+  from: number;
+  to: number;
+  href: string;
+  kind: "task" | "session" | "message";
+  label: string;
+};
+
+// Offsets are in the original draft, including the destination. Only collapse
+// the internal links produced by the picker, never ordinary Markdown links.
+export function mentionTokens(text: string): MentionToken[] {
+  const tokens: MentionToken[] = [];
+  for (const match of text.matchAll(/@\[([^\[\]\\\r\n]{0,100})\]\((#(?:session|task)-[a-zA-Z0-9_/-]{1,230})\)/gu)) {
+    const [, label, href] = match;
+    const target = workLink(href);
+    if (!target) continue;
+    const kind = "task" in target ? "task" : target.sequence ? "message" : "session";
+    tokens.push({ from: match.index!, to: match.index! + match[0].length, href, label, kind });
+  }
+  return tokens;
+}
+
+export function shortMentionTitle(title: string) {
+  return title.replace(/(^| · )(?:sess|task)_([\w-]+)$/, (_, prefix, id) => prefix + "#" + id.slice(-6)).replace(/https?:\/\/([^\s/?#]+)([^\s?#]*)\S*/gi, (_, host, path) => {
+    const review = /\/([^/]+)\/(merge_requests|pull)\/(\d+)/.exec(path);
+    if (review) return review[1] + (review[2] === "pull" ? " #" : " !") + review[3];
+    const last = path.split("/").filter(Boolean).pop();
+    return last ? host + "/…/" + last : host;
+  }).replace(/\s+/g, " ").trim();
+}
+
+type MentionTarget = Pick<Entry, "title" | "to">;
+
+export function insertMention(text: string, m: NonNullable<ReturnType<typeof mentionQuery>>, entry: MentionTarget) {
+  const href = anchor(entry.to);
+  if (mentionTokens(text).some((token) => token.href === href))
+    return { text: text.slice(0, m.start) + text.slice(m.end), caret: m.start };
+  const label = Array.from(entry.title.replace(/[\[\]\\\r\n]/g, " ")).slice(0, 100).join("");
+  const prefix = text.slice(0, m.start) + "@[" + label + "](" + href + ") ";
   return { text: prefix + text.slice(m.end), caret: prefix.length };
 }
-export function references(links: Entry[], session: string, items: DisplayItem[], term: string) {
-  const messages = items
-    .filter(isText)
-    .slice()
-    .reverse()
-    .map((row): Entry => {
-      const to = { session, sequence: row.sequence };
-      return {
-        kind: "mention",
-        key: anchor(to),
-        to,
-        title: excerpt(row)
-          .replace(/\[([^\]]+)\]\(#(?:session|task)-[^)]+\)/g, "$1")
-          .slice(0, 80),
-      };
-    })
-    .filter((e) => e.title.toLowerCase().includes(term.trim().toLowerCase()));
-  return [
-    ...links.filter((e) => "session" in e.to).slice(0, 3),
-    ...links.filter((e) => "task" in e.to).slice(0, 2),
-    ...messages.slice(0, 3),
-  ];
+
+export function appendTaskMention(text: string, task: string, title: string) {
+  const to = { task };
+  if (!workLink(anchor(to))) return text;
+  const base = text && !/\s$/.test(text) ? text + " " : text;
+  const next = insertMention(base, { start: base.length, end: base.length, query: "" }, { title, to });
+  return next.text === base ? text : next.text;
+}
+
+export function references(links: Entry[]) {
+  const sessions = links.filter(e => "session" in e.to && !e.to.sequence);
+  const tasks = links.filter(e => "task" in e.to);
+  // Share eight slots, leaving space for both types when available.
+  const n = Math.max(4, 8 - tasks.length);
+  return [...sessions.slice(0, n), ...tasks.slice(0, Math.max(4, 8 - sessions.length))];
 }
 export function excerpt(row: DisplayItem) {
   return (

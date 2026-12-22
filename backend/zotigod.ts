@@ -53,6 +53,7 @@ export {
   suggestSessionTitle,
   setSessionReadState,
   translateSelection,
+  searchPalette,
   searchSession,
   getSessionItemWindow,
 } from "./daemon/sessions";

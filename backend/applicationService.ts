@@ -34,6 +34,7 @@ import {
   pauseSession,
   listSkills,
   listSessionItems,
+  searchPalette,
   searchSession,
   getSessionItemWindow,
   listSessions,
@@ -318,6 +319,12 @@ addWorkspaceSourceToCatalog,
       model: assertNonEmptyString(value.model, "model"),
       reasoningEffort: assertNonEmptyString(value.reasoningEffort, "reasoningEffort"),
     });
+  });
+  handle("catalog:search", (query, scope, cursor) => {
+    const text = assertNonEmptyString(query, "query").trim();
+    if ([...text].length > 256) throw new Error("Search supports up to 256 characters");
+    if (scope !== "all" && scope !== "sessions" && scope !== "messages" && scope !== "locations") throw new Error("Invalid search scope");
+    return searchPalette(text, scope, cursor == null ? undefined : assertString(cursor, "cursor"));
   });
   handle("sessions:search", (id, query) => {
     const text = assertString(query, "query");

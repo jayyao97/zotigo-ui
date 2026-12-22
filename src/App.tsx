@@ -1,5 +1,5 @@
 import {useDesk,ActivityDesk,Overview,Mentions,Marker} from "./conversation/Attention";
-import {anchor,isText,lastPoint,retryDraft,incoming,type Filter} from "../shared/attention";
+import {appendTaskMention,anchor,isText,lastPoint,retryDraft,incoming,type Filter} from "../shared/attention";
 import { WorkNavigation, WorkPreview, RelatedTasks } from "./conversation/WorkLinks";
 import { workLink, taskRefreshSequence, type WorkLink } from "../shared/workLinks";
 import { useMainLaunch } from "./app/mainLaunch";
@@ -592,6 +592,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   // Null until known; Desktop only suggests titles itself for daemons that do not name sessions.
   const [hasAttention,setAttention]=useState(false);
   const [filter,setFilter]=useState<Filter>("recent");
+  const [unifiedSearch, setUnifiedSearch] = useState(false);
   const [linksSupported, setLinksSupported] = useState(false);
   const [workStack, setWorkStack] = useState<WorkLink[]>([]);
   const currentWork = workStack.at(-1);
@@ -1000,7 +1001,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     projectId: desktopState.selectedProjectId,
     workspaceId: desktopState.selectedWorkspaceId,
   });
-  const [searchWindow, setSearchWindow] = useState<{ items: DisplayItem[]; target: string | number } | null>(null);
+  const [loadedWindow, setSearchWindow] = useState<{ session: string; items: DisplayItem[]; target: string | number; palette?: boolean } | null>(null);
+  const searchWindow = loadedWindow?.session === selectedBinding?.daemon_session_id ? loadedWindow : null;
   const searchWindowRequest = useRef(0);
   const [conversationFindOpen, setConversationFindOpen] = useState(false);
   useEffect(() => { searchWindowRequest.current++; setSearchWindow(null); }, [composerDraftKey]);
@@ -1034,6 +1036,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const point=lastPoint(id,sessionItems);
     if (point) void desk.personal.change("follow", anchor(point));
   },[selectedBinding?.daemon_session_id,sessionItemsLoadedForSessionId,sessionItems,surfaceActive,foreground,isConversationAtBottom,currentWork,webNavigationOpen,conversationVisible,searchWindow,mainReport,pageOpen]);
+  function addTaskToDraft(id: string, title: string) {
+    if (!mainReport || mainPage !== "board" || !selectedConversation) return;
+    updateComposerDraft(composerDraftKey, draft => ({ ...draft, prompt: appendTaskMention(draft.prompt, id, title) }));
+    toast(t("desk.referenceAdded"));
+  }
   function fillDeskDraft(value:string){
     if(activePrompt){toast(t("desk.draft"),"error");return}
     updateActivePrompt(value);requestAnimationFrame(()=>composerTextareaRef.current?.focus());
@@ -1354,6 +1361,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       setDaemonNamesSessions(null);
       setSupportsSwitch(false);
       setMainConfigurable(false);
+      setUnifiedSearch(false);
       if (!client.getDaemonFeatures) { setDaemonNamesSessions(false); launchMain("features", false); return; }
       void client.getDaemonFeatures().then(
         features => {
@@ -1364,6 +1372,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           setMainConfigurable(features.includes("main_agent_settings"));
           setAttention(features.includes("attention"));
           setLinksSupported(features.includes("main_agent_links"));
+          setUnifiedSearch(features.includes("unified_search"));
           setMainEnabled(features.includes("main_agent"));
           launchMain("features", features.includes("main_agent"));
         },
@@ -2755,6 +2764,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
+      // Holding Enter to accept a mention must not submit on key repeat.
+      if (event.repeat) return;
       submitModeRef.current = event.metaKey || event.ctrlKey ? alternateSendMode(defaultSendMode) : defaultSendMode;
       (event.target as HTMLElement).closest("form")?.requestSubmit();
     }
@@ -2967,15 +2978,16 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     conversationTouchYRef.current = null;
   }
 
-  async function showSearchWindow(target: number | string, signal?: AbortSignal) {
+  async function showSearchWindow(target: number | string, signal?: AbortSignal, paletteRevision?: number) {
     const binding = selectedBinding;
     if (!binding) return;
     const request = ++searchWindowRequest.current;
     const items = searchWindow?.items.some(item => item.sequence === target || item.id === target)
       ? searchWindow.items : (await client.getSessionItemWindow(binding.daemon_session_id, target)).items;
+    if (paletteRevision !== undefined && navigationRevision.current !== paletteRevision) return;
     if (signal?.aborted || request !== searchWindowRequest.current || selectedSessionIdRef.current !== binding.daemon_session_id) return;
     cancelScheduledConversationAutoScroll(); setStickToBottom(false);
-    setSearchWindow({ items, target });
+    setSearchWindow({ session: binding.daemon_session_id, items, target, palette: paletteRevision !== undefined });
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     return request === searchWindowRequest.current && !signal?.aborted && selectedSessionIdRef.current === binding.daemon_session_id;
   }
@@ -3265,14 +3277,63 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   useEffect(() => {
     if (returnTrip && returnTrip.to !== selectedBinding?.daemon_session_id) setReturnTrip(undefined);
   }, [returnTrip, selectedBinding?.daemon_session_id]);
-  function openWorkSession(id: string, restoring = false) {
+  useEffect(() => {
+    if (!searchWindow?.palette) return;
+    const id = searchWindow.items.find(item => item.sequence === searchWindow.target)?.id;
+    const root = conversationScrollRef.current;
+    if (!root || !id) return;
+    const focus = () => {
+      const row = document.getElementById("message-" + encodeURIComponent(id));
+      if (!row || !root.contains(row)) return;
+      const expand = row.querySelector<HTMLButtonElement>('.user-message-toggle[aria-expanded="false"]');
+      if (expand) { expand.click(); return; }
+      row.classList.add("palette-hit");
+      row.scrollIntoView?.({ block: "center" });
+      return row;
+    };
+    // UserMessage measures overflowing content in a layout effect. Its toggle
+    // may not be committed until the next render, even when the row exists.
+    let row: HTMLElement | undefined;
+    let frame = requestAnimationFrame(locate);
+    const observer = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(locate);
+    });
+    function locate() {
+      row = focus();
+      if (row) observer.disconnect();
+    }
+    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); row?.classList.remove("palette-hit"); };
+  }, [searchWindow]);
+
+  const [paletteJump, setPaletteJump] = useState<{ id: string; sequence: number; revision: number }>();
+  useEffect(() => {
+    if (!paletteJump) return;
+    const { id, sequence, revision } = paletteJump;
+    if (navigationRevision.current !== revision || selectedBinding?.daemon_session_id !== id) {
+      setPaletteJump(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    void showSearchWindow(sequence, controller.signal, revision).catch(error => {
+      if (!controller.signal.aborted && revision === navigationRevision.current) toast(errorMessage(error), "error");
+    }).finally(() => { if (!controller.signal.aborted) setPaletteJump(undefined); });
+    return () => controller.abort();
+  }, [paletteJump, selectedBinding?.daemon_session_id, pageOpen, surfaceActive]);
+
+  function openWorkSession(id: string, restoring = false, sequence?: number) {
+    setWebNavigationOpen(false);
     setWorkStack([]);
     const from = selectedBinding?.daemon_session_id;
     if (id === from) {
       navigationRevision.current++;
       closePages();
+      showRecentSessions(false);
+      setProjectOverviewId(null);
       setMainPage("chat");
-      if (searchWindow) {
+      if (sequence) setPaletteJump({ id, sequence, revision: navigationRevision.current });
+      else if (searchWindow) {
         closeSearchWindow();
         requestAnimationFrame(() => scrollConversationToBottom());
       }
@@ -3300,6 +3361,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         setSidePanelOpen(false);
         setDetailsOpen(false);
       } else revealSession(conversation, state);
+      if (sequence) setPaletteJump({ id, sequence, revision: navigationRevision.current });
       if (trip) {
         setMainPage(trip.page);
         showRecentSessions(trip.recent);
@@ -3736,7 +3798,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         }
       }}
     >
-      {searchOpen && <SearchPalette state={sidebar} client={sidebar.sessionQueryVersion === 1 ? client : undefined} onPage={page => setDesktopState(current => mergeSessionPage(current, page))} onClose={() => setSearchOpen(false)} onSelect={revealSession} onSelectWorkspace={revealWorkspace} onNewConversation={() => void openNewConversation()} onNewProject={openCreateProjectDialog} />}
+      {searchOpen && <SearchPalette key={clientScope} searchPalette={unifiedSearch ? client.searchPalette : undefined} onMessage={showWork} onJump={hit => openWorkSession(hit.session, false, hit.sequence)} onProject={openProjectOverview} state={sidebar} client={sidebar.sessionQueryVersion === 1 ? client : undefined} onPage={page => setDesktopState(current => mergeSessionPage(current, page))} onClose={() => setSearchOpen(false)} onSelect={revealSession} onSelectWorkspace={revealWorkspace} onNewConversation={() => void openNewConversation()} onNewProject={openCreateProjectDialog} />}
       <aside className="sidebar">
         <SidebarResizeHandle frameRef={appFrameRef} width={sidebarWidth} onWidth={setSidebarWidth} onResizing={setIsSidebarResizing} />
         <div className="sidebar-chrome" aria-hidden="true">
@@ -3959,7 +4021,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           </header>
           <Activity mode={mainPage === "board" ? "visible" : "hidden"}>
             <div className="main-report-scroll">
-              <MainTasks client={client} active={surfaceActive} onOpen={openScheduledSession} />
+              <MainTasks key={clientScope} client={client} active={surfaceActive} onOpen={openScheduledSession}
+                draft={mainReport ? activePrompt : ""} onReference={addTaskToDraft} />
             </div>
           </Activity>
           <Activity mode={mainPage === "usage" ? "visible" : "hidden"}>
@@ -3970,7 +4033,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         </section>
       </Activity>}
       {currentWork && surfaceActive && <WorkPreview key={workStack.length} to={currentWork} client={client}
-        close={() => setWorkStack([])} open={openWorkSession}
+        close={() => setWorkStack([])} open={(session, sequence) => openWorkSession(session, false, sequence)}
         back={workStack.length > 1 ? () => setWorkStack(stack => stack.slice(0, -1)) : undefined} />}
       <section hidden={pageOpen || mainReport || (channelsOpen && !channelsSessionVisible)} className={`conversation ${selectedConversation ? "has-composer" : ""}`}>
         <header className="conversation-titlebar">
@@ -4205,7 +4268,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               </div>
             )}
             <form className="composer" onSubmit={(event) => void submitSelectedPrompt(event)}>
-              {selectedBinding && <Mentions key={`mentions:${composerDraftKey}`} client={client} prompt={activePrompt} caret={promptCaret??activePrompt.length} items={actionableSessionItems} id={selectedBinding.daemon_session_id} onChange={(text,caret)=>{updateActivePrompt(text,caret);requestAnimationFrame(()=>composerTextareaRef.current?.focus())}}/>}
+              {selectedBinding && <Mentions key={`mentions:${composerDraftKey}`} client={client} prompt={activePrompt} caret={promptCaret??activePrompt.length} onChange={(text,caret)=>{updateActivePrompt(text,caret);requestAnimationFrame(()=>composerTextareaRef.current?.focus())}}/>}
               <ComposerReferences onEdit={id => { void editReference(id); }} references={activeComposerDraft.references ?? []} onChange={references => updateComposerDraft(composerDraftKey, current => ({ ...current, references }))} />
               <ComposerSkills
                 skills={skillMatches}

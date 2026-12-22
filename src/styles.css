@@ -5146,16 +5146,50 @@ label.managed-repository-row:hover { background: rgb(255 255 255 / 0.025); }
   box-shadow: 0 16px 64px rgb(0 0 0 / .25); overflow: hidden;
   -webkit-app-region: no-drag;
 }
+.search-palette[open] { display: flex; flex-direction: column; }
+.search-palette:has(.search-scopes) { height: min(70vh, 540px); }
+.search-palette:has(.search-scopes) .search-palette-panel { flex: 1; }
 .search-palette::backdrop { background: rgb(0 0 0 / .3); }
-.search-palette-input { display: flex; gap: 12px; align-items: center; padding: 20px; color: var(--text-muted); }
+.search-palette-input { display: flex; gap: 12px; align-items: center; padding: 20px; color: var(--text-muted); border-bottom: 1px solid var(--border); }
 .search-palette-input input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 17px; }
 .search-palette-input kbd { font: inherit; font-size: 11px; color: var(--text-dim); }
 .search-palette-results { color-scheme: dark; overscroll-behavior-y: contain; padding: 0 8px 12px; max-height: calc(70vh - 68px); overflow-y: auto; }
 .search-palette-heading { padding: 14px 12px 8px; font-size: 13px; color: var(--text-dim); }
 .search-palette-row { display: flex; align-items: center; gap: 12px; padding: 12px; min-height: 44px; border-radius: 12px; cursor: pointer; }
 .search-palette-row[aria-selected="true"] { background: rgb(255 255 255 / .09); }
-.search-palette-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.search-palette-row > small { max-width: 35%; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-result-content { min-width: 0; flex: 1; font-size: 15px; }
+.search-result-line { display: flex; align-items: center; gap: 14px; }
+.search-result-line > span, .search-result-line > small, .search-message-content { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-result-line > span { flex: 1; }
+.search-result-line > small { max-width: 38%; font-size: 12px; color: var(--text-dim); }
+.search-message-content { margin-top: 5px; font-size: 13px; color: var(--text-muted); line-height: 1.45; }
+.search-message-content:hover { text-decoration: underline; }
+.search-result-content mark { color: var(--text); background: rgb(255 200 100 / .19); border-radius: 3px; }
+
+.search-palette-feedback, .search-palette-footer { display: flex; align-items: center; gap: 20px; padding: 12px 19px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 12px; }
+.search-palette-panel { display: flex; flex-direction: column; min-height: 0; }
+.search-palette-footer { flex-shrink: 0; gap: 8px; padding: 7px 10px; }
+.search-scopes, .search-palette-hints { display: flex; align-items: center; }
+.search-palette-hints { gap: 14px; margin-left: auto; padding-right: 6px; }
+.search-scopes { gap: 3px; overflow-x: auto; }
+.search-scopes button {
+  font: inherit; font-size: 13px; white-space: nowrap; color: var(--text-muted); background: transparent;
+  border: 0; border-radius: 9px; padding: 7px 11px; min-height: 32px; cursor: pointer;
+}
+.search-scopes button:focus-visible { outline: 2px solid var(--text-muted); outline-offset: -2px; }
+.search-scopes button:hover { color: var(--text); }
+.search-scopes button[aria-selected="true"] { background: var(--surface-row); color: var(--text); font-weight: 600; }
+.search-author { margin-right: 10px; color: var(--text-muted); }
+.search-author time { margin-left: 6px; font-size: 12px; color: var(--text-dim); }
+@media (max-width: 690px) { .search-palette-footer .search-palette-hints { display: none; } }
+@media (max-width: 440px) { .search-scopes button { padding-inline: 7px; } }
+@media (pointer: coarse) { .search-scopes button { min-height: 44px; } }
+.search-palette-feedback button { color: var(--text); background: var(--surface-row); padding: 7px 10px; border-radius: 8px; margin-left: auto; }
+.message-row.palette-hit { outline: 1px solid var(--border-heavy); outline-offset: 4px; border-radius: 8px; }
+@media (max-width: 540px), (pointer: coarse) {
+  .search-palette-hints { display: none; }
+  .search-message-content { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
+}
 .search-palette-empty { padding: 24px 12px; color: var(--text-muted); }
 
 .host-menu { position: relative; min-width: 0; }
@@ -5816,7 +5850,7 @@ html[data-platform="web"] .web-login form { margin-block: auto; }
 .skill-prompt-editor .cm-editor { background: transparent; color: var(--text); font-size: 14px; }
 .skill-prompt-editor .cm-editor.cm-focused { outline: none; }
 .skill-prompt-editor .cm-scroller { font-family: var(--font-sans); line-height: 1.6; max-height: 280px; overflow-y: auto; }
-.skill-prompt-editor .cm-content { padding: 2px 0; min-height: 44px; caret-color: var(--text); }
+.skill-prompt-editor .cm-content { width: 100%; min-width: 0; padding: 2px 0; min-height: 44px; caret-color: var(--text); }
 .new-chat-input .skill-prompt-editor .cm-content { min-height: 64px; }
 /* CodeMirror offsets its drawn caret left by 0.6px; keep it inside the scroll clip. */
 .skill-prompt-editor .cm-line { padding: 0 2px; }
@@ -5826,7 +5860,17 @@ html[data-platform="web"] .web-login form { margin-block: auto; }
 /* Match the surrounding text metrics; only color identifies a skill. */
 .inline-skill-token { display: inline-flex; align-items: baseline; gap: .2em; max-width: 100%; padding: 0; margin: 0; border: 0; background: none; color: #74adfa; font: inherit; line-height: inherit; vertical-align: baseline; white-space: nowrap; }
 .inline-skill-token > [aria-hidden] { flex-shrink: 0; }
-.inline-skill-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.inline-mention {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: text-bottom;
+  max-width: min(100%, 22em);
+  gap: .3em;
+  color: #74adfa;
+  white-space: nowrap;
+}
+.inline-mention svg { flex: none; width: 14px; height: 14px; }
+.inline-mention span, .inline-skill-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 760px) { .skill-prompt-editor .cm-editor { font-size: 16px; } }
 
 .attachment-file-preview { width:min(800px, calc(100vw - 32px)); max-height:90dvh; overflow:auto; padding:16px; background:var(--surface); border:1px solid var(--border); border-radius:12px; }

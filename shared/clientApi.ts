@@ -80,6 +80,7 @@ export function createClientApi(transport: ClientTransport): ClientApi {
     cancelSessionRuntime: (id, operationId) => invoke("sessions:cancel-runtime", id, operationId),
     switchSessionRuntime: (id, target) => invoke("sessions:switch-runtime", id, target),
     changeSessionCodexSettings: (id, input) => invoke("sessions:change-codex-settings", id, input),
+    searchPalette: (query, scope, cursor) => invoke("catalog:search", query, scope, cursor),
     searchSession: (id, query) => invoke("sessions:search", id, query),
     getSessionItemWindow: (id, target) => invoke("sessions:item-window", id, target),
     listSessionItems: (id, query) => invoke("sessions:list-items", id, query),

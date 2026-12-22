@@ -582,5 +582,13 @@ export interface QueuedInput extends SessionCommandResponse {
   cancellable?: boolean;
 }
 
+export type PaletteScope = "all" | "sessions" | "messages" | "locations";
+export interface PaletteSearchResult {
+  projects: string[];
+  workspaces: string[];
+  hits: { session: string; title: string; sequence?: number; snippet?: string; project?: string; workspace?: string; sender?: "user" | "assistant"; createdAt?: string }[];
+  nextCursor?: string;
+  partial: boolean;
+}
 export interface SessionSearchHit { id: string; sequence: number }
 export interface SessionSearchResponse { hits: SessionSearchHit[]; truncated: boolean }
