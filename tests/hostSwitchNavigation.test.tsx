@@ -2190,3 +2190,50 @@ test("work previews render Markdown with separate context and no cross-session f
     assert.ok(preview.querySelector("em")?.textContent);
   } finally { await act(async () => root.unmount()); restore(); }
 });
+
+test("Add to chat appends a sidebar session to the current draft without Main Agent or navigation", async () => {
+  const restore = installDom();
+  localStorage.setItem("zotigo:sidebar-recent", "true");
+  const now = new Date().toISOString();
+  const ids = ["sess_current", "sess_source"];
+  const {api} = hostClient(false, {...emptyState, selectedConversationId: ids[0],
+    conversations: ids.map(id => ({id, title: id === ids[0] ? "Current" : "Other", project_id: null,
+      workspace_id: null, created_at: now, updated_at: now})),
+    bindings: ids.map(id => ({conversation_id: id, daemon_session_id: id, created_at: now})),
+  });
+  api.getDaemonFeatures = async () => [];
+  api.getSession = async id => ({id, state: "running", live: true, working: false, created_at: now});
+  api.listSessionItems = async () => ({items: [], next_cursor: "", prev_cursor: "", has_more: false});
+  api.listQueuedInputs = async () => [];
+  const sent: string[] = [];
+  api.sendConversationMessage = async input => { sent.push(input.conversationId + " " + input.text); return {}; };
+  const root = await mountHostShell(api);
+  try {
+    const editor = () => EditorView.findFromDOM(document.querySelector(".conversation .cm-content")!)!;
+    const add = async () => {
+      const other = document.querySelector('[data-session-id="sess_source"]');
+      assert.ok(other);
+      await act(async () => other.dispatchEvent(new window.MouseEvent("contextmenu", {bubbles:true, cancelable:true})));
+      const item = [...document.querySelectorAll(".session-context-menu button")].find(button => button.textContent === "Add to chat");
+      assert.ok(item);
+      await act(async () => click(item));
+      await flush();
+      assert.equal(document.querySelector(".session-context-menu"), null);
+    };
+    await act(async () => editor().dispatch({changes: {from: 0, insert: "Compare"}}));
+    await add();
+    await add();
+    assert.equal((await api.getDesktopState()).selectedConversationId, ids[0]);
+    assert.equal(editor().state.doc.toString(), "Compare @[Other](#session-sess_source) ");
+    assert.equal(editor().contentDOM.querySelectorAll(".inline-mention").length, 1);
+    assert.doesNotMatch(editor().contentDOM.textContent!, /#session/);
+    assert.deepEqual(sent, []);
+    await act(async () => document.querySelector("form.composer")!.dispatchEvent(new Event("submit", {bubbles:true, cancelable:true})));
+    assert.deepEqual(sent, ["sess_current Compare @[Other](#session-sess_source)"]);
+    await act(async () => click(document.querySelector(".sidebar-new-session")!));
+    await flush();
+    await add();
+    assert.equal(document.querySelector(".new-chat-composer .inline-mention")?.textContent, "Other");
+    assert.equal(sent.length, 1);
+  } finally { await act(async () => root.unmount()); restore(); }
+});

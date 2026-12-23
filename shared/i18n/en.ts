@@ -48,6 +48,7 @@ export const en = {
   "desk.message": "Message",
   "desk.reference": "Reference",
   "desk.referenced": "Referenced",
+  "desk.addToChat": "Add to chat",
   "desk.referenceTask": "Add to the Main Agent draft",
   "desk.referenceAdded": "Added to the Main Agent draft",
   "desk.awaiting": "Awaiting assignment",

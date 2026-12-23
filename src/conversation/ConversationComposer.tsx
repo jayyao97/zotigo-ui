@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { favoriteKey, type ModelFavorite, type ModelFavoritesControl } from "../modelFavorites";
 import {
   type FormEvent,
+  type Ref,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -134,6 +135,7 @@ export function ComposerAttachmentStrip({
 export function NewSessionPrompt({
   onConfigureModels,
   editorKey,
+  editorRef,
   onCaretChange,
   favorites,
   selectedProject,
@@ -199,6 +201,7 @@ export function NewSessionPrompt({
   workspaces: DesktopWorkspace[];
   onCreate: (prompt: string) => void;
   editorKey: string;
+  editorRef?: Ref<SkillPromptEditorHandle>;
   onCaretChange: (caret: number) => void;
   onPromptChange: (prompt: string, caret?: number, skills?: string[]) => void;
   onPromptKeyDown: (event: globalThis.KeyboardEvent) => void;
@@ -231,7 +234,6 @@ export function NewSessionPrompt({
   runtimeAvailable: boolean;
 }) {
   useLocale();
-  const promptTextareaRef = useRef<SkillPromptEditorHandle | null>(null);
   const projectPickerRef = useRef<HTMLDivElement | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [projectQuery, setProjectQuery] = useState("");
@@ -413,7 +415,7 @@ export function NewSessionPrompt({
             key={editorKey}
             skills={selectedSkillNames}
             onCaretChange={onCaretChange}
-            ref={promptTextareaRef}
+            ref={editorRef}
             value={prompt}
             onChange={onPromptChange}
             onPaste={onPromptPaste}

@@ -54,7 +54,7 @@ export function SessionContextMenu({
         <span>{pinned ? t("app.unpin") : t("app.pin")}</span>
       </button>
       {onReference && <button type="button" role="menuitem" onClick={onReference}>
-        <MessageSquare size={14}/><span>{t("desk.referenceTask")}</span>
+        <MessageSquare size={14}/><span>{t("desk.addToChat")}</span>
       </button>}
       <button type="button" role="menuitem" onClick={onCopyId}>
         <Hash size={14} strokeWidth={1.8} />

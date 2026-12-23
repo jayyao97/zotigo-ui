@@ -2074,10 +2074,17 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     return pending;
   }
 
+  function sessionReferenceFor(conversationId: string) {
+    if (!sidePanelSurface || channelsOpen || (!selectedConversation && projectOverviewId && selectedProject)) return;
+    const id = desktopState.bindings.find(binding => binding.conversation_id === conversationId)?.daemon_session_id;
+    if (id && workLink(anchor({ session: id }))) return { session: id };
+  }
+  const referenceSession = contextMenuConversation && sessionReferenceFor(contextMenuConversation.id);
+
   function openConversationContextMenu(event: ReactMouseEvent, conversationId: string) {
     event.preventDefault();
     const menuWidth = 184;
-    const menuHeight = mainEnabled ? 232 : 200;
+    const menuHeight = sessionReferenceFor(conversationId) ? 232 : 200;
     setConversationContextMenu({
       conversationId,
       x: Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8)),
@@ -2226,7 +2233,18 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     }).catch(error => setMessage(errorMessage(error)));
   }
 
-  function referenceMain(to: WorkLink, title: string, remove = false) {
+  function addSessionToChat(to: { session: string }, title: string) {
+    setConversationContextMenu(null);
+    updateComposerDraft(composerDraftKey, draft => ({
+      ...draft, prompt: appendWorkMention(draft.prompt, to, title),
+    }));
+    setWebNavigationOpen(false);
+    if (sidePanelExpanded && !tasksShown) setSidePanelExpanded(false);
+    if (sidePanelOpen) revealConversationPane();
+    requestAnimationFrame(() => composerTextareaRef.current?.focus({ preventScroll: true }));
+  }
+
+  function referenceMainTask(to: { task: string }, title: string, remove = false) {
     const append = (conversationId: string) => {
       const key = draftKeyForSelection({conversationId, projectId: null, workspaceId: null});
       updateComposerDraft(key, draft => {
@@ -2235,7 +2253,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           : remove ? draft.prompt : appendWorkMention(draft.prompt, to, title);
         return { ...draft, prompt };
       });
-      if (taskTab) revealTaskDestination();
+      if (taskTab) revealConversationPane();
       requestAnimationFrame(() => composerTextareaRef.current?.focus());
     };
     if (mainMode && selectedConversation) {
@@ -2244,14 +2262,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     } else void openMainAgent(append);
   }
 
-  function revealTaskDestination() {
+  function revealConversationPane() {
     expandTasks(false);
     if (document.documentElement.dataset.platform === "web" && window.innerWidth <= 900) hidePanel(true);
   }
 
   function openPanelReport(page: "board" | "usage") {
     function showReport() {
-      revealTaskDestination();
+      revealConversationPane();
       selectMainPage(page);
     }
     if (mainMode) showReport();
@@ -2265,7 +2283,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       setProjectOverviewId(null);
       setMainPage("chat");
       selectConversation(conversation, state);
-      revealTaskDestination();
+      revealConversationPane();
     }).catch(err => toast(errorMessage(err), "error"));
   }
 
@@ -3393,7 +3411,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       leaveChannelsImmediately();
       setProjectOverviewId(null);
       setMainPage("chat");
-      if (fromTasks) revealTaskDestination();
+      if (fromTasks) revealConversationPane();
       if (sequence) setPaletteJump({ id, sequence, revision: navigationRevision.current });
       else if (searchWindow) {
         closeSearchWindow();
@@ -3422,7 +3440,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         selectConversation(conversation, state);
         setDetailsOpen(false);
       } else revealSession(conversation, state);
-      if (fromTasks) revealTaskDestination();
+      if (fromTasks) revealConversationPane();
       if (sequence) setPaletteJump({ id, sequence, revision: navigationRevision.current });
       if (trip) setMainPage(trip.page);
     }).catch(err => toast(errorMessage(err), "error"));
@@ -4014,11 +4032,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           y={conversationContextMenu.y}
           unread={unreadConversationIds.has(contextMenuConversation.id)}
           pinned={Boolean(contextMenuConversation.pinned_at)}
-          onReference={mainEnabled && desktopState.bindings.some(b => b.conversation_id === contextMenuConversation.id) ? () => {
-            const binding = desktopState.bindings.find(b => b.conversation_id === contextMenuConversation.id);
-            setConversationContextMenu(null);
-            if (binding) referenceMain({session: binding.daemon_session_id}, contextMenuConversation.title);
-          } : undefined}
+          onReference={referenceSession ? () => addSessionToChat(referenceSession, contextMenuConversation.title) : undefined}
           isBusy={isBusy}
           onToggleRead={() => {
             const conversationId = contextMenuConversation.id;
@@ -4263,6 +4277,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               />
             ) : (
               <NewSessionPrompt
+                editorRef={composerTextareaRef}
                 onConfigureModels={onConfigureModels}
                 favorites={modelFavorites}
                 selectedProject={selectedProject}
@@ -4631,7 +4646,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                 <TaskPanel key={clientScope} client={client} selected={selectedBinding?.daemon_session_id} sessionTitle={watchedSessionTitle}
                   active={surfaceActive && tasksShown && sidePanelOpen && sidePanelSurface} main={mainMode} draft={mainMode ? activePrompt : ""}
                   onOpen={id => { selectTasks(); openPanelSession(id); }} onReport={openPanelReport}
-                  onReference={(id, title, remove) => referenceMain({task: id}, title, remove)}/>
+                  onReference={(id, title, remove) => referenceMainTask({task: id}, title, remove)}/>
               </WorkNavigation.Provider>
             </Activity>
           </Activity>}

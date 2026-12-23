@@ -276,7 +276,7 @@ In Desktop and Web, open **Tasks** from the conversation toolbar or the right pa
 
 **Session details → Related tasks** opens the task tab filtered to that conversation, including older assignments. Expand a row to read that assignment’s version in place. This list is read-only. Select the × on the conversation filter to return to the previous list. Switching conversations clears the filter.
 
-Hover over a row, focus it with the keyboard or expand it to see the controls. On touch screens they stay visible. Select **+** to add the task to the Main Agent draft. From another session this takes you to the main conversation. Add several tasks or select the checkmark in the side panel to remove a reference. The session context menu can add a session to that draft. Nothing sends automatically.
+Hover over a row, focus it with the keyboard or expand it to see the controls. On touch screens they stay visible. Select **+** to add the task to the Main Agent draft. From another session this takes you to the main conversation. Add several tasks or select the checkmark in the side panel to remove a reference. Right-click a sidebar session and choose **Add to chat** to append a reference to the current draft, including a regular or new chat. This keeps the current chat open and works even when Main Agent is off. Nothing sends automatically.
 
 On supported hosts, select **…** on a task row or card to mark work complete, close it without accepting it, or reopen a closed task. Ending tracking does not stop a running session. Reopening starts a fresh revision and does not revive watches or rerun work. Human completion preserves earlier review results. Tasks requiring personal acceptance stay in Needs attention after successful review.
 
