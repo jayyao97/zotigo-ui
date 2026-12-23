@@ -1,3 +1,4 @@
+import { expandMessage } from "./selectionText";
 import { useLocale } from "../i18n";
 import { t } from "../../shared/i18n/index";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -76,7 +77,9 @@ export function ConversationAnnotations({ root, references, editingId, onEdit, o
         const range = message && annotationRange(message, reference);
         if (!range) continue;
         ranges.push(range);
-        const visible = Array.from(range.getClientRects()).filter(rect => rect.bottom > bounds.top && rect.top < bounds.bottom);
+        const clip = message?.closest('.report-body[data-folded="true"]')?.getBoundingClientRect();
+        const visible = Array.from(range.getClientRects()).filter(rect =>
+          rect.bottom > bounds.top && rect.top < bounds.bottom && (!clip || rect.bottom <= clip.bottom + 1));
         if (container.offsetParent !== null && visible.length) next.push({ id: reference.id, rect: visible[0], marker: visible[visible.length - 1] });
       }
       if (typeof Highlight !== "undefined" && CSS.highlights) CSS.highlights.set("conversation-annotations", new Highlight(...ranges));
@@ -85,7 +88,7 @@ export function ConversationAnnotations({ root, references, editingId, onEdit, o
     let frame = 0;
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(update); };
     const mutations = new MutationObserver(schedule);
-    mutations.observe(container, { childList: true, characterData: true, subtree: true });
+    mutations.observe(container, { childList: true, characterData: true, subtree: true, attributeFilter: ["data-folded"] });
     const resize = new ResizeObserver(schedule); resize.observe(container);
     container.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
@@ -99,8 +102,7 @@ export function ConversationAnnotations({ root, references, editingId, onEdit, o
     const container = root.current;
     const reveal = () => {
       const message = Array.from(container?.querySelectorAll<HTMLElement>('[data-message-id]') ?? []).find(node => node.dataset.messageId === reference?.messageId);
-      const expand = message?.querySelector<HTMLButtonElement>('.user-message-toggle[aria-expanded="false"]');
-      if (expand) { expand.click(); return false; }
+      if (expandMessage(message)) return false;
       const range = message && reference && annotationRange(message, reference);
       if (!range || !container) return false;
       const rect = range.getBoundingClientRect(), bounds = container.getBoundingClientRect();

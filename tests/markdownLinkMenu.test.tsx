@@ -68,3 +68,18 @@ test("the link menu opens the link like a click and copies it", async () => {
     await act(async () => root.unmount());
   } finally { restore(); }
 });
+
+test("a preview link menu stays inside its modal and keeps keyboard focus", async () => {
+  const restore = installDom();
+  const root = createRoot(document.getElementById("root")!);
+  try {
+    const dialog = document.createElement("dialog");
+    dialog.open = true;
+    document.body.append(dialog);
+    dialog.append(document.querySelector(".markdown-copy")!);
+    const menu = markdownLinkMenuTarget(at("web"))!;
+    await act(async () => root.render(<MarkdownLinkMenu menu={menu} onClose={() => {}} onCopy={() => {}} />));
+    assert.ok(dialog.querySelector(".markdown-link-menu"));
+    assert.equal(document.activeElement, dialog.querySelector('[role="menuitem"]'));
+  } finally { await act(async () => root.unmount()); restore(); }
+});

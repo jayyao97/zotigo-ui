@@ -1,10 +1,13 @@
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { messageTimestamp } from "./messageTimestamp";
 import { useTaskOverview } from "../useTaskOverview";
 import { useExpandedTasks } from "../TaskActions";
-import { TaskLabel } from "../TaskLabel";
+import { TaskLabel, taskListTitle } from "../TaskLabel";
 import { Mark, Marker } from "./Attention";
 import { dispatchIssues } from "../../shared/attention";
-import { ArrowUpRight, Bell, ChevronRight, ListChecks, MessageSquareText, X } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, Bell, Check, ChevronDown, ChevronRight, Clock, CircleAlert, ListChecks, MessageSquareText, X } from "lucide-react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientApi } from "../../shared/clientTypes";
 import { t } from "../../shared/i18n/index";
 import {
@@ -16,7 +19,8 @@ import {
   relatedQuery,
   relatedSubtitle,
   type RelatedFilter,
-  reportTime,
+  type Report,
+  workLink,
   taskDetail,
   workDetail,
   type WorkDetail,
@@ -26,7 +30,7 @@ import type { DisplayItem } from "../../shared/zotigod";
 
 export const WorkNavigation = createContext<(link: WorkLink) => void>(() => {});
 
-export function WorkButton({ to, label }: { to: WorkLink; label?: string }) {
+export function WorkButton({ to, label, compact }: { to: WorkLink; label?: string; compact?: boolean }) {
   const show = useContext(WorkNavigation);
   const task = "task" in to;
   const preview = task || !!(to.sequence || to.through);
@@ -36,12 +40,92 @@ export function WorkButton({ to, label }: { to: WorkLink; label?: string }) {
     <button
       type="button"
       className="work-button"
+      title={compact ? label || t(action) : undefined}
       aria-haspopup={preview ? "dialog" : undefined}
       onClick={() => show(to)}
     >
       <Icon size={15} aria-hidden />
-      {label || t(action)}
+      <span className={compact ? "sr-only" : undefined}>{label || t(action)}</span>
     </button>
+  );
+}
+
+function ReportMessage({ report, item, session, latest, children }: {
+  report: Report; item: DisplayItem; session: string; latest?: boolean; children: ReactNode;
+}) {
+  const body = useRef<HTMLDivElement>(null);
+  const [foldable, setFoldable] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [showSources, setShowSources] = useState(false);
+  const kind = t(report.kind === "task" ? "work.report" : "work.inbox");
+  const time = messageTimestamp(item.created_at);
+  const sources = report.sources ?? [];
+
+  // Only condense prose. Keep questions, reminders and structured results visible.
+  useLayoutEffect(() => {
+    const copy = body.current?.querySelector(".markdown-copy");
+    const first = copy?.firstElementChild;
+    if (report.kind !== "task" || item.content?.length !== 1 || !copy || !first ||
+        copy.querySelector(":scope > :not(p), img, .markdown-image-status") || /[?？]/.test(copy.textContent ?? "")) {
+      setFoldable(false);
+      return;
+    }
+    if (copy.childElementCount > 1) {
+      setFoldable(true);
+      return;
+    }
+    const measure = () => {
+      const line = parseFloat(window.getComputedStyle(first).lineHeight);
+      setFoldable(first.scrollHeight > line * 2 + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(first);
+    return () => observer.disconnect();
+  }, [item, report.kind]);
+
+  const folded = foldable && !expanded;
+  const label = report.title ? taskListTitle(report.title) : kind;
+  const description = report.title ? kind + " · " + report.title : kind;
+  const heading = <>
+    <Bell size={14} aria-hidden />
+    <span>{label}</span>
+    {foldable && <ChevronDown size={14} aria-hidden />}
+  </>;
+  return (
+    <div className={`report-response${latest ? " is-latest" : ""}`}>
+      <div className="work-report">
+        {foldable ? (
+          <button type="button" className="report-title" aria-expanded={expanded}
+            aria-label={description} title={description}
+            onClick={() => setExpanded(!expanded)}>{heading}</button>
+        ) : <div className="report-title" title={description}>{report.title && <span className="sr-only">{kind}</span>}{heading}</div>}
+        {time && <time dateTime={item.created_at} title={time.full}>{time.label}</time>}
+        <div className="report-tools">
+          {sources.length === 1 && <WorkButton to={sources[0]} compact />}
+          {sources.length > 1 && (
+            <button type="button" className="work-button" aria-expanded={showSources}
+              title={t("work.sources", { count: sources.length })} onClick={() => setShowSources(!showSources)}>
+              <MessageSquareText size={15} aria-hidden />
+              <span className="sr-only">{t("work.sources", { count: sources.length })}</span>
+              <span aria-hidden>{sources.length}</span>
+            </button>
+          )}
+          {report.task_id && <WorkButton compact to={{ task: report.task_id, version: report.version }} />}
+          <Mark session={session} item={item} />
+        </div>
+      </div>
+      {sources.length > 1 && showSources && (
+        <div className="work-actions">
+          {sources.map((source, i) => (
+            <WorkButton key={source.session} to={source} label={t("work.source", { number: i + 1 })} />
+          ))}
+        </div>
+      )}
+      <div ref={body} className="report-body" data-folded={folded} onFocusCapture={() => folded && setExpanded(true)}>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -62,42 +146,11 @@ export function WorkMessage({
   const marker = useContext(Marker);
   const issues = session === "sess_main_agent" ? dispatchIssues(items) : [];
   if (!report && !rows.length && !issues.length) return children;
-  const sources = report?.sources ?? [];
-  const links = sources.length > 0 || !!report?.task_id;
-  const mark = <Mark session={session} item={item} />;
   return (
     <>
       {report ? (
-        <div className={`report-response${latest ? " is-latest" : ""}`}>
-          <div className="timeline-divider work-report">
-            <Bell size={14} aria-hidden />
-            {t(report.kind === "task" ? "work.report" : "work.inbox")}
-            {report.title && (
-              <span className="report-title" title={report.title}>
-                {report.title}
-              </span>
-            )}
-            <time dateTime={item.created_at}>{reportTime(item)}</time>
-            {!links && mark}
-          </div>
-          {children}
-          {links && (
-            <div className="work-actions">
-              {sources.map((s, i) => (
-                <WorkButton
-                  key={s.session}
-                  to={s}
-                  label={sources.length > 1 ? t("work.source", { number: i + 1 }) : undefined}
-                />
-              ))}
-              {report.task_id && <WorkButton to={{ task: report.task_id, version: report.version }} />}
-              {mark}
-            </div>
-          )}
-        </div>
-      ) : (
-        children
-      )}
+        <ReportMessage report={report} item={item} session={session} latest={latest}>{children}</ReportMessage>
+      ) : children}
       {issues.map((issue) => (
         <div className="work-actions" key={issue.key}>
           <span>
@@ -106,13 +159,20 @@ export function WorkMessage({
           <button onClick={() => marker?.retry(issue.key)}>{t("desk.retry")}</button>
         </div>
       ))}
-      {rows.map((row, index) => (
-        <div className="work-actions" key={row.command}>
-          <WorkButton to={{ session: row.session }} label={dispatchLabel(index, rows.length)} />
-          <span>{t(`work.${row.status}`)}</span>
-          {row.task && <WorkButton to={{ task: row.task, version: row.version }} />}
-        </div>
-      ))}
+      {rows.map((row, index) => {
+        const Status = row.status === "accepted" ? Check : row.status === "queued" ? Clock : CircleAlert;
+        const status = t(`work.${row.status}`);
+        return (
+          <div className="work-actions dispatch-receipt" key={row.command}>
+            <span className={row.status} title={status}>
+              <Status size={15} aria-hidden />
+              <span className={row.status === "accepted" ? "sr-only" : undefined}>{status}</span>
+            </span>
+            <WorkButton to={{ session: row.session }} label={dispatchLabel(index, rows.length)} />
+            {row.task && <WorkButton compact to={{ task: row.task, version: row.version }} />}
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -262,6 +322,32 @@ export function RelatedTasks({client, id, revision, active = true, ...view}: Rel
   );
 }
 
+// Previewed messages belong to another session. Never resolve its files or
+// images against the current workspace. Route web and work links via the app.
+const previewComponents: Components = {
+  table: ({ children }) => <div className="preview-table"><table>{children}</table></div>,
+  img: ({ alt }) => <em>{alt || t("markdownImage.image")}</em>,
+  a: ({ href, children }) => href && (/^(https?:\/\/|mailto:)/i.test(href) || workLink(href))
+    ? <a href={href}>{children}</a> : <>{children}{href && <code> ({href})</code>}</>,
+};
+
+function PreviewText({ text }: { text: string }) {
+  return (
+    <div className="markdown-copy">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={previewComponents}>{text}</ReactMarkdown>
+    </div>
+  );
+}
+
+function AdjacentMessage({ label, text }: { label: string; text: string }) {
+  return (
+    <details className="work-adjacent">
+      <summary><ChevronRight size={14} aria-hidden />{label}</summary>
+      <PreviewText text={text} />
+    </details>
+  );
+}
+
 export function WorkPreview({
   to,
   client,
@@ -300,25 +386,26 @@ export function WorkPreview({
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, [to, client]);
-  const title = t("task" in to ? "work.task" : to.sequence ? "work.original" : "work.context");
+  const title = t("task" in to ? "work.task" : to.sequence ? "work.originalTitle" : "work.contextTitle");
   return (
     <dialog className="work-preview" ref={ref} onCancel={close} aria-label={title}>
       <header>
         {back && <button onClick={back}>{t("work.back")}</button>}
-        {title}
-        <button aria-label={t("work.close")} onClick={close}>
+        <strong>{title}</strong>
+        {"session" in to && <time>{detail?.heading}</time>}
+        <button aria-label={t("work.close")} title={t("work.close")} onClick={close}>
           <X size={16} />
         </button>
       </header>
       <section>
         {detail ? (
           <>
-            <strong>{detail.heading}</strong>
-            {detail.before && <p className="work-adjacent">{detail.before}</p>}
+            {"task" in to && <strong>{detail.heading}</strong>}
+            {detail.before && <AdjacentMessage label={t("work.previous")} text={detail.before} />}
             {detail.paragraphs.map((p, i) => (
-              <p key={i}>{p}</p>
+              <PreviewText key={i} text={p} />
             ))}
-            {detail.after && <p className="work-adjacent">{detail.after}</p>}
+            {detail.after && <AdjacentMessage label={t("work.next")} text={detail.after} />}
             {detail.links.map((l, i) => (
               <WorkButton key={i} to={l.to} label={l.title} />
             ))}

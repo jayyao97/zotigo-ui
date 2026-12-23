@@ -1,3 +1,4 @@
+import { expandMessage } from "./conversation/selectionText";
 import {useDesk,ActivityDesk,Mentions,Marker} from "./conversation/Attention";
 import { TaskPanel } from "./TaskPanel";
 import {appendWorkMention,mentionTokens,appendTaskMention,anchor,retryDraft,incoming,type Filter} from "../shared/attention";
@@ -3343,8 +3344,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const focus = () => {
       const row = document.getElementById("message-" + encodeURIComponent(id));
       if (!row || !root.contains(row)) return;
-      const expand = row.querySelector<HTMLButtonElement>('.user-message-toggle[aria-expanded="false"]');
-      if (expand) { expand.click(); return; }
+      if (expandMessage(row)) return;
       row.classList.add("palette-hit");
       row.scrollIntoView?.({ block: "center" });
       return row;
@@ -3465,7 +3465,9 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           if (selectedSessionIdRef.current !== expectedSessionId) return;
           await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         }
-        document.getElementById(result.anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        const target = document.getElementById(result.anchor);
+        if (target?.matches("[data-message-id]")) expandMessage(target);
+        target?.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
       }
       if (selectedSessionIdRef.current !== expectedSessionId) return;

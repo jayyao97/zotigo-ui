@@ -5,6 +5,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorView } from "@codemirror/view";
 
+import { WorkMessage, WorkPreview } from "../src/conversation/WorkLinks";
+import { expandMessage } from "../src/conversation/selectionText";
 import { installDialogMethods } from "./support/dialog";
 import { createClientApi } from "../shared/clientApi";
 import type { DesktopState, NavigationItem, SessionEventEnvelope, SessionQuery } from "../shared/clientTypes";
@@ -2126,5 +2128,65 @@ test("session details scopes the task tab to historical assignments and restores
     assert.ok(document.querySelector(".main-mode"));
     assert.ok(!document.querySelector(".has-subagent-panel"), "the destination must be visible on narrow Web");
     assert.equal(document.querySelector(".related-scope"), null);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("task reports disclose prose in place and keep questions, reminders and navigation visible", async () => {
+  const restore = installDom();
+  const root = createRoot(document.getElementById("root")!);
+  try {
+    const item: DisplayItem = {
+      id: "main_report_1", type: "assistant_message", sequence: 1, created_at: new Date().toISOString(),
+      content: [{ type: "text", text: "One\n\nTwo" }],
+      report: { kind: "task", title: "Release", task_id: "task_demo", sources: [{session: "sess_dev", sequence: 1}] },
+    };
+    const render = (row: DisplayItem, last: React.ReactNode) => act(async () => root.render(
+      <WorkMessage items={[row]} session="sess_main_agent">
+        <div data-message-id={row.id} className="markdown-copy"><p>One</p><p>{last}</p></div>
+      </WorkMessage>
+    ));
+    await render(item, "Two");
+    const body = document.querySelector<HTMLElement>(".report-body")!;
+    assert.equal(body.dataset.folded, "true");
+    assert.deepEqual([...document.querySelectorAll<HTMLButtonElement>(".report-tools button")].map(b => b.title), ["View original", "View task"]);
+    await act(async () => { assert.ok(expandMessage(body.firstElementChild as HTMLElement)); });
+    assert.equal(body.dataset.folded, "false");
+    await act(async () => click(document.querySelector(".report-title")!));
+    assert.equal(body.dataset.folded, "true");
+    await render({...item, report: { kind: "task", sources: [{ session: "sess_dev" }, { session: "sess_ui" }] }}, "Ship？");
+    assert.equal(body.dataset.folded, "false");
+    await act(async () => click(document.querySelector(".report-tools button")!));
+    assert.equal(document.querySelectorAll(".report-response .work-actions .work-button").length, 2);
+    await render({...item}, <span className="markdown-image-status">Image loading</span>);
+    assert.equal(body.dataset.folded, "false");
+    await render({...item, id: "main_inbox_1", report: {kind: "inbox"}}, "Two");
+    assert.equal(body.dataset.folded, "false");
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("work previews render Markdown with separate context and no cross-session file or image loads", async () => {
+  const restore = installDom();
+  const root = createRoot(document.getElementById("root")!);
+  const {api} = hostClient();
+  const text = [
+    "**Before**",
+    "### Result\n\n[Notes](https://example.org/x) and `data`\n\n|a|b|\n|---|---|\n|1|2|\n\n[local](report.txt) ![](pic.jpg) [bad](javascript:alert) <script>alert()</script>",
+    "**After**",
+  ];
+  api.getSessionItemWindow = async () => ({
+    items: text.map((value, i) => ({ type: "assistant_message", id: "row"+i, sequence: i+1, created_at: new Date().toISOString(), content: [{type:"text",text:value}] })),
+    next_cursor: "", prev_cursor: "", has_more: false,
+  });
+  try {
+    await act(async () => root.render(<WorkPreview to={{session: "sess_dev", sequence: 2}} client={api} close={() => {}} open={() => {}} />));
+    const preview = document.querySelector(".work-preview")!;
+    assert.equal(preview.querySelector("h3")?.textContent, "Result");
+    assert.equal(preview.querySelector("td")?.textContent, "1");
+    assert.equal(preview.querySelector("code")?.textContent, "data");
+    assert.equal(preview.querySelectorAll("img,script,details[open]").length, 0);
+    assert.deepEqual(Array.from(preview.querySelectorAll("a"), a => a.href), ["https://example.org/x"]);
+    assert.deepEqual(Array.from(preview.querySelectorAll("details strong"), el => el.textContent), ["Before", "After"]);
+    assert.match(preview.textContent!, /report.txt/);
+    assert.ok(preview.querySelector("em")?.textContent);
   } finally { await act(async () => root.unmount()); restore(); }
 });

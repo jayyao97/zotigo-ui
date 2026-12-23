@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Copy, ExternalLink } from "lucide-react";
 import { t } from "../shared/i18n/index";
@@ -80,7 +81,8 @@ export function MarkdownLinkMenu({ menu, onClose, onCopy }: {
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
     items[(index + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
   };
-  return (
+  const dialog = menu.anchor.closest("dialog");
+  const content = (
     <div
       ref={ref}
       className="workspace-action-menu markdown-link-menu"
@@ -102,4 +104,6 @@ export function MarkdownLinkMenu({ menu, onClose, onCopy }: {
       </button>
     </div>
   );
+  // A modal makes the rest of the app inert, including menus outside it.
+  return dialog ? createPortal(content, dialog) : content;
 }

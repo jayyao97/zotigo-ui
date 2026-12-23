@@ -1,49 +1,80 @@
-.timeline-divider.work-report { gap: 8px; color: var(--text-muted); margin: 14px 0 6px; }
-.work-report time, .work-actions span, .work-adjacent { color: var(--text-muted); font-size: 12px; }
-.work-actions, .work-preview header, .work-preview footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.work-actions { margin: 4px 0 12px; }
-.work-preview header button {
-  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 8px;
-  border: 0; background: transparent; border-radius: 8px; color: var(--text-muted);
-  cursor: pointer; font-size: 13px; overflow-wrap: anywhere; text-align: start;
+.report-response { min-width: 0; padding: 8px 0 2px; border-top: 1px solid var(--border); }
+.work-report, .report-title, .report-tools, .work-actions, .dispatch-receipt > span,
+.work-preview > header, .work-preview > footer, .work-adjacent summary {
+  display: flex; align-items: center; gap: 6px; color: var(--text-muted);
 }
-.work-preview header button:hover { color: var(--text); background: var(--surface-row); }
-.work-actions > button, .work-preview .work-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 5px;
-  max-width: 100%;
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: rgb(255 255 255 / 5%);
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.4;
-  text-align: start;
-  overflow-wrap: anywhere;
+.work-report { min-height: 30px; gap: 10px; margin-bottom: 2px; font-size: 13px; }
+.work-report time, .work-preview time { flex: none; font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.report-title {
+  min-width: 0; padding: 0; background: none; border: none; font: inherit;
+  font-weight: 500; color: var(--text); text-align: start; border-radius: 5px;
 }
+.report-title > span:not(.sr-only) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.report-title svg { flex: none; color: var(--text-muted); }
+button.report-title { cursor: pointer; min-height: 28px; }
+button.report-title:hover svg { color: var(--text); }
+.report-title[aria-expanded=false] svg:last-child { transform: rotate(-90deg); }
+.report-title { margin-inline-end: auto; }
+.report-tools { flex: none; gap: 2px; }
+.report-body .message-bubble.assistant { font-size: 14px; line-height: 1.55; }
+.report-body[data-folded=true] .markdown-copy { color: var(--text-muted); }
+.report-body[data-folded=true] .markdown-copy > p:first-child {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.report-body[data-folded=true] .markdown-copy > p ~ * { display: none; }
+.work-actions { margin: 4px 0; flex-wrap: wrap; font-size: 13px; }
+.work-actions > button, .work-preview > header button, .work-preview .work-button, .report-tools .work-button,
+.report-tools .desk-mark > button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-height: 28px; min-width: 28px; padding: 3px 6px; border: 0; border-radius: 7px;
+  color: var(--text-muted); background: transparent; cursor: pointer;
+  font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; text-align: start; max-width: 100%;
+}
+.work-actions > button:hover, .work-preview button.work-button:hover, .work-preview > header button:hover,
+.report-tools button:hover { color: var(--text); background: var(--surface-row); }
 .work-button svg { flex: none; }
-.work-actions .desk-mark > button { min-width: 32px; }
-.work-preview section .work-button { margin: 8px 6px 0 0; }
-.work-preview { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
-.work-preview { margin: auto; padding: 0; width: min(520px,92vw); max-height: 82dvh; }
-.work-preview::backdrop { background: rgb(0 0 0 / 48%); }
-.work-preview header, .work-preview footer { justify-content: space-between; padding: 10px 16px; font-size: 14px; font-weight: 500; }
-.work-preview footer { justify-content: flex-end; }
-.work-preview section { padding: 12px 20px; overflow-wrap: anywhere; line-height: 1.55; max-height: 55dvh; overflow: auto; border-block: 1px solid var(--border); }
-.work-preview section p { white-space: pre-wrap; margin: 8px 0; }
-.work-adjacent { max-height: 6em; overflow: auto; }
-@media (pointer: coarse) {
-  .work-actions > button, .work-actions .desk-mark > button, .work-preview .work-button, .work-preview header button { min-height: 44px; min-width: 44px; }
+.dispatch-receipt { gap: 2px; }
+.dispatch-receipt > span { font-size: 12px; margin-right: 4px; }
+.dispatch-receipt .outcome_unknown { color: var(--orange); }
+.work-actions:not(.dispatch-receipt) > button { color: var(--blue); }
+.work-preview {
+  margin: auto; padding: 0; width: min(660px,94vw); max-height: 86dvh; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-xl);
 }
-.work-report > .report-title { min-width: 0; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.work-report > time { flex-shrink: 0; }
+.work-preview[open] { display: flex; flex-direction: column; }
+.work-preview::backdrop { background: rgb(0 0 0 / 40%); }
+.work-preview > header, .work-preview > footer { flex-wrap: wrap; padding: 8px 14px; gap: 10px; font-size: 14px; }
+.work-preview > header strong { color: var(--text); font-weight: 600; }
+.work-preview > header button:last-child { margin-inline-start: auto; border-radius: 50%; }
+.work-preview > footer { justify-content: flex-end; }
+.work-preview > footer .work-button { background: var(--surface-row); color: var(--text); padding-inline: 10px; }
+.work-preview > footer .work-button:hover { background: var(--border-heavy); }
+.work-preview > section {
+  padding: 16px 22px; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6;
+  overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border);
+}
+.work-preview > section > * + * { margin-top: 12px; }
+.work-preview .markdown-copy :is(h1,h2,h3,h4,h5,h6) { margin: 6px 0 0; font-size: 1.08em; font-weight: 600; }
+.work-preview .markdown-copy pre { overflow: auto; background: var(--surface-row); padding: 10px; border-radius: 8px; }
+.work-preview .markdown-copy pre code { padding: 0; background: transparent; white-space: pre; }
+.work-preview .preview-table { overflow: auto; }
+.work-preview .markdown-copy th { background: var(--surface-row); font-weight: 500; }
+.work-preview .markdown-copy td { min-width: 7em; overflow-wrap: break-word; }
+.work-adjacent { font-size: 13px; color: var(--text-muted); }
+.work-adjacent summary { cursor: pointer; list-style: none; min-height: 26px; width: fit-content; }
+.work-adjacent summary::-webkit-details-marker { display: none; }
+.work-adjacent summary:hover { color: var(--text); }
+.work-adjacent[open] summary svg { transform: rotate(90deg); }
+.work-adjacent .markdown-copy { margin-top: 6px; }
+@media (pointer: coarse) {
+  .work-actions > button, .report-tools .desk-mark > button, .report-tools .work-button, button.report-title,
+  .work-preview .work-button, .work-preview > header button, .work-adjacent summary { min-height: 44px; min-width: 44px; }
+}
 @media (max-width: 540px) {
-  .work-report { flex-wrap: wrap; }
-  .work-report > .report-title { order: 1; max-width: 100%; width: 100%; }
+  .work-report { gap: 4px; flex-wrap: wrap; }
+  .report-title { flex: 1 1 7em; }
+  .report-tools { flex-wrap: wrap; max-width: 100%; }
+  .work-preview > section { padding: 12px 14px; }
 }
 .desk { padding: 6px 10px; font-size:13px; color:var(--text); }
 .desk small,.desk-mark { color:var(--text-muted);font-size:12px; }
@@ -72,10 +103,6 @@
 .report-response:is(:hover, :focus-within, .is-latest) .desk-mark,
 .report-response .desk-mark:has([aria-expanded=true]),
 .turn-actions:has(.desk-mark [aria-expanded=true]) { opacity: 1; }
-.work-report > .desk-mark { order: 2; }
-.work-report { flex-wrap: wrap; }
-.report-response .work-actions { margin: 6px 0 0; }
-.report-response + .report-response .work-report { margin-top: 0; }
 @media (hover: none), (pointer: coarse) {
   .report-response .desk-mark { opacity: 1; }
 }
