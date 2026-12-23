@@ -36,10 +36,15 @@ test("session and task picker consumes Enter and Tab only in its own editor", as
     assert.deepEqual(changes, []);
     assert.equal(document.querySelectorAll("#menu button").length, 0);
     await act(async () => {
-      release(parseIndex({ pending: [], links: [{ session: "sess_b", title: "B" }, {task:"task_a",title:"A"}] }));
+      release(parseIndex({ pending: [], links: [{ session: "sess_b", title: "B" }, {task:"task_a",title:"A",related_status:"attention"}] }));
       await new Promise(resolve => setTimeout(resolve, 220));
     });
-    assert.equal(document.querySelectorAll("#menu button").length, 2);
+    assert.equal(document.querySelectorAll(".mention-option").length, 2);
+    assert.equal(document.querySelectorAll(".mention-filters button").length,3);
+    act(() => document.querySelectorAll<HTMLButtonElement>(".mention-filters button")[2].click());
+    assert.equal(document.querySelectorAll(".mention-option").length,1);
+    assert.ok(document.querySelector(".mention-option .needs-attention"));
+    act(() => document.querySelectorAll<HTMLButtonElement>(".mention-filters button")[0].click());
     assert.equal(key("ArrowDown"), true);
     assert.equal(key("Tab"), true);
     assert.deepEqual(changes, ["@[A](#task-task_a) "]);
@@ -54,6 +59,22 @@ test("session and task picker consumes Enter and Tab only in its own editor", as
     assert.equal(key("Escape"), true);
     assert.equal(key("Enter"), false);
     assert.equal(submits, 1);
+    const sessionsOnly = { attention: async () => parseIndex({ pending: [], links: [{ session: "sess_b", title: "B" }] }) } as unknown as ClientApi;
+    await act(async () => root.render(<Mentions client={sessionsOnly} prompt="@B" caret={2} onChange={() => {}} />));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+    act(() => document.querySelectorAll<HTMLButtonElement>(".mention-filters button")[2].click());
+    assert.equal(document.querySelectorAll(".mention-option").length, 0);
+    for (const name of ["ArrowDown", "ArrowUp", "Enter"]) assert.equal(key(name), false);
+    assert.equal(key("Escape"), true);
+    const similar = { attention: async () => parseIndex({ pending: [], links: ["iOS", "Android"].map(platform => ({
+      task: "task_" + platform, title: "确认生服发布窗口。仅 " + platform, related_status: "attention",
+    })) }) } as unknown as ClientApi;
+    await act(async () => root.render(<Mentions client={similar} prompt="@生服" caret={3} onChange={() => {}} />));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+    const options = document.querySelectorAll(".mention-option");
+    assert.match(options[0].textContent!, /iOS/);
+    assert.match(options[1].textContent!, /Android/);
+    assert.match(options[0].getAttribute("aria-label")!, /iOS/);
     const noMatches = {attention: async () => parseIndex({pending:[], links:[]})} as unknown as ClientApi;
     await act(async () => root.render(<Mentions client={noMatches} prompt="@x" caret={2} onChange={() => {}} />));
     assert.equal(key("Enter"), true);

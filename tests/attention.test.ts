@@ -1,4 +1,4 @@
-import { mentionTokens, appendTaskMention, shortMentionTitle } from "../shared/attention";
+import { mentionOptionTitle, mentionTokens, appendTaskMention, shortMentionTitle } from "../shared/attention";
 import { composerWordPosition } from "../src/composerWordMovement";
 import { skillPromptText } from "../shared/skillCommands";
 import test from "node:test";
@@ -239,4 +239,23 @@ test("board and picker deduplicate only identical destinations and keep other dr
   assert.equal(mentionTokens(appendTaskMention("", "task_a", "😀".repeat(110)))[0].label, "😀".repeat(100));
   assert.equal(appendTaskMention("x", "bad", "wrong"), "x");
   assert.deepEqual(mentionTokens("[x](#task-task_a) @[x](https://example.test) @[x](#session-sess_a/0) @[x](#session-sess_review_hidden)"), []);
+});
+
+test("mention scopes retain all returned candidates and prioritize unresolved tasks", () => {
+  const links = parseIndex({pending:[],links:[
+    {task:"task_closed",title:"Closed",related_status:"closed"},
+    {task:"task_wait",title:"Wait",related_status:"attention"},
+    {task:"task_old",title:"Legacy"},
+    ...Array.from({length:12},(_,i) => ({session:"sess_" + i,title:"Session " + i})),
+  ]}).links;
+  assert.deepEqual(references(links,"task").map(e => e.title),["Wait","Legacy","Closed"]);
+  assert.equal(references(links,"session").length,12);
+  assert.equal(references(links).length,8);
+});
+
+test("short task labels retain later keyword matches and leave insertion untouched", () => {
+  const entry = { to: { task: "task_release" }, title: "确认生服发布窗口。合入后继续验证。" };
+  assert.equal(mentionOptionTitle(entry, "生服"), "确认生服发布窗口…");
+  assert.equal(mentionOptionTitle(entry, "合入 生服"), entry.title);
+  assert.equal(mentionTokens(appendTaskMention("",entry.to.task,entry.title))[0].label, entry.title);
 });

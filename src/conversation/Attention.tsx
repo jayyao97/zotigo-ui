@@ -1,3 +1,4 @@
+import { highlightTerms } from "../highlightTerms";
 import { createPortal } from "react-dom";
 import {
   useLayoutEffect,
@@ -21,8 +22,10 @@ import {
   emptyIndex,
   filters,
   insertMention,
+  mentionOptionTitle,
   shortMentionTitle,
   mentionQuery,
+  type MentionScope,
   references,
   dueTime,
   type Filter,
@@ -383,10 +386,11 @@ export function Mentions({
   const [dismissed, dismiss] = useState(false);
   useEffect(() => dismiss(false), [prompt, caret]);
   const term = dismissed ? undefined : m?.query;
+  const [scope, setScope] = useState<MentionScope>("all");
   useLayoutEffect(() => {
     set(undefined);
     select(undefined);
-    if (term === undefined) return;
+    if (term === undefined) { setScope("all"); return; }
     let live = true;
     const timer = setTimeout(
       () =>
@@ -404,21 +408,22 @@ export function Mentions({
     };
   }, [term, client]);
   const pending = term !== undefined && !index;
-  const results = m && !dismissed && index ? references(index.links) : [];
+  const visible = !!(m && !dismissed && index?.links.length);
+  const results = visible && index ? references(index.links, scope) : [];
   const selected = Math.max(
     0,
     results.findIndex((e) => e.key === highlight),
   );
   useLayoutEffect(() => {
-    menu.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest" });
-  }, [selected]);
+    menu.current?.querySelector('.mention-option[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [selected, scope, index]);
   function choose(e: Entry) {
     if (!m) return;
     const next = insertMention(prompt, m, e);
     onChange(next.text, next.caret);
   }
   useLayoutEffect(() => {
-    if (!pending && !results.length) return;
+    if (!pending && !visible) return;
     const form = menu.current?.closest<HTMLFormElement>("form.composer");
     if (!form) return;
     function keys(e: KeyboardEvent) {
@@ -432,12 +437,13 @@ export function Mentions({
         !e.target.closest("form.composer [contenteditable=true], form.composer textarea")
       )
         return;
+      if (!pending && !results.length && e.key !== "Escape") return;
       if (e.key === "Escape") {
         dismiss(true);
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        if (!pending) select(results[(selected + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length].key);
+        if (results.length) select(results[(selected + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length].key);
       } else if ((e.key === "Tab" || e.key === "Enter") && results[selected]) choose(results[selected]);
-      else if (!pending || e.key !== "Enter") return;
+      else if (e.key !== "Enter") return;
       e.preventDefault();
       e.stopPropagation();
     }
@@ -445,21 +451,42 @@ export function Mentions({
     return () => form.removeEventListener("keydown", keys, true);
   });
   if (pending) return <div hidden ref={menu} />;
-  if (!results.length) return null;
+  if (!visible) return null;
+  const labels = results.map(e => mentionOptionTitle(e, term ?? "") || caption(e));
+  const counts = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
   return (
     <div ref={menu} className="desk desk-mentions" aria-label={t("desk.mention")}>
-      {results.map((e, i) => (
-        <button
-          type="button"
-          key={e.key}
-          title={e.title}
-          aria-pressed={i === selected}
-          onMouseDown={(v) => v.preventDefault()}
-          onClick={() => choose(e)}
-        >
-          <small>{caption(e)}</small> {shortMentionTitle(e.title) || caption(e)}
-        </button>
-      ))}
+      <div className="mention-filters" role="group" aria-label={t("desk.mention")}>
+        {(["all", "session", "task"] as const).map(value => (
+          <button key={value} type="button" aria-pressed={scope === value}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => {
+              setScope(value);
+              select(undefined);
+              menu.current?.closest("form.composer")?.querySelector<HTMLElement>('[contenteditable=true],textarea')?.focus();
+            }}>
+            {t(value === "all" ? "searchPalette.all" : value === "session" ? "desk.session" : "desk.task")}
+          </button>
+        ))}
+      </div>
+      <div className="mention-options" key={scope}>
+        {!results.length && <small>{t("searchPalette.empty")}</small>}
+        {results.map((e, i) => {
+          const full = shortMentionTitle(e.title) || caption(e);
+          const label = counts.get(labels[i])! > 1 ? full : labels[i];
+          const status = e.status && t(e.status === "awaiting" ? "desk.awaiting" : `work.status.${e.status}`);
+          return (
+            <button className="mention-option" type="button" key={e.key} title={e.title}
+              aria-label={[caption(e), full, status].filter(Boolean).join(" · ")}
+              aria-pressed={i === selected} onMouseDown={event => event.preventDefault()} onClick={() => choose(e)}>
+              {scope === "all" && <small>{caption(e)}</small>}
+              <span>{highlightTerms(label, term ?? "")}</span>
+              {status && <small className={e.status === "attention" ? "needs-attention" : undefined}>{status}</small>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

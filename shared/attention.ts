@@ -1,3 +1,4 @@
+import { relatedStatuses } from "./mainAgent";
 import { workLink, mainReport, type WorkLink, type Source } from "./workLinks";
 import type { DisplayItem } from "./zotigod";
 import { mainSessionId } from "./runtimeSwitches";
@@ -9,6 +10,7 @@ export type Entry = {
   title: string;
   to: WorkLink;
   until?: number;
+  status?: typeof relatedStatuses[number] | "awaiting";
 };
 export type Index = { partial?: boolean; pending: Entry[]; links: Entry[]; changes: Entry[] };
 export const emptyIndex: Index = { pending: [], links: [], changes: [] };
@@ -39,7 +41,8 @@ export function parseIndex(raw: unknown): Index {
       if (!to) continue;
       const title = (v.workspace && typeof v.workspace === "string" ? v.workspace + " · " : "") + v.title;
       if (!pending) {
-        result.links.push({ kind: "mention", to, key: anchor(to), title });
+        const status = v.related_status === "awaiting" ? "awaiting" : relatedStatuses.find(s => s === v.related_status);
+        result.links.push({ kind: "mention", to, key: anchor(to), title, ...(status && "task" in to ? { status } : {}) });
         if ("session" in to && v.unread === true && Number.isSafeInteger(v.through) && Number(v.through) > 0)
           result.changes.push({
             kind: "change",
@@ -219,6 +222,19 @@ export function shortMentionTitle(title: string) {
 
 type MentionTarget = Pick<Entry, "title" | "to">;
 
+// The picker can abbreviate a long goal, but keep the full label for hover
+// and insertion. Don't cut away a matching word from a later sentence.
+export function mentionOptionTitle(entry: MentionTarget, query: string) {
+  const title = shortMentionTitle(entry.title);
+  if (!("task" in entry.to)) return title;
+  const first = title.split(/[。！？]|[.!?]\s/, 1)[0];
+  if (first.length >= 8 && title.length > first.length + 1 &&
+      query.toLowerCase().split(/\s+/).every(word => first.toLowerCase().includes(word))) {
+    return first + "…";
+  }
+  return title;
+}
+
 export function insertMention(text: string, m: NonNullable<ReturnType<typeof mentionQuery>>, entry: MentionTarget) {
   const href = anchor(entry.to);
   if (mentionTokens(text).some((token) => token.href === href))
@@ -236,9 +252,22 @@ export function appendTaskMention(text: string, task: string, title: string) {
   return next.text === base ? text : next.text;
 }
 
-export function references(links: Entry[]) {
+export type MentionScope = "all" | "session" | "task";
+
+function taskOrder(e: Entry) {
+  switch (e.status) {
+    case "attention": case "awaiting": return 0;
+    case "progress": return 1;
+    case "closed": case "cancelled": case "ended": return 3;
+    default: return 2;
+  }
+}
+
+export function references(links: Entry[], scope: MentionScope = "all") {
   const sessions = links.filter(e => "session" in e.to && !e.to.sequence);
-  const tasks = links.filter(e => "task" in e.to);
+  if (scope === "session") return sessions;
+  const tasks = links.filter(e => "task" in e.to).sort((a,b) => taskOrder(a) - taskOrder(b));
+  if (scope === "task") return tasks;
   // Share eight slots, leaving space for both types when available.
   const n = Math.max(4, 8 - tasks.length);
   return [...sessions.slice(0, n), ...tasks.slice(0, Math.max(4, 8 - sessions.length))];

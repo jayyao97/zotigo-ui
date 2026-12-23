@@ -32,6 +32,7 @@ export const zhCN: Record<MessageKey, Message> = {
   "desk.referenced": "已引用",
   "desk.referenceTask": "添加到主助手草稿",
   "desk.referenceAdded": "已添加到主助手草稿",
+  "desk.awaiting": "待派发",
   "desk.mention": "引用会话或任务",
   "desk.issue": "派单未确认",
   "desk.retry": "核对并重试此项",

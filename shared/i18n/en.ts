@@ -32,6 +32,7 @@ export const en = {
   "desk.referenced": "Referenced",
   "desk.referenceTask": "Add to the Main Agent draft",
   "desk.referenceAdded": "Added to the Main Agent draft",
+  "desk.awaiting": "Awaiting assignment",
   "desk.mention": "Reference a session or task",
   "desk.issue": "Dispatch unconfirmed",
   "desk.retry": "Check and retry this item",

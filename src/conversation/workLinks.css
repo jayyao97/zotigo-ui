@@ -56,11 +56,18 @@
 .desk-mark {display:inline-flex;}
 .desk-line {flex-wrap:nowrap;min-width:0}
 .desk-title {text-align:left;min-width:0;flex:1;}
-.desk-title span,.desk-mentions button {display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.desk-title span,.mention-option span {display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .desk-top,.desk-more {justify-content:space-between;}
 .desk-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:3px}
 .overview {width: min(100%,var(--conversation-width,768px));margin:auto;border-bottom:1px solid var(--border);max-height:28vh;overflow:auto;}
-.desk-mentions {max-height:26vh;overflow:auto;}
+.desk-mentions { min-width:0; }
+.mention-filters { display:flex; gap:4px; margin-bottom:4px; }
+.mention-filters button { padding-inline:10px; font-size:12px; color:var(--text-muted); }
+.mention-options { max-height:min(30vh,288px); overflow:auto; overscroll-behavior:contain; }
+.mention-option { display:flex; width:100%; align-items:center; gap:10px; }
+.mention-option span { flex:1; min-width:0; }
+.mention-option small { flex:none; }
+.mention-option .needs-attention { color:var(--orange); }
 .desk-progress {background:var(--surface-row);color:var(--text);display:block;margin:0 auto 8px;font-size:13px;padding:6px 12px;border-radius:18px}
 @media(pointer:coarse){.desk button,.desk-mark button,.desk-progress{min-height:44px;min-width:44px}}
 .composer-shell .desk-progress{pointer-events:auto}.overview{margin:0 auto;flex-shrink:0}.desk-mark button{display:inline-flex;align-items:center;justify-content:center}
