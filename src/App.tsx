@@ -878,11 +878,16 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     return () => { live = false; window.removeEventListener("focus", refresh); };
   }, [client, surfaceActive, mainConfigurable, activeMainAgent, switchingMain]);
   const forkSourceBinding = desktopState.bindings.find((binding) => binding.daemon_session_id === selectedSession?.forked_from?.session_id);
-  // Watched sessions outside the loaded catalog fall back to their ID.
-  const watchedSessionTitle = (id: string) => {
-    const binding = desktopState.bindings.find((value) => value.daemon_session_id === id);
-    return binding && desktopState.conversations.find((value) => value.id === binding.conversation_id)?.title;
-  };
+  // Task lists resolve many session names per render, including while filtering.
+  const watchedSessionTitle = useMemo(() => {
+    const titles = new Map(desktopState.conversations.map(c => [c.id, c.title]));
+    const sessions = new Map<string, string | undefined>();
+    for (const binding of desktopState.bindings) {
+      const id = binding.daemon_session_id;
+      if (id && !sessions.has(id)) sessions.set(id, titles.get(binding.conversation_id));
+    }
+    return (id: string) => sessions.get(id);
+  }, [desktopState.bindings, desktopState.conversations]);
   const forkSourceConversation = forkSourceBinding
     ? desktopState.conversations.find((conversation) => conversation.id === forkSourceBinding.conversation_id)
     : undefined;

@@ -11,9 +11,12 @@ export function taskTitle(card: TaskCard) {
   return card.current?.title || card.current?.goal || taskHighlight(card)?.title || t("desk.task");
 }
 
-export function destinations(card: TaskCard) {
+// An active revision can be awaiting dispatch. Historical sessions remain
+// reachable from the jump menu, but must not label the current revision.
+export function destinations(card: TaskCard, scope: "navigation" | "row" = "navigation") {
   const current = [...new Set(card.events.flatMap(e => e.target ? [e.target] : []))];
-  return current.length ? current : card.targets ?? [];
+  if (current.length || (scope === "row" && card.current?.state === "active")) return current;
+  return card.targets ?? [];
 }
 
 export function useExpandedTasks() {

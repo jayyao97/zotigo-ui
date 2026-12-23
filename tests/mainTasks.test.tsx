@@ -57,7 +57,11 @@ test("task evidence separates the latest review, the original review and manual 
   assert.equal(requirements.querySelector("summary")?.textContent, t("panel.requirements"));
   assert.match(requirements.textContent!, /Test the release.*Check phone and tablet/);
   assert.equal(active.querySelectorAll(".task-sources button").length, 2);
-  assert.equal(active.querySelector(".task-sources .work-button")?.getAttribute("aria-haspopup"), "dialog");
+  const [preview, jump] = active.querySelectorAll(".task-sources button");
+  assert.equal(preview.getAttribute("aria-haspopup"), "dialog");
+  assert.equal(jump.hasAttribute("aria-haspopup"), false);
+  assert.ok(preview.querySelector("span + svg.lucide-chevron-right"));
+  assert.ok(jump.querySelector("span + svg.lucide-arrow-up-right"));
   await act(async () => requirements.querySelector("summary")!.click());
   assert.ok(requirements.open);
   assert.equal(evidence.open, false);
@@ -333,4 +337,67 @@ test("a callback alert can have other executions and a failed refresh must not m
   assert.match(body, /Latest result/);
   assert.doesNotMatch(body, /Old result/);
   assert.match(body, /Timeout/);
+});
+
+test("collapsed task rows surface catalog titles and prefer the matching session without fetching details", async context => {
+  const { root, dom } = boardDOM(context);
+  const created = new Date().toISOString();
+  const queries: string[] = [];
+  const client: Pick<ClientApi, "mainOverview" | "decideTask"> = {
+    async mainOverview(query) {
+      queries.push(query?.view ?? "");
+      return {
+        turns: [], tasks: {task_test: [{id: "task_test", created, source: "turn", version: 1, goal: "Release check", state: "active"}]},
+        events: ["sess_ios", "sess_android", "sess_ios"].map((target, index) => ({
+          id: "e" + index, task: "task_test", target, version: 1, title: "Receipt " + index, created,
+          state: "reviewed" as const, verdict: "partial" as const, retries: 0, review: {},
+        })),
+      };
+    },
+    async decideTask() { assert.fail("read-only host"); },
+  };
+  const render = async (names: Record<string, string>) => act(async () => root.render(
+    <TaskPanel active client={client} main draft="" onReport={() => {}} sessionTitle={id => names[id]}
+      onOpen={() => assert.fail("unexpected navigation")} onReference={() => {}} />));
+  await render({sess_ios: "sess_ios"});
+  assert.equal(document.querySelector(".task-context"), null);
+  await render({sess_ios: "Release iOS", sess_android: "Release Android"});
+  assert.equal(document.querySelector(".task-session")?.textContent, "Release iOS");
+  assert.match(document.querySelector(".task-context")!.textContent!, /[+]1/);
+  const input = document.querySelector<HTMLInputElement>(".task-panel-tools input")!;
+  Object.assign(input, {attachEvent() {}, detachEvent() {}});
+  const search = async (query: string) => act(async () => {
+    input.focus();
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!.call(input, query);
+    input.dispatchEvent(new dom.window.KeyboardEvent("keydown", {key:"a", bubbles:true}));
+  });
+  await search("release ANDROID");
+  assert.equal(document.querySelector(".task-session")?.textContent, "Release Android");
+  await search("");
+  await render({sess_ios: "Mobile iOS", sess_android: "Mobile Android"});
+  await search("release mobile android");
+  assert.equal(document.querySelector(".task-session")?.textContent, "Mobile Android");
+  assert.deepEqual(queries, ["board", "attention"]);
+});
+
+test("awaiting revisions keep older sessions available for navigation only", async context => {
+  const {root} = boardDOM(context);
+  const opened: string[] = [];
+  const created = new Date().toISOString();
+  const client: Pick<ClientApi, "mainOverview" | "decideTask"> = {
+    async mainOverview() {
+      return {
+        turns: [], tasks: {task_new: [{id: "task_new", created, source: "turn", version: 2, goal: "New work", state: "active"}]},
+        events: [{id: "old", task: "task_new", target: "sess_old", version: 1, title: "Old work", created,
+          state: "reviewed", verdict: "verified", retries: 0, review: {}}],
+      };
+    },
+    async decideTask() { assert.fail("read-only host"); },
+  };
+  await act(async () => root.render(<TaskPanel active client={client} main draft="" onReport={() => {}}
+    sessionTitle={() => "Old conversation"} selected="sess_old" onOpen={id => opened.push(id)} onReference={() => {}} />));
+  assert.equal(document.querySelector(".task-go")?.getAttribute("aria-expanded"), "false");
+  assert.equal(document.querySelector(".task-context, .task-panel-row[data-current=true]"), null);
+  await act(async () => document.querySelector<HTMLButtonElement>(".task-jump")!.click());
+  assert.deepEqual(opened, ["sess_old"]);
 });

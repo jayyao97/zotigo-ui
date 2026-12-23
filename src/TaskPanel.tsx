@@ -13,6 +13,25 @@ type Client = Pick<ClientApi, "mainOverview" | "decideTask">;
 
 const groups = ["attention","progress","results","closed"] as const;
 
+// Keep the most informative matching session visible when only one fits.
+function matchingSession(names: string[], label: string, terms: string[]) {
+  if (names.length < 2 || !terms[0]) return names[0];
+  const title = label.toLowerCase();
+  const missing = terms.filter(term => !title.includes(term));
+  let best = names[0];
+  let coverage = -1;
+  for (const name of names) {
+    const text = name.toLowerCase();
+    if (terms.every(term => text.includes(term))) return name;
+    const count = missing.filter(term => text.includes(term)).length;
+    if (count > coverage) {
+      best = name;
+      coverage = count;
+    }
+  }
+  return best;
+}
+
 export function TaskPanel({client, active, selected, main, draft, onReference, onOpen, onReport, sessionTitle}: {
   client: Client; active: boolean; selected?: string; main: boolean; draft: string;
   onReference: (id: string, title: string, remove: boolean) => void;
@@ -60,8 +79,17 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
 
   const filter = query.trim().toLowerCase();
   const terms = filter.split(/\s+/);
-  const cards = data?.cards.filter(c => {
-    const text = [c.current?.title, c.current?.goal, taskHighlight(c)?.title].join(" ").toLowerCase();
+  const cards = data?.cards.map(card => {
+    const ids = destinations(card, "row");
+    // Only catalog titles identify conversations. A receipt title describes the work.
+    const names = ids.flatMap(id => {
+      const name = sessionTitle(id)?.trim();
+      return name && name !== id ? [name] : [];
+    });
+    return { card, ids, names };
+  }).filter(({card, names}) => {
+    if (!filter) return true;
+    const text = [card.current?.title, card.current?.goal, taskHighlight(card)?.title, ...names].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   });
   const mentioned = new Set(mentionTokens(draft).map(token => token.href));
@@ -83,7 +111,7 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
       <small className="task-scope">{t("panel.scope")}</small>
       {!cards?.length && !error && <p role="status">{t(!cards ? "panel.loading" : filter ? "main.noMatches" : "main.noItems")}</p>}
       {groups.map(group => {
-        const rows = cards?.filter(c => c.column === group);
+        const rows = cards?.filter(({card}) => card.column === group);
         if (!rows?.length) return null;
         const open = !!filter || !collapsed.includes(group);
         return <div key={group} data-status={group}>
@@ -91,8 +119,7 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
             onClick={() => setCollapsed(open ? [...collapsed, group] : collapsed.filter(g => g !== group))}>
             <ChevronDown size={13}/>{t(`main.group.${group}`)}<span>{rows.length}</span>
           </button>
-          {open && rows.map(c => {
-            const ids = destinations(c);
+          {open && rows.map(({card: c, ids, names}) => {
             const label = taskTitle(c);
             const statusKey = taskLabelKey(c);
             const status = t(statusKey);
@@ -106,12 +133,15 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
               : label;
             const open = expanded.ids.includes(c.id);
             const partial = data?.partial.has(c.id);
+            const session = matchingSession(names, display, terms);
+            const context = !open && session && (session !== display || ids.length > 1)
+              ? { name: session, more: ids.length - 1 } : undefined;
             return <div key={c.id} className="task-entry" data-expanded={open}>
               <div className="task-panel-row" data-current={selected && ids.includes(selected)}>
                 <span className="task-status"><Icon size={15} aria-hidden /></span>
-                <button type="button" className="task-go" title={goal + "\n" + status}
+                <button type="button" className="task-go" title={[goal, ...names, status].join("\n")}
                   aria-expanded={open} onClick={() => expanded.toggle(c.id)}>
-                  <TaskLabel label={display} query={filter} created={c.created} status={status} compactStatus={verified && !open} expanded={open}/>
+                  <TaskLabel context={context} label={display} query={filter} created={c.created} status={status} compactStatus={verified && !open} expanded={open}/>
                 </button>
                 <div className="task-row-actions">
                   <TaskActions card={c} alertClient={partial ? client : undefined} sessionTitle={sessionTitle} onOpen={onOpen}

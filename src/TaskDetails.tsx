@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { ClientApi } from "../shared/clientTypes";
 import { getLocale, t } from "../shared/i18n";
 import { mainUsageRows, taskStatusKey, taskLabelKey, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
 import { useTaskOverview } from "./useTaskOverview";
 import { Disclosure, PreviewText, TaskRequirements, TaskSummary } from "./TaskContent";
-import { WorkButton } from "./conversation/WorkLinks";
+import { SessionAction, WorkButton } from "./conversation/WorkLinks";
 import { completeCard, targetLabels, taskTitle, type TaskNavigation } from "./TaskActions";
 
 type BoardClient = Pick<ClientApi, "mainOverview">;
@@ -20,14 +20,12 @@ function Receipt({ item, onOpen, title, session, status, single }: {
   const preview = target && (followup || item.targetSequence) ? (
     <WorkButton to={{ session: target, sequence: followup?.sequence, through: item.targetSequence }} />
   ) : null;
-  const link = target && name && <button type="button" onClick={() => onOpen(target)}>
-    {name}<ArrowUpRight size={14} aria-hidden/>
-  </button>;
+  const link = target && name && <SessionAction label={name} onClick={() => onOpen(target)} />;
   const finished = followup && new Date(followup.finished);
   const reviewed = finished && t("main.followup", { time: finished.toLocaleString(getLocale()) });
   const outcome = label !== status && <small>{label}</small>;
   return <div className="task-receipt">
-    {!single && (link || preview) && <div className="task-sources">{link}{preview}{outcome}</div>}
+    {!single && (link || preview) && <div className="task-sources">{preview}{link}{outcome}</div>}
     {item.title !== title && item.title !== name && !(single && item.handoff) && <strong>{item.title}</strong>}
     {(single || (!link && !preview)) && outcome}
     {!item.conversation && item.verdict && label !== t(`main.verdict.${item.verdict}`) && <small>{t(`main.verdict.${item.verdict}`)}</small>}
@@ -96,9 +94,7 @@ export function TaskDetails({ card, client, partial, onOpen, sessionTitle }: Tas
       title={taskTitle(card)} single={!!single} status={single ? t(taskLabelKey(card)) : undefined}
       session={targets.find(target => target.id === event.target)?.label}/>)}
     {targets.length > 0 && !visible.events.some(event => event.target) && <div className="task-sources">
-      {targets.map(({id, label}) => <button type="button" key={id} onClick={() => onOpen(id)}>
-        {label}<ArrowUpRight size={14} aria-hidden/>
-      </button>)}
+      {targets.map(({id, label}) => <SessionAction key={id} label={label} onClick={() => onOpen(id)} />)}
     </div>}
     <TaskRequirements goal={goal !== handoff ? goal : undefined} handoff={handoff} acceptance={v?.acceptance}
       title={handoff && single.title !== taskTitle(card) && single.title !== goal ? single.title : undefined} />

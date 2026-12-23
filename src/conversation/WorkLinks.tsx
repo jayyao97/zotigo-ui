@@ -5,7 +5,7 @@ import { useExpandedTasks } from "../TaskActions";
 import { TaskLabel, taskListTitle } from "../TaskLabel";
 import { Mark, Marker } from "./Attention";
 import { dispatchIssues } from "../../shared/attention";
-import { ArrowUpRight, Bell, Check, ChevronDown, ChevronRight, Clock, CircleAlert, ListChecks, MessageSquareText, X } from "lucide-react";
+import { ArrowUpRight, Bell, Check, ChevronDown, ChevronRight, Clock, CircleAlert, ListChecks, MessageSquare, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientApi } from "../../shared/clientTypes";
 import { t } from "../../shared/i18n/index";
@@ -28,12 +28,24 @@ import type { DisplayItem } from "../../shared/zotigod";
 
 export const WorkNavigation = createContext<(link: WorkLink) => void>(() => {});
 
+// Text links use the same trailing cue in task details, receipts and previews.
+export function SessionAction({label, hint, preview, onClick}: {
+  label: string; hint?: string; preview?: boolean; onClick: () => void;
+}) {
+  const Icon = preview ? ChevronRight : ArrowUpRight;
+  return <button type="button" className="work-button" title={hint}
+    aria-haspopup={preview ? "dialog" : undefined} onClick={onClick}>
+    <span>{label}</span><Icon size={13} strokeWidth={1.6} aria-hidden />
+  </button>;
+}
+
 export function WorkButton({ to, label, compact, hint }: { to: WorkLink; label?: string; compact?: boolean; hint?: string }) {
   const show = useContext(WorkNavigation);
   const task = "task" in to;
   const preview = task || !!(to.sequence || to.through);
-  const Icon = task ? ListChecks : preview ? MessageSquareText : ArrowUpRight;
+  const Icon = task ? ListChecks : preview ? MessageSquare : ArrowUpRight;
   const action = task ? "work.task" : to.sequence ? "work.original" : to.through ? "work.context" : "work.open";
+  if (!task && !compact) return <SessionAction label={label || t(action)} hint={hint} preview={preview} onClick={() => show(to)} />;
   return (
     <button
       type="button"
@@ -80,7 +92,7 @@ function ReportMessage({ report, item, session, latest, children }: {
           {sources.length > 1 && (
             <button type="button" className="work-button" aria-expanded={showSources}
               title={t("work.sources", { count: sources.length })} onClick={() => setShowSources(!showSources)}>
-              <MessageSquareText size={15} aria-hidden />
+              <MessageSquare size={15} aria-hidden />
               <span className="sr-only">{t("work.sources", { count: sources.length })}</span>
               <span aria-hidden>{sources.length}</span>
             </button>
@@ -395,10 +407,7 @@ export function WorkPreview({
       </section>
       {"session" in to && (
         <footer>
-          <button className="work-button" onClick={() => open(to.session, to.sequence)}>
-            <ArrowUpRight size={15} aria-hidden />
-            {t("work.open")}
-          </button>
+          <SessionAction label={t("work.open")} onClick={() => open(to.session, to.sequence)} />
         </footer>
       )}
     </dialog>
