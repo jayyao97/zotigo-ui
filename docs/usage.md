@@ -270,9 +270,11 @@ A dispatch row records the submission status at that time. Select **View task** 
 
 ### Tasks beside the conversation
 
-In Desktop and Web, open **Tasks** from the conversation toolbar or the right panel. Select **+** to open a new tab and choose **Tasks**. The host has one task tab. While selected, it follows you between conversations. Closing the tab leaves the tasks themselves unchanged. It includes alerts across dates and the last seven days of work. Select a title to open the execution session. For several sessions, choose one in the details. Use the board button for other dates.
+In Desktop and Web, open **Tasks** from the conversation toolbar or the right panel. Select **+** to open a new tab and choose **Tasks**. The host has one task tab. While selected, it follows you between conversations. Closing the tab leaves the tasks themselves unchanged. It includes alerts across dates and the last seven days of work. The Results and Ended groups start collapsed. Searching includes full goals and opens matching groups. Hover over a short title for the full goal or use the row’s More button for details. Drag the divider to show status and time on the same line as the title. The window remembers the task width separately from file previews. Select a title to open the execution session. For several sessions, choose one in the details. Use the board button for other dates.
 
-Hover or focus a row to reference it. **Ask Main Agent** takes you back to the main draft. Add several tasks there or remove a reference by selecting it again. The session context menu can add a session to that draft. Nothing sends automatically.
+**Session details → Related tasks** opens the task tab filtered to that conversation, including older assignments. Select the × on the conversation filter to return to the previous list. Switching conversations clears the filter.
+
+Hover or focus a row to reference it. **Ask Main** takes you back to the main draft. Add several tasks there or remove a reference by selecting it again. The session context menu can add a session to that draft. Nothing sends automatically.
 
 On supported hosts, the task details and expanded board cards let you mark work complete, close it without accepting it, or reopen a closed task. Ending tracking does not stop a running session. Reopening starts a fresh revision and does not revive watches or rerun work. Human completion preserves earlier review results. Tasks requiring personal acceptance stay in Needs attention after successful review.
 

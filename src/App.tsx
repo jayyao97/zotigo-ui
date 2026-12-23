@@ -788,6 +788,18 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const { sidePanelOpen, taskTab, tasksShown, selectLocal, selectTasks, closeTasks, setHidden: hidePanel } =
     usePanelNavigation(clientScope, panelKey, tasksAvailable, hasLocalTabs);
   const [taskExpanded, expandTasks] = useState(false);
+  const [taskWidth, setTaskWidth] = useState(() => {
+    try {
+      const saved = Number(sessionStorage.getItem("zotigo:task-width"));
+      if (Number.isFinite(saved) && saved > 0) return saved;
+    } catch { /* Storage is optional. */ }
+    return 400;
+  });
+  const [taskScope, setTaskScope] = useState<string>();
+  const relatedSession = taskScope && taskScope === selectedBinding?.daemon_session_id ? taskScope : undefined;
+  useEffect(() => {
+    if (!relatedSession || !taskTab) setTaskScope(undefined);
+  }, [relatedSession, taskTab]);
   const sidePanelExpanded = sidePanelOpen && (tasksShown ? taskExpanded : toolsExpanded);
   function cancelPanelLoad() {
     fileOpenRequest.current++;
@@ -3372,12 +3384,16 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     setWebNavigationOpen(false);
     setWorkStack([]);
     const from = selectedBinding?.daemon_session_id;
+    // Only reveal a destination after navigation succeeds. Dismissing a task
+    // preview must leave its list and split view untouched.
+    const fromTasks = relatedSession && sidePanelOpen && tasksShown && sidePanelSurface;
     if (id === from) {
       navigationRevision.current++;
       closePages();
       leaveChannelsImmediately();
       setProjectOverviewId(null);
       setMainPage("chat");
+      if (fromTasks) revealTaskDestination();
       if (sequence) setPaletteJump({ id, sequence, revision: navigationRevision.current });
       else if (searchWindow) {
         closeSearchWindow();
@@ -3406,6 +3422,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         selectConversation(conversation, state);
         setDetailsOpen(false);
       } else revealSession(conversation, state);
+      if (fromTasks) revealTaskDestination();
       if (sequence) setPaletteJump({ id, sequence, revision: navigationRevision.current });
       if (trip) setMainPage(trip.page);
     }).catch(err => toast(errorMessage(err), "error"));
@@ -3729,6 +3746,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     if (!frame || !sidebar) return;
     const availableWidth = frame.getBoundingClientRect().width - sidebar.getBoundingClientRect().width;
     const nextWidth = clampSidePanelWidth(requestedWidth, availableWidth);
+    if (tasksShown) {
+      setTaskWidth(nextWidth);
+      try { sessionStorage.setItem("zotigo:task-width", String(nextWidth)); } catch { /* in-memory only */ }
+      return;
+    }
     sidePanelRatioRef.current = nextWidth / availableWidth;
     try { sessionStorage.setItem("zotigo:panel-ratio", String(sidePanelRatioRef.current)); } catch { /* in-memory only */ }
     setSidePanelWidth(nextWidth);
@@ -3836,7 +3858,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     <main
       ref={appFrameRef}
       className={`app-frame ${mainMode ? "main-mode" : ""} ${isSidebarResizing ? "resizing-sidebar" : ""} ${channelsOpen ? "channels-mode" : ""} ${repositoriesOpen ? "repositories-mode" : ""} ${scheduledOpen ? "scheduled-mode" : ""} ${webNavigationOpen ? "web-navigation-open" : ""} ${sidePanelSurface && sidePanelOpen ? "has-subagent-panel" : ""} ${sidePanelSurface && sidePanelExpanded ? "side-panel-expanded" : ""} ${sidePanelSurface && isSidePanelResizing ? "resizing-side-panel" : ""}`}
-      style={{ "--preferred-sidebar-width": `${sidebarWidth}px`, "--side-panel-width": `${sidePanelWidth}px` } as React.CSSProperties}
+      style={{ "--preferred-sidebar-width": `${sidebarWidth}px`, "--side-panel-width": `${tasksShown ? taskWidth : sidePanelWidth}px` } as React.CSSProperties}
       onClickCapture={(event) => void handleMarkdownLinkClick(event)}
       onContextMenu={(event) => {
         const target = markdownLinkMenuTarget(event);
@@ -4139,7 +4161,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
 
             <button type="button" className="icon-button" aria-label={t("app.sessionDetails")} aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}><ListFilter size={17} /></button>
             {tasksAvailable && !(sidePanelOpen && tasksShown) && (
-              <button type="button" className="icon-button main-task-button" aria-label={t("panel.tasks")} title={t("panel.tasks")} onClick={() => { expandTasks(false); showTasks(); }}>
+              <button type="button" className="icon-button main-task-button" aria-label={t("panel.tasks")} title={t("panel.tasks")} onClick={() => { setTaskScope(undefined); expandTasks(false); showTasks(); }}>
                 <ListChecks size={17}/>
                 {mainMode && <TaskAlerts client={client} active={surfaceActive && !mainReport} />}
               </button>
@@ -4493,8 +4515,13 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               key={clientScope + ":" + selectedBinding.daemon_session_id}
               id={selectedBinding.daemon_session_id}
               revision={taskRefreshSequence(actionableSessionItems)}
+              active={surfaceActive}
               client={client}
-              show={showWork}
+              open={() => {
+                setTaskScope(selectedBinding.daemon_session_id);
+                expandTasks(false);
+                showTasks();
+              }}
             />
           )}
 
@@ -4589,11 +4616,20 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               <button type="button" className="icon-button panel-close-button" title={t("app.toggleSidePanel")} aria-label={t("app.toggleSidePanel")} aria-expanded={sidePanelOpen} onClick={togglePanel}><PanelRight size={16} /></button>
             </div>
           </div>
-          {taskTab && <Activity mode={tasksShown && sidePanelOpen && sidePanelSurface ? "visible" : "hidden"}>
-            <TaskPanel key={clientScope} client={client} selected={selectedBinding?.daemon_session_id} sessionTitle={watchedSessionTitle}
-              active={surfaceActive && tasksShown && sidePanelOpen && sidePanelSurface} main={mainMode} draft={mainMode ? activePrompt : ""}
-              onOpen={id => { selectTasks(); openPanelSession(id); }} onReport={openPanelReport}
-              onReference={(id, title, remove) => referenceMain({task: id}, title, remove)}/>
+          {taskTab && <Activity mode={surfaceActive && tasksShown && sidePanelOpen && sidePanelSurface ? "visible" : "hidden"}>
+            {relatedSession && <RelatedTasks key={relatedSession} client={client} id={relatedSession}
+              session={watchedSessionTitle(relatedSession) || relatedSession}
+              revision={taskRefreshSequence(actionableSessionItems)} show={showWork}
+              clear={() => {
+                setTaskScope(undefined);
+                sidePanelRef.current?.querySelector<HTMLButtonElement>(".subagent-panel-tab.active .subagent-panel-tab-select")?.focus();
+              }}/>}
+            <Activity mode={relatedSession ? "hidden" : "visible"}>
+              <TaskPanel key={clientScope} client={client} selected={selectedBinding?.daemon_session_id} sessionTitle={watchedSessionTitle}
+                active={surfaceActive && tasksShown && sidePanelOpen && sidePanelSurface} main={mainMode} draft={mainMode ? activePrompt : ""}
+                onOpen={id => { selectTasks(); openPanelSession(id); }} onReport={openPanelReport}
+                onReference={(id, title, remove) => referenceMain({task: id}, title, remove)}/>
+            </Activity>
           </Activity>}
           {!tasksShown && <div className={`workspace-panel-body ${browsing ? "file-browser-only" : ""}`}>
           <div className="workspace-panel-content">

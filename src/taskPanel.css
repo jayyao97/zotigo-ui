@@ -1,4 +1,5 @@
 .task-panel {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -59,44 +60,91 @@
 .task-group[aria-expanded=false] svg { transform: rotate(-90deg); }
 .task-panel-row {
   display: grid;
-  grid-template-columns: 26px minmax(0,1fr) auto;
-  padding: 5px 4px;
+  grid-template-columns: 26px minmax(0,1fr);
+  position: relative;
+  padding: 2px 4px;
   border-radius: var(--radius-md);
   align-items: start;
 }
-.task-panel-row:is(:hover,:focus-within) { background: var(--surface-row); }
-.task-panel-row[data-current=true] { background: rgb(128 165 205 / .15); }
-.task-panel .task-check { padding: 5px; color: var(--task-accent); display: grid; place-items: center; }
-.task-panel .task-go { flex-direction: column; gap: 3px; align-items: start; text-align: left; min-width: 0; }
-.task-panel .task-go:hover:not(:disabled) { background: transparent; }
-.task-go span, .task-go small { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 18px; }
-.task-go span { font-size: 14px; font-weight: 500; }
-.task-panel-row time { align-self: end; padding: 0 6px 6px 0; }
-.task-row-actions { display: none; align-self: end; }
+.task-panel-row:is(:hover,:focus-within), .task-panel .related-row:hover { background: var(--surface-row); }
+.task-panel-row[data-current=true]::before {
+  content: "";
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 2px;
+  border-radius: var(--radius-full);
+  background: var(--blue);
+}
+.task-status { display: grid; place-items: center; color: var(--task-accent); min-height: 28px; }
+.task-status > * { grid-area: 1 / 1; }
+.task-panel .task-check { display: none; }
+.task-panel .task-go {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  text-align: left;
+  min-width: 0;
+  row-gap: 0;
+  padding: 5px 6px;
+}
+.task-panel-row .task-go:hover:not(:disabled) { background: transparent; }
+.task-go span, .task-go small, .related-scope span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 18px; }
+.task-go span { font-size: 13px; font-weight: 450; }
+.task-panel .task-go time { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task-panel .task-go:has(small) span { grid-column: 1 / -1; }
+.task-row-actions { display: flex; align-items: center; }
 .task-panel .task-panel-ref { color: var(--blue); font-size: 12px; }
-.task-panel-row:is(:hover,:focus-within) time { display: none; }
-.task-panel-row:is(:hover,:focus-within) .task-row-actions { display: flex; }
+.task-panel .related-scope { min-width: 0; background: var(--surface-row); }
+.related-filters, .related-pages { display: flex; gap: 4px; align-items: center; justify-content: space-between; font-size: 12px; }
+.related-filters { background: var(--surface); border-radius: var(--radius-md); padding: 2px; margin: 0 4px 8px; }
+.related-filters button { flex: 1; color: var(--text-muted); }
+.related-filters button[aria-pressed=true] { background: var(--surface-row); color: var(--text); }
+.related-pages button:disabled { opacity: .4; }
+.task-panel .related-row { width: 100%; padding: 8px; }
+@container (min-width: 540px) {
+  .task-panel .task-go { grid-template-columns: minmax(0,1fr) var(--time-width,68px); }
+  .task-panel .task-go:has(small) { grid-template-columns: minmax(0,1fr) min(28%, 180px) var(--time-width,68px); }
+  .task-panel .task-go:has(small) span { grid-column: 1; }
+  .task-go small { text-align: right; }
+}
+/* Touch users make decisions explicitly in Details. Never turn a tap
+   on a status glyph into a write, including on hybrid devices. */
+@media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
+  .task-panel .task-check { display: grid; padding: 5px; opacity: 0; }
+  .task-check:enabled:is(:hover,:focus-visible) { opacity: 1; }
+  .task-status:has(.task-check:enabled:is(:hover,:focus-visible)) > svg { opacity: 0; }
+  /* Reserve the same trailing space for the time and the hover controls. */
+  .task-panel-row { --time-width: 112px; }
+  .task-panel-row:is(:hover,:focus-within) time { opacity: 0; }
+  @container (width < 540px) {
+    .task-panel-row time { min-width: var(--time-width); }
+    .task-panel-row:has(small) .task-row-actions { bottom: 0; }
+  }
+  .task-row-actions {
+    position: absolute;
+    bottom: 3px;
+    right: 4px;
+    pointer-events: none;
+    opacity: 0;
+  }
+  .task-panel-row:is(:hover,:focus-within) .task-row-actions { pointer-events: auto; opacity: 1; }
+  .task-row-actions button:hover { background: var(--border); }
+}
 .task-panel-detail h3, .task-panel-detail h4 { margin: 16px 6px 6px; overflow-wrap: anywhere; }
 .task-panel-detail { padding: 10px 16px; }
 .task-panel-detail .task-destination { display: flex; overflow-wrap: anywhere; text-align: left; color: var(--blue); }
 .task-decisions { padding-block: 10px; }
 .task-decisions p { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
 .task-decisions button { color: var(--blue); background: var(--surface-row); margin: 2px 4px; min-height: 30px; }
-@media (hover:none), (pointer:coarse) {
-  .task-panel button, .task-decisions button { min-height: 44px; min-width: 44px; }
-  .task-panel-row { grid-template-columns: 44px minmax(0,1fr) auto; }
-  .task-row-actions { display: flex; grid-column: 2 / -1; justify-self: end; }
-}
-
 .task-change { display: flex; align-items: center; gap: 8px; margin: 8px; padding: 4px 8px; background: var(--surface-row); border-radius: var(--radius-md); }
 .task-change span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .task-change button { color: var(--blue); }
-/* Keep the title stationary as the time gives way to actions. */
-@media (hover:hover) and (pointer:fine) {
-  .task-panel-row { grid-template-columns: 26px minmax(0,1fr); }
-  .task-panel .task-go, .task-panel-row time, .task-row-actions { grid-area: 1 / 2; }
-  .task-go small { max-width: calc(100% - 64px); }
-  .task-panel-row:is(:hover,:focus-within) .task-go small { max-width: calc(100% - 112px); }
-  .task-panel-row time, .task-row-actions { justify-self: end; }
-  .task-panel-row time { pointer-events: none; }
+
+@media (hover:none), (pointer:coarse), (any-pointer:coarse) {
+  .task-panel button, .task-decisions button { min-height: 44px; min-width: 44px; }
+  .task-panel-row { grid-template-columns: 44px minmax(0,1fr); }
+  .task-status { min-height: 44px; }
+  .task-row-actions { grid-column: 2; justify-self: end; }
+  .task-panel .task-go { min-width: 0; }
 }

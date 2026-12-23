@@ -1,6 +1,7 @@
+import { TaskLabel } from "../TaskLabel";
 import { Mark, Marker } from "./Attention";
 import { dispatchIssues } from "../../shared/attention";
-import { ArrowUpRight, Bell, ChevronDown, ListChecks, MessageSquareText, X } from "lucide-react";
+import { ArrowUpRight, Bell, ChevronRight, ListChecks, MessageSquareText, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientApi } from "../../shared/clientTypes";
 import { t } from "../../shared/i18n/index";
@@ -113,24 +114,24 @@ export function WorkMessage({
   );
 }
 
-export function RelatedTasks({
-  client,
-  id,
-  revision,
-  show,
-}: {
+type RelatedProps = {
   client: Pick<ClientApi, "mainOverview">;
   id: string;
   revision: number;
-  show: (link: WorkLink) => void;
-}) {
-  const [expanded, setExpanded] = useState<boolean>();
+  active?: boolean;
+};
+
+export function RelatedTasks({client, id, revision, active = true, ...view}: RelatedProps & (
+  | {open: () => void}
+  | {session: string; clear: () => void; show: (link: WorkLink) => void}
+)) {
   const [filter, setFilter] = useState<RelatedFilter>("open");
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<ReturnType<typeof relatedPage>>();
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   useEffect(() => {
+    if (!active) return;
     let live = true;
     let pending = false;
     async function refresh() {
@@ -156,7 +157,7 @@ export function RelatedTasks({
       if (!document.hidden) void refresh();
     };
     void refresh();
-    const timer = expanded === false ? undefined : window.setInterval(refreshVisible, 10000);
+    const timer = window.setInterval(refreshVisible, 10000);
     window.addEventListener("focus", refreshVisible);
     document.addEventListener("visibilitychange", refreshVisible);
     return () => {
@@ -165,78 +166,72 @@ export function RelatedTasks({
       window.removeEventListener("focus", refreshVisible);
       document.removeEventListener("visibilitychange", refreshVisible);
     };
-  }, [client, id, revision, filter, page, attempt, expanded]);
+  }, [active, client, id, revision, filter, page, attempt]);
   function select(next: RelatedFilter, index: number) {
     if (filter === next && page === index) return;
-    setExpanded(true);
     setResult(undefined);
     setFailed(false);
     setFilter(next);
     setPage(index);
   }
-  const visible = expanded ?? (!!result?.total || failed || filter !== "open");
+  if ("open" in view) {
+    return (
+      <section className="related-tasks">
+        <button type="button" className="related-heading" onClick={view.open}>
+          <ListChecks size={15} aria-hidden />
+          <span>{t("work.related")}</span>
+          <small>{failed ? t("work.unavailable") : result
+            ? t("panel.openCount", {count: result.total}) : t("desk.loading")}</small>
+          <ChevronRight size={14} aria-hidden />
+        </button>
+      </section>
+    );
+  }
   return (
-    <section className="related-tasks" aria-label={t("work.related")}>
-      <button
-        type="button"
-        className="related-heading"
-        aria-expanded={visible}
-        onClick={() => setExpanded(!visible)}
-      >
-        <ListChecks size={15} aria-hidden />
-        <span>{t("work.related")}</span>
-        {result && (
-          <small>
-            {t(`work.filter.${filter}`)} · {result.total}
-          </small>
-        )}
-        <ChevronDown size={14} aria-hidden />
-      </button>
-      {visible && (
-        <>
-          <div className="related-filters">
-            {relatedFilters.map((f) => (
-              <button key={f} type="button" aria-pressed={filter === f} onClick={() => select(f, 0)}>
-                {t(`work.filter.${f}`)}
-              </button>
-            ))}
-          </div>
-          {failed && (
-            <p role="alert">
-              {t("work.unavailable")}{" "}
-              <button type="button" onClick={() => retry((n) => n + 1)}>
-                {t("handoff.retry")}
-              </button>
-            </p>
-          )}
-          {!result && !failed && <p role="status">{t("desk.loading")}</p>}
-          {result?.legacy && <p>{t("work.legacy")}</p>}
-          {result?.total === 0 && <p>{t("work.none")}</p>}
-          {result?.rows.map((row) => (
-            <button
-              type="button"
-              className="related-row"
-              key={row.id}
-              aria-haspopup="dialog"
-              onClick={() => show({ task: row.id, version: row.version })}
-            >
-              <span>{row.goal}</span>
-              <small>{relatedSubtitle(row)}</small>
+    <section className="task-panel" aria-label={t("work.related")}>
+      <div className="task-rail">
+        <div className="task-panel-tools">
+          <button type="button" autoFocus className="related-scope" aria-label={t("work.related") + " · " + view.session + " · " + t("panel.clearScope")}
+            title={t("panel.clearScope")} onClick={view.clear}>
+            <ListChecks size={15} /><span>{t("work.related")} · {view.session}</span><X size={14} />
+          </button>
+        </div>
+        <div className="related-filters">
+          {relatedFilters.map(f => (
+            <button key={f} type="button" aria-pressed={filter === f} onClick={() => select(f, 0)}>
+              {t(`work.filter.${f}`)}
             </button>
           ))}
-          {result && result.last > 0 && (
-            <div className="related-pages">
-              <button type="button" disabled={!page} onClick={() => select(filter, page - 1)}>
-                {t("schedules.previousPage")}
-              </button>
-              <span aria-live="polite">{t("work.page", { current: page + 1, total: result.last + 1 })}</span>
-              <button type="button" disabled={page >= result.last} onClick={() => select(filter, page + 1)}>
-                {t("schedules.nextPage")}
-              </button>
-            </div>
-          )}
-        </>
-      )}
+        </div>
+        {failed && (
+          <p role="alert">
+            {t("work.unavailable")}{" "}
+            <button type="button" onClick={() => retry(n => n + 1)}>{t("handoff.retry")}</button>
+          </p>
+        )}
+        {!result && !failed && <p role="status">{t("desk.loading")}</p>}
+        {result?.legacy && <p>{t("work.legacy")}</p>}
+        {result?.total === 0 && <p>{t("work.none")}</p>}
+        {result?.rows.map(row => (
+          <button type="button" className="task-go related-row" key={row.id}
+            title={row.goal + "\n" + relatedSubtitle(row)} aria-haspopup="dialog"
+            onClick={() => view.show({task: row.id, version: row.version})}>
+            <TaskLabel label={row.title || row.goal} created={row.created}
+              status={t(`work.status.${row.relatedStatus ?? (row.state === "active" ? "unknown" : row.state)}`)} />
+          </button>
+        ))}
+        {result && result.last > 0 && (
+          <div className="related-pages">
+            <button type="button" disabled={!page} onClick={() => select(filter, page - 1)}>
+              {t("schedules.previousPage")}
+            </button>
+            <span aria-live="polite">{t("work.page", { current: page + 1, total: result.last + 1 })}</span>
+            <button type="button" disabled={page >= result.last} onClick={() => select(filter, page + 1)}>
+              {t("schedules.nextPage")}
+            </button>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

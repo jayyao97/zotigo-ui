@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, ChartColumn, CheckCircle2, ChevronDown, Circle, ListChecks, MoreHorizontal, Search } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChartColumn, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, CircleMinus, FileCheck2, Inbox, ListChecks, MoreHorizontal, Search } from "lucide-react";
 import type { ClientApi } from "../shared/clientTypes";
-import { anchor, mentionTokens, shortMentionTitle } from "../shared/attention";
-import { getLocale, t } from "../shared/i18n";
+import { anchor, mentionTokens } from "../shared/attention";
+import { TaskLabel } from "./TaskLabel";
+import { t } from "../shared/i18n";
 import { mainQuery, taskCards, taskHighlight, taskLabelKey, type TaskCard, type TaskDecision } from "../shared/mainAgent";
 import { useMainDate } from "./MainDate";
 
@@ -59,7 +60,7 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
   const [data, setData] = useState<{cards: TaskCard[]; editable: boolean}>();
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<string[]>(["closed"]);
+  const [collapsed, setCollapsed] = useState<string[]>(["results", "closed"]);
   const [detail, show] = useState("");
   const decisions = useDecisions(client);
   useEffect(() => {
@@ -90,7 +91,8 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
     return () => { live = false; clearTimeout(timer); };
   }, [active, client, today, decisions.revision]);
 
-  const terms = query.trim().toLowerCase().split(/\s+/);
+  const filter = query.trim().toLowerCase();
+  const terms = filter.split(/\s+/);
   const cards = data?.cards.filter(c => {
     const text = [c.current?.title, c.current?.goal, taskHighlight(c)?.title].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
@@ -127,34 +129,44 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
         <button type="button" aria-label={t("usage.title")} title={t("usage.title")} onClick={() => onReport("usage")}><ChartColumn size={16}/></button>
       </div>
       <small className="task-scope">{t("panel.scope")}</small>
-      {!cards?.length && !error && <p role="status">{t(!cards ? "panel.loading" : query ? "main.noMatches" : "main.noItems")}</p>}
+      {!cards?.length && !error && <p role="status">{t(!cards ? "panel.loading" : filter ? "main.noMatches" : "main.noItems")}</p>}
       {groups.map(group => {
         const rows = cards?.filter(c => c.column === group);
         if (!rows?.length) return null;
-        const open = !!query || !collapsed.includes(group);
+        const open = !!filter || !collapsed.includes(group);
         return <div key={group} data-status={group}>
-          <button type="button" className="task-group" aria-expanded={open} disabled={!!query}
+          <button type="button" className="task-group" aria-expanded={open} disabled={!!filter}
             onClick={() => setCollapsed(open ? [...collapsed, group] : collapsed.filter(g => g !== group))}>
             <ChevronDown size={13}/>{t(`main.group.${group}`)}<span>{rows.length}</span>
           </button>
           {open && rows.map(c => {
             const ids = destinations(c);
             const label = title(c);
-            const status = t(taskLabelKey(c));
-            const time = new Date(c.created);
-            const canComplete = data?.editable && c.current?.state === "active";
+            const statusKey = taskLabelKey(c);
+            const status = t(statusKey);
+            const verified = statusKey === "main.verdict.verified";
+            const Icon = c.current?.completed || statusKey === "panel.autoDone" ? CheckCircle2
+              : group === "attention" ? CircleAlert : group === "progress" ? CircleDashed
+              : group === "closed" ? CircleMinus : verified ? FileCheck2 : Inbox;
+            const goal = c.current?.goal || label;
+            const display = filter && !terms.every(term => label.toLowerCase().includes(term))
+              ? [goal, taskHighlight(c)?.title].find(text => text && terms.every(term => text.toLowerCase().includes(term))) || label
+              : label;
+            const canComplete = data?.editable && c.current?.state === "active" && c.column !== "progress"
+              && !c.events.some(e => e.state === "waiting" || e.state === "running" || e.state === "queued");
             return <div key={c.id} className="task-panel-row" data-current={selected && ids.includes(selected)}>
-              {canComplete ? <button type="button" className="task-check" disabled={decisions.busy || !!error}
-                title={t("panel.complete")} aria-label={t("panel.complete") + " · " + label}
-                onClick={() => c.column === "progress" || c.events.some(e => e.state === "waiting" || e.state === "running" || e.state === "queued") ? show(c.id) : void decisions.decide(c,"complete")}><Circle size={16}/></button>
-                : <span className="task-check">{c.current?.completed ? <CheckCircle2 size={16}/> : <Circle size={12}/>}</span>}
-              <button type="button" className="task-go" title={label}
+              <span className="task-status">
+                <Icon size={15} aria-hidden />
+                {canComplete && <button type="button" className="task-check" disabled={decisions.busy || !!error}
+                  title={t("panel.complete")} aria-label={t("panel.complete") + " · " + label}
+                  onClick={() => void decisions.decide(c,"complete")}>
+                  <CheckCircle2 size={15}/>
+                </button>}
+              </span>
+              <button type="button" className="task-go" title={goal + "\n" + status}
                 onClick={() => ids.length === 1 ? onOpen(ids[0]) : show(c.id)}>
-                <span>{shortMentionTitle(label)}</span>
-                <small>{status}</small>
+                <TaskLabel label={display} query={filter} created={c.created} status={status} compactStatus={verified}/>
               </button>
-              <time dateTime={c.created}>{time.toLocaleString(getLocale(),time.toDateString() === new Date().toDateString() ?
-                {hour:"2-digit",minute:"2-digit"} : {month:"short",day:"numeric"})}</time>
               <div className="task-row-actions">
                 {reference(c)}
                 <button type="button" aria-label={t("panel.more",{title: label})} title={t("main.details")} onClick={() => show(c.id)}><MoreHorizontal size={16}/></button>

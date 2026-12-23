@@ -2044,3 +2044,79 @@ test("dispatch receipts and Back leave the user's current Activity filter and si
     assert.equal(localStorage.getItem("zotigo:sidebar-recent"), "false");
   } finally { await act(async () => root.unmount()); restore(); }
 });
+
+test("session details scopes the task tab to historical assignments and restores the list", async () => {
+  const restore = installDom();
+  const { api } = mainStartFixture("sess_worker");
+  api.getDaemonFeatures = async () => ["main_agent", "main_agent_settings", "main_agent_links"];
+  const created = new Date().toISOString();
+  const assignment = {id:"task_old", created:"2025-01-01", source:"turn", version:2, title:"Previous work", goal:"A much longer goal", state:"active" as const};
+  api.mainOverview = async query => {
+    if (query?.view === "task") {
+      return {
+        tasks:{task_old:[assignment]}, turns:[],
+        events:["sess_worker", "sess_main_agent"].map(target => ({
+          id:target, target, task:"task_old", version:2, title:target, created, state:"reviewed" as const, review:{}, retries:0,
+        })),
+      };
+    }
+    if (query?.view === "related") {
+      assert.equal(query.session_id, "sess_worker");
+      const row = {...assignment, relatedStatus: "attention" as const};
+      return {tasks:{task_old:[row]}, events:[], turns:[], relatedTotal:query.filter === "open" ? 6 : 1};
+    }
+    return {
+      events:[{id:"event", task:"task_example", title:"Review", version:1, created, target:"sess_worker",
+        state:"reviewed", verdict:"verified", review:{}, retries:0}],
+      turns:[],
+    };
+  };
+  const root = await mountHostShell(api);
+  const press = async (selector: string) => {
+    const target = document.querySelector(selector);
+    assert.ok(target, selector);
+    await act(async () => click(target));
+    await flush();
+  };
+  try {
+    await press(".main-task-button");
+    assert.equal(document.querySelector(".task-go"), null);
+    await press('[data-status="results"] .task-group');
+    assert.equal(document.querySelector(".task-go small"), null);
+    assert.match(document.querySelector(".task-go .sr-only")!.textContent!, /verified/i);
+    assert.ok(!document.querySelector(".task-go")?.hasAttribute("aria-label"), "read the actual title, status and time");
+    await press(".task-go");
+    await press('button[aria-label="Session details"]');
+    assert.equal(document.querySelector(".related-heading small")?.textContent, "6 open");
+    await press(".related-heading");
+    assert.equal(document.querySelector(".inspector"), null);
+    assert.match(document.querySelector(".related-scope")!.textContent!, /sess_worker/);
+    assert.equal(document.querySelector(".related-row span")?.textContent, "Previous work");
+    assert.match(document.querySelector(".related-row")!.getAttribute("title")!, /A much longer goal/);
+    await press(".related-pages button:last-child");
+    assert.match(document.querySelector(".related-pages span")!.textContent!, /2/);
+    await press(".related-filters button:last-child");
+    assert.equal(document.querySelector(".related-pages"), null);
+    await press(".panel-expand-button");
+    await press(".related-row");
+    await press(".work-preview header button");
+    assert.ok(document.querySelector(".side-panel-expanded .related-scope"), "cancel preserves the expanded panel");
+    await press(".related-row");
+    await press(".work-preview section .work-button");
+    assert.ok(!document.querySelector(".side-panel-expanded"), "the current conversation must be visible");
+    assert.ok(document.querySelector(".related-scope"));
+    await press(".related-scope");
+    assert.equal(document.querySelector(".related-row"), null);
+    assert.equal(document.querySelector(".task-go span")?.textContent, "Review");
+    document.documentElement.dataset.platform = "web";
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    await press(".panel-close-button");
+    await press('button[aria-label="Session details"]');
+    await press(".related-heading");
+    await press(".related-row");
+    await press(".work-preview section .work-button:last-child");
+    assert.ok(document.querySelector(".main-mode"));
+    assert.ok(!document.querySelector(".has-subagent-panel"), "the destination must be visible on narrow Web");
+    assert.equal(document.querySelector(".related-scope"), null);
+  } finally { await act(async () => root.unmount()); restore(); }
+});

@@ -1,7 +1,9 @@
 export type Message = string | { one: string; other: string };
 export const en = {
+  "panel.openCount": "{count} open",
+  "panel.clearScope": "Clear session filter",
   "panel.tasks": "Tasks",
-  "panel.ask": "Ask Main Agent",
+  "panel.ask": "Ask Main",
   "panel.completed": "Completed manually",
   "panel.autoDone": "Completed · Verified",
   "panel.reopened": "Reopened · Awaiting assignment",

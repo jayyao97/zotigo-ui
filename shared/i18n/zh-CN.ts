@@ -1,7 +1,9 @@
 import type { Message, MessageKey } from "./en";
 export const zhCN: Record<MessageKey, Message> = {
+  "panel.openCount": "{count} 项未结束",
+  "panel.clearScope": "清除会话筛选",
   "panel.tasks": "任务",
-  "panel.ask": "向主助手提问",
+  "panel.ask": "问主助手",
   "panel.completed": "已手动完成",
   "panel.autoDone": "已完成 · 验收通过",
   "panel.reopened": "已重新打开 · 待派发",
