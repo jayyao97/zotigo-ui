@@ -15,12 +15,12 @@ export function taskListTitle(label: string, query = "") {
   return text;
 }
 
-export function TaskLabel({label, query, status, created, compactStatus}: {
-  label: string; query?: string; status: string; created: string; compactStatus?: boolean;
+export function TaskLabel({label, query, status, created, expanded, compactStatus}: {
+  label: string; query?: string; status: string; created: string; expanded?: boolean; compactStatus?: boolean;
 }) {
   const time = new Date(created);
   return <>
-    <span>{taskListTitle(label, query)}</span>
+    <span>{expanded ? label : taskListTitle(label, query)}</span>
     {compactStatus ? <span className="sr-only">{status}</span> : <small>{status}</small>}
     <time dateTime={created}>{time.toLocaleString(getLocale(), time.toDateString() === new Date().toDateString()
       ? {hour: "2-digit", minute: "2-digit"} : {month: "short", day: "numeric"})}</time>

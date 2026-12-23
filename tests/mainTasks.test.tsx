@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import type { ClientApi } from "../shared/clientTypes";
 import { t } from "../shared/i18n";
 import { MainTasks } from "../src/MainTasks";
+import { TaskPanel } from "../src/TaskPanel";
 
 function boardDOM(context: TestContext) {
   const dom = new JSDOM("<div id='root'></div>", { pretendToBeVisual: true });
@@ -43,6 +44,7 @@ test("task evidence separates the latest review, the original review and manual 
   };
   await act(async () => root.render(<MainTasks active client={client} onOpen={async () => {}} />));
   const active = document.querySelector('.main-review[data-column="attention"]')!;
+  await act(async () => active.querySelector<HTMLElement>("summary")!.click());
   assert.ok(active.textContent?.includes(t("main.verdict.partial")));
   assert.ok(active.textContent?.includes("Phone logs verified."));
   assert.ok(!active.textContent?.includes(t("main.executionFailed")));
@@ -50,7 +52,7 @@ test("task evidence separates the latest review, the original review and manual 
   const closed = document.querySelector('.main-review[data-column="closed"]')!;
   assert.ok(closed.textContent?.includes(t("main.closedTask")));
   assert.ok(!closed.textContent?.includes("Phone logs verified."));
-  await act(async () => active.querySelector<HTMLButtonElement>(".task-links button[aria-expanded]")!.click());
+  await act(async () => active.querySelector<HTMLButtonElement>(".task-history-toggle")!.click());
   assert.ok(active.querySelector(".task-history")?.textContent?.includes("Which device?"));
 });
 
@@ -80,7 +82,8 @@ test("expanded history refreshes old executions and partial costs without overla
     },
   };
   await act(async () => root.render(<MainTasks active client={client} onOpen={async () => {}} />));
-  const button = document.querySelector<HTMLButtonElement>(".task-links button[aria-expanded]")!;
+  await act(async () => document.querySelector<HTMLElement>(".task-content > summary")!.click());
+  const button = document.querySelector<HTMLButtonElement>(".task-history-toggle")!;
   await act(async () => button.click());
   assert.equal(reads, 1);
   await act(async () => poll());
@@ -134,14 +137,14 @@ test("board keeps the selected day and status across alerts, with history fetche
   await click(".board-grouping button:last-child");
   assert.equal(document.querySelector(".board-grouping button:last-child")?.getAttribute("aria-pressed"), "true");
   await click(".task-content > summary");
-  assert.equal(requests.includes("task"), false);
-  await click(".task-links button[aria-label]");
+  assert.equal(requests.includes("task"), true, "alerts need the complete set of executions");
+  await click(".task-links .task-jump");
   assert.deepEqual(opened, ["executor"]);
   await showBoard(false);
   await showBoard(true);
   assert.equal(document.querySelector(".board-grouping button:last-child")?.getAttribute("aria-pressed"), "true");
   assert.equal(document.querySelector<HTMLDetailsElement>(".task-content")?.open, true);
-  await click(".task-links button[aria-expanded]");
+  await click(".task-history-toggle");
   assert.equal(requests.at(-1), "task");
   await click(".board-bell");
   assert.equal(document.querySelector("input")!.value, day);
@@ -178,4 +181,140 @@ test("board appends several references without opening a session and reflects ed
   draft = "";
   await render();
   assert.equal(buttons().length, 2);
+});
+
+test("task rows expand independently and separate draft, session and versioned status actions", async context => {
+  const { dom, root } = boardDOM(context);
+  let poll!: () => void;
+  dom.window.setTimeout = ((fn: () => void) => { poll = fn; return 1; }) as typeof dom.window.setTimeout;
+  let summary = "Missing device";
+  const created = new Date().toISOString();
+  const requests: string[] = [];
+  const decisions: Parameters<ClientApi["decideTask"]>[0][] = [];
+  const opened: string[] = [];
+  const added: string[] = [];
+  const client: Pick<ClientApi, "mainOverview" | "decideTask"> = {
+    async mainOverview(query) {
+      requests.push(query?.view ?? "");
+      const tasks = ["task_a", "task_b"];
+      return {
+        taskActions: true, turns: [],
+        tasks: Object.fromEntries(tasks.map(id => [id, [{
+          id, created, source: "turn", version: 3, state: "active" as const, title: "Short " + id,
+          goal: "Full goal " + id, acceptance: "Confirm the build",
+          instruction: query?.view === "task" ? "Original text" : undefined,
+        }]])),
+        events: tasks.map(task => ({task, id: task, version: 3, created, title: "Build check",
+          state: "reviewed" as const, verdict: "partial" as const, summary, review: {}, retries: 0})),
+      };
+    },
+    async decideTask(input) { decisions.push(input); throw new Error("Version changed"); },
+  };
+  const click = (selector: string) => act(async () => document.querySelector<HTMLElement>(selector)!.click());
+  await act(async () => root.render(<TaskPanel active client={client} main draft="" onReport={() => {}}
+    sessionTitle={() => undefined} onOpen={id => opened.push(id)} onReference={id => added.push(id)} />));
+  assert.equal(document.querySelector(".task-jump, .task-status button, .task-inline"), null);
+  await click(".task-go");
+  await click(".task-go[aria-expanded=false]");
+  assert.equal(document.querySelectorAll(".task-inline").length, 2);
+  assert.match(document.querySelector(".task-inline")!.textContent!, /Build check.*Missing device.*Confirm the build/);
+  assert.equal(requests.includes("task"), false);
+  await click(".task-panel-ref");
+  assert.deepEqual(added, ["task_a"]);
+  assert.equal(document.querySelectorAll(".task-inline").length, 2);
+  await click(".task-history-toggle");
+  assert.match(document.querySelector(".task-history")!.textContent!, /Original text/);
+  await click(".task-history-toggle");
+  summary = "New result";
+  await act(async () => poll());
+  assert.match(document.querySelector(".task-inline")!.textContent!, /New result/);
+  await click(".task-go");
+  assert.equal(document.querySelectorAll(".task-inline").length, 1);
+  await click(".task-more");
+  assert.equal(document.querySelectorAll(".task-action-menu button").length, 2);
+  document.body.appendChild(document.createElement("aside")).dispatchEvent(new dom.window.Event("scroll"));
+  assert.ok(document.querySelector(".task-action-menu"));
+  const key = (key: string) => act(async () => {
+    document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent("keydown", {key, bubbles: true}));
+  });
+  await key("ArrowDown");
+  assert.equal(document.activeElement?.textContent, t("panel.close"));
+  await key("Escape");
+  assert.equal(document.activeElement, document.querySelector(".task-more"));
+  assert.equal(document.querySelector(".task-action-menu"), null);
+  assert.deepEqual(decisions, []);
+  await click(".task-more");
+  await click(".task-action-menu button");
+  assert.deepEqual(decisions, [{task_id: "task_a", task_version: 3, action: "complete"}]);
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Version changed/);
+  assert.equal(document.activeElement, document.querySelector(".task-more"));
+  assert.deepEqual(opened, []);
+});
+
+test("alert-only tasks resolve all matching sessions and disambiguate repeated names before jumping", async context => {
+  const { root } = boardDOM(context);
+  const opened: string[] = [];
+  const created = new Date().toISOString();
+  const client: Pick<ClientApi, "mainOverview" | "decideTask"> = {
+    async mainOverview(query) {
+      const targets = query?.view === "task" ? ["sess_a", "sess_b", "sess_b"] : ["sess_a"];
+      if (query?.view === "board") return {events: [], turns: []};
+      return {
+        turns: [],
+        tasks: {task_test: [{id: "task_test", created, source: "turn", version: 2, goal: "Check", state: "active"}]},
+        events: targets.map((target, index) => ({id: "event" + index, target, task: "task_test",
+          version: 2, created, title: "Check", state: "reviewed" as const, retries: 0, review: {},
+          verdict: index ? "verified" as const : "blocked" as const, summary: "Result " + index})),
+      };
+    },
+    async decideTask() { assert.fail("read-only host"); },
+  };
+  await act(async () => root.render(<TaskPanel active client={client} main draft="" onReport={() => {}}
+    sessionTitle={() => "Same name"} onOpen={id => opened.push(id)} onReference={() => {}} />));
+  assert.equal(document.querySelector(".task-more"), null);
+  await act(async () => document.querySelector<HTMLButtonElement>(".task-jump")!.click());
+  assert.deepEqual(opened, []);
+  const choices = Array.from(document.querySelectorAll<HTMLButtonElement>(".task-action-menu button"));
+  assert.deepEqual(choices.map(b => b.textContent), ["Same name · sess_a", "Same name · sess_b"]);
+  await act(async () => choices[1].click());
+  assert.deepEqual(opened, ["sess_b"]);
+  assert.equal(document.querySelector(".task-inline"), null);
+  await act(async () => document.querySelector<HTMLButtonElement>(".task-go")!.click());
+  assert.match(document.querySelectorAll(".task-receipt")[1].textContent!, /sess_b.*Result 1/);
+});
+
+test("a callback alert can have other executions and a failed refresh must not mask the latest summary", async context => {
+  const { dom, root } = boardDOM(context);
+  const created = new Date().toISOString();
+  let poll!: () => void;
+  dom.window.setTimeout = ((fn: () => void) => { poll = fn; return 1; }) as typeof dom.window.setTimeout;
+  let failed = false;
+  const client: Pick<ClientApi, "mainOverview" | "decideTask"> = {
+    async mainOverview(query) {
+      if (query?.view === "board") return {events: [], turns: []};
+      const full = query?.view === "task";
+      if (full && failed) throw new Error("Timeout");
+      const event = {id: "callback", task: "task_test", version: 2, created, title: "Review",
+        state: "reviewed" as const, retries: 0, review: {}, verdict: "blocked" as const,
+        summary: failed ? "Latest result" : "Old result"};
+      return {
+        turns: [],
+        tasks: {task_test: [{id: "task_test", created, source: "turn", version: 2, goal: "Check", state: "active"}]},
+        events: full ? [event, {...event, id: "work", target: "sess_b", verdict: "verified" as const}] : [event],
+      };
+    },
+    async decideTask() { assert.fail("read-only host"); },
+  };
+  const opened: string[] = [];
+  await act(async () => root.render(<TaskPanel active client={client} main draft="" onReport={() => {}}
+    sessionTitle={() => undefined} onOpen={id => opened.push(id)} onReference={() => {}} />));
+  await act(async () => document.querySelector<HTMLButtonElement>(".task-go")!.click());
+  await act(async () => document.querySelector<HTMLButtonElement>(".task-jump")!.click());
+  assert.deepEqual(opened, ["sess_b"]);
+  failed = true;
+  await act(async () => poll());
+  const body = document.querySelector(".task-inline")!.textContent!;
+  assert.match(body, /Latest result/);
+  assert.doesNotMatch(body, /Old result/);
+  assert.match(body, /Timeout/);
 });

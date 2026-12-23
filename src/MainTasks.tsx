@@ -1,17 +1,15 @@
-import { DecisionControls, useDecisions } from "./TaskPanel";
+import { TaskActions, useDecisions, useExpandedTasks, type TaskNavigation } from "./TaskActions";
+import { TaskDetails } from "./TaskDetails";
 import { anchor, mentionTokens } from "../shared/attention";
-import { workLink } from "../shared/workLinks";
-import { Check, Quote, Archive, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleAlert, CircleDashed, Columns3, Inbox, ListFilter } from "lucide-react";
-import { WorkButton } from "./conversation/WorkLinks";
-import { useEffect, useRef, useState } from "react";
+import { Archive, Bell, CalendarDays, ChevronDown, CircleAlert, CircleDashed, Columns3, Inbox, ListFilter } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ClientApi } from "../shared/clientTypes";
 import { getLocale, t } from "../shared/i18n/index";
-import { boardColumns, mainQuery, mainUsageRows, taskCards, taskHighlight, taskLabelKey, taskStatusKey, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
+import { boardColumns, mainQuery, taskCards, taskHighlight, taskLabelKey, type TaskCard } from "../shared/mainAgent";
 import { formatLongDate, systemTimeZone, todayIn } from "../shared/usageModel";
 import { MainDate, useMainDate } from "./MainDate";
 
 type BoardClient = Pick<ClientApi, "mainOverview">;
-type Open = (id: string) => void;
 
 export function TaskAlerts({ client, active }: { client: BoardClient; active: boolean }) {
   const [count, setCount] = useState(0);
@@ -39,95 +37,25 @@ export function TaskAlerts({ client, active }: { client: BoardClient; active: bo
   return count ? <span className="task-alerts" role="status" aria-label={t("main.alerts", { count })}>{count}</span> : null;
 }
 
-function Receipt({ item, onOpen, hideTitle }: { item: MainEvent; onOpen: Open; hideTitle?: boolean }) {
-  const target = item.target;
-  return <div className="task-receipt">
-    {!hideTitle && (target ? <button type="button" onClick={() => onOpen(target)}>{item.title}<ArrowUpRight size={14} aria-hidden /></button> : <strong>{item.title}</strong>)}
-    {item.conversation ? <small>{t(taskStatusKey(item))}</small> : item.followup ? <small><time dateTime={item.followup.finished}>
-      {t("main.followup", { time: new Date(item.followup.finished).toLocaleString(getLocale()) })}
-    </time></small> : <small>{t(`main.state.${item.state}`)}{item.activity && " · " + t(`main.activity.${item.activity}`)}</small>}
-    {!item.followup && item.outcome && item.outcome !== "turn_completed" && <small>{t(item.outcome === "turn_failed" ? "main.executionFailed" : "main.executionInterrupted")}</small>}
-    {!item.conversation && item.verdict && <small>{t(`main.verdict.${item.verdict}`)}</small>}
-    {item.summary && <p>{item.summary}</p>}
-    {item.followup && <><small>{t("main.followupEvidence")}</small><p>{item.followup.evidence}</p></>}
-    {item.state === "recorded" && item.error === "policy" ? <p>{t("main.policyRecorded")}</p>
-      : item.error && <p role="alert">{t("main.failure", { code: item.error })}</p>}
-    {target && !!(item.followup || item.targetSequence) && (
-      <WorkButton to={{ session: target, sequence: item.followup?.sequence, through: item.targetSequence }} />
-    )}
-    {item.handoff && <details><summary>{t("main.handoff")}</summary><p>{item.handoff}</p></details>}
-  </div>;
-}
-
-function TaskHistory({ client, card, onOpen }: { client: BoardClient; card: TaskCard; onOpen: Open }) {
-  const [data, setData] = useState<MainOverview>();
-  const [error, setError] = useState("");
-  const pending = useRef<{ client: BoardClient; task: string; result: Promise<MainOverview> } | null>(null);
-  useEffect(() => {
-    // Each successful board poll supplies a new card. Old executions and
-    // source-turn costs can finish without changing the current receipts.
-    let live = true;
-    if (pending.current?.client !== client || pending.current.task !== card.id) {
-      const result = client.mainOverview({ view: "task", task: card.id });
-      pending.current = { client, task: card.id, result };
-    }
-    const request = pending.current;
-    void request.result.then(result => {
-      if (live) { setData(result); setError(""); }
-    }, err => { if (live) setError(String(err)); }).finally(() => {
-      if (pending.current === request) pending.current = null;
-    });
-    return () => { live = false; };
-  }, [client, card]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p>{t("usage.loading")}</p>;
-  return <>
-    {data.tasks?.[card.id]?.map(v => <div key={v.version} className="task-receipt">
-      <b>{t("main.version", { version: v.version })}</b>
-      {v.version !== card.current?.version && <><p>{v.goal}</p>{v.acceptance && <p>{t("main.criteria")} · {v.acceptance}</p>}</>}
-      {v.instruction && <p>{t("main.instruction")} · {v.instruction}</p>}
-      <small>{t("main.task", { id: v.source })}</small>
-      {data.events.filter(e => e.version === v.version).map(e => <div key={e.id}>
-        {e.version !== card.current?.version && <Receipt item={e} onOpen={onOpen} />}
-        <small>{e.source !== v.source && e.source + " · "}{e.id}</small>
-        {e.targetTurn && <p>{e.target} · {e.targetTurn}</p>}
-        {e.batch && <p>{e.batch}</p>}
-        {e.followup && <>
-          <small>{t("main.initialReview")}{e.followup.previousVerdict && " · " + t(`main.verdict.${e.followup.previousVerdict}`)}</small>
-          {e.followup.previousSummary && <p>{e.followup.previousSummary}</p>}
-          <small>{t("main.followupEvidence")} · {e.followup.turn} · #{e.followup.sequence}</small>
-          <p>{e.followup.batch}</p>
-        </>}
-        {e.callback && <p>{t("main.evidence")} · {e.callback}</p>}
-      </div>)}
-    </div>)}
-    <p>{t("main.sharedCost")}</p>
-    {data.events.some(e => e.followup) && <p>{t("main.followupUsage")}</p>}
-    {mainUsageRows(data).map((row, i) => <div key={i}>
-      <small>{t(`main.${row.stage}`)} · {row.cost.model} · {row.cost.usage ? t("main.traceTokens", { tokens: (row.missing ? "≥ " : "") + row.cost.usage.total_tokens.toLocaleString() }) : t("main.noUsage")}</small>
-      {!!(row.missing || row.failures) && <small>{t("main.missing", { missing: row.missing ?? 0, failures: row.failures ?? 0 })}</small>}
-      <p>{row.source} {row.label}</p>
-    </div>)}
-  </>;
-}
-
 const columnIcons = { progress: CircleDashed, attention: CircleAlert, results: Inbox, closed: Archive };
 
 type ReferenceTask = (id: string, title: string) => void;
 
-function Task({ card, decisions, client, onOpen, byDate, onReference, referenced }: { decisions?: ReturnType<typeof useDecisions>; onReference?: ReferenceTask; referenced: boolean; card: TaskCard; client: BoardClient; onOpen: Open; byDate: boolean }) {
-  const [history, setHistory] = useState(false);
+function Task({ card, expanded, toggle, sessionTitle, decisions, client, onOpen, byDate, onReference, referenced, alerts }: TaskNavigation & {
+  expanded: boolean; toggle: () => void; decisions?: ReturnType<typeof useDecisions>;
+  onReference?: ReferenceTask; referenced: boolean; card: TaskCard;
+  client: BoardClient; byDate: boolean; alerts: boolean;
+}) {
   const created = new Date(card.created);
   const v = card.current;
   const item = taskHighlight(card);
   const title = v?.title || v?.goal || item?.title;
   const status = t(taskLabelKey(card));
   const preview = item?.summary || (v?.acceptance ? t("main.criteria") + " · " + v.acceptance : "");
-  const target = card.events.length === 1 ? item?.target : undefined;
   const Icon = columnIcons[card.column];
   return <article className="main-review" data-column={card.column}>
-    <details className="task-content">
-      <summary>
+    <details className="task-content" open={expanded}>
+      <summary onClick={event => { event.preventDefault(); toggle(); }}>
         <span className="main-review-heading">
           <span><Icon size={15} aria-hidden />{byDate && <span className="sr-only">{t(`main.group.${card.column}`)}</span>}{status}</span>
           <time dateTime={card.created} title={created.toLocaleString(getLocale())}>
@@ -143,31 +71,17 @@ function Task({ card, decisions, client, onOpen, byDate, onReference, referenced
         </span>
         {preview && <span className="task-preview">{preview}</span>}
       </summary>
-      {v?.title && v.title !== v.goal && <p>{v.goal}</p>}
-      {decisions && <DecisionControls card={card} busy={decisions.busy} decide={action => void decisions.decide(card, action)}/>}
-      {v && <small>{t("main.version", { version: v.version })}</small>}
-      {v?.acceptance && <p>{t("main.criteria")} · {v.acceptance}</p>}
-      {card.events.map(event => <Receipt key={event.id} item={event} onOpen={onOpen} hideTitle={card.events.length === 1 && event.title === title} />)}
+      {expanded && <TaskDetails key={v?.version} card={card} partial={alerts && !!v} client={client} sessionTitle={sessionTitle} onOpen={onOpen}/>}
     </details>
-    {(v || target) && <div className="task-links">
-      {target && <button type="button" aria-label={t("main.openTarget", { title: item.title })} onClick={() => onOpen(target)}>
-        {t("usage.openSession")}<ArrowUpRight size={14} aria-hidden />
-      </button>}
-      {v && onReference && workLink(anchor({ task: v.id })) && <button type="button" disabled={referenced}
-        title={t(referenced ? "desk.referenced" : "desk.referenceTask")}
-        onClick={() => onReference(v.id, title || t("desk.task"))}>
-        {referenced ? <Check size={14} aria-hidden /> : <Quote size={14} aria-hidden />}
-        {t(referenced ? "desk.referenced" : "desk.reference")}
-      </button>}
-      {v && <button type="button" aria-expanded={history} onClick={() => setHistory(!history)}>
-        {t("main.history")}<ChevronDown size={14} aria-hidden />
-      </button>}
-    </div>}
-    {history && v && <div className="task-history"><TaskHistory client={client} card={card} onOpen={onOpen} /></div>}
+    <div className="task-links">
+      <TaskActions card={card} alertClient={alerts ? client : undefined} decisions={decisions} sessionTitle={sessionTitle} onOpen={onOpen}
+        referenced={referenced} onReference={onReference}/>
+    </div>
   </article>;
 }
 
-export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
+export function MainTasks({ client, active, onOpen, draft = "", onReference, sessionTitle }: {
+  sessionTitle?: TaskNavigation["sessionTitle"];
   draft?: string;
   onReference?: ReferenceTask;
   client: BoardClient & Partial<Pick<ClientApi, "decideTask">>;
@@ -175,6 +89,7 @@ export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
   onOpen: (id: string) => Promise<void>;
 }) {
   const decisions = useDecisions(client);
+  const expanded = useExpandedTasks();
   const date = useMainDate();
   const [days, setDays] = useState(7);
   const [alerts, setAlerts] = useState(false);
@@ -270,7 +185,8 @@ export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
         return <section key={group} data-column={byDate ? undefined : column}>
           <h2><Icon size={19} aria-hidden />{byDate ? formatLongDate(group, getLocale()) : t(`main.group.${column}`)} <span>{items.length}</span></h2>
           <div>
-            {items.map(item => <Task key={item.id} decisions={result?.editable && !error && client.decideTask ? decisions : undefined} byDate={byDate} client={client} card={item}
+            {items.map(item => <Task key={item.id} alerts={alerts} decisions={result?.editable && !error && client.decideTask ? decisions : undefined} byDate={byDate} client={client} card={item}
+              sessionTitle={sessionTitle} expanded={expanded.ids.includes(item.id)} toggle={() => expanded.toggle(item.id)}
               onReference={onReference} referenced={referenced.has(anchor({ task: item.id }))}
               onOpen={id => void onOpen(id).catch(err => setOpenError(String(err)))} />)}
             {!items.length && <p>{t("main.noItems")}</p>}

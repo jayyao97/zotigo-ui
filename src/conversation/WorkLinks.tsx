@@ -1,3 +1,5 @@
+import { useTaskOverview } from "../useTaskOverview";
+import { useExpandedTasks } from "../TaskActions";
 import { TaskLabel } from "../TaskLabel";
 import { Mark, Marker } from "./Attention";
 import { dispatchIssues } from "../../shared/attention";
@@ -15,6 +17,7 @@ import {
   relatedSubtitle,
   type RelatedFilter,
   reportTime,
+  taskDetail,
   workDetail,
   type WorkDetail,
   type WorkLink,
@@ -121,10 +124,28 @@ type RelatedProps = {
   active?: boolean;
 };
 
+// A session can be linked to an earlier assignment. Keep its version visible
+// and read-only instead of offering actions that affect the latest revision.
+function RelatedAssignment({client, row}: Pick<RelatedProps, "client"> & {row: ReturnType<typeof relatedPage>["rows"][number]}) {
+  const {data, error} = useTaskOverview(client, row);
+  if (error || !data) return <p role="status">{t(error ? "work.unavailable" : "usage.loading")}</p>;
+  if (!data.tasks?.[row.id]?.some(version => version.version === row.version)) return <p role="status">{t("work.unavailable")}</p>;
+  const detail = taskDetail({task: row.id, version: row.version}, data);
+  return <div className="task-inline related-detail">
+    {detail.heading !== row.title && row.title && <p>{detail.heading}</p>}
+    {detail.paragraphs.map((line, i) => <p key={i}>{line}</p>)}
+    {detail.links.map((link, i) => {
+      const duplicate = detail.links.some(other => other.title === link.title && other.to.session !== link.to.session);
+      return <WorkButton key={i} to={link.to} label={duplicate ? link.title + " · " + link.to.session : link.title}/>;
+    })}
+  </div>;
+}
+
 export function RelatedTasks({client, id, revision, active = true, ...view}: RelatedProps & (
   | {open: () => void}
   | {session: string; clear: () => void; show: (link: WorkLink) => void}
 )) {
+  const expanded = useExpandedTasks();
   const [filter, setFilter] = useState<RelatedFilter>("open");
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<ReturnType<typeof relatedPage>>();
@@ -212,14 +233,19 @@ export function RelatedTasks({client, id, revision, active = true, ...view}: Rel
         {!result && !failed && <p role="status">{t("desk.loading")}</p>}
         {result?.legacy && <p>{t("work.legacy")}</p>}
         {result?.total === 0 && <p>{t("work.none")}</p>}
-        {result?.rows.map(row => (
-          <button type="button" className="task-go related-row" key={row.id}
-            title={row.goal + "\n" + relatedSubtitle(row)} aria-haspopup="dialog"
-            onClick={() => view.show({task: row.id, version: row.version})}>
-            <TaskLabel label={row.title || row.goal} created={row.created}
-              status={t(`work.status.${row.relatedStatus ?? (row.state === "active" ? "unknown" : row.state)}`)} />
-          </button>
-        ))}
+        {result?.rows.map(row => {
+          const key = row.id + "/" + row.version;
+          const open = expanded.ids.includes(key);
+          return <div className="task-entry" data-expanded={open} key={key}>
+            <button type="button" className="task-go related-row"
+              title={row.goal + "\n" + relatedSubtitle(row)} aria-expanded={open}
+              onClick={() => expanded.toggle(key)}>
+              <TaskLabel label={row.title || row.goal} created={row.created} expanded={open}
+                status={t(`work.status.${row.relatedStatus ?? (row.state === "active" ? "unknown" : row.state)}`)} />
+            </button>
+            {open && <WorkNavigation.Provider value={view.show}><RelatedAssignment client={client} row={row}/></WorkNavigation.Provider>}
+          </div>;
+        })}
         {result && result.last > 0 && (
           <div className="related-pages">
             <button type="button" disabled={!page} onClick={() => select(filter, page - 1)}>

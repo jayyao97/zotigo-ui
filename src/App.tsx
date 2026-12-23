@@ -3386,7 +3386,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const from = selectedBinding?.daemon_session_id;
     // Only reveal a destination after navigation succeeds. Dismissing a task
     // preview must leave its list and split view untouched.
-    const fromTasks = relatedSession && sidePanelOpen && tasksShown && sidePanelSurface;
+    const fromTasks = sidePanelOpen && tasksShown && sidePanelSurface;
     if (id === from) {
       navigationRevision.current++;
       closePages();
@@ -4104,7 +4104,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           </header>
           <Activity mode={mainPage === "board" ? "visible" : "hidden"}>
             <div className="main-report-scroll">
-              <MainTasks key={clientScope} client={client} active={surfaceActive} onOpen={openScheduledSession}
+              <MainTasks key={clientScope} client={client} active={surfaceActive} onOpen={openScheduledSession} sessionTitle={watchedSessionTitle}
                 draft={mainReport ? activePrompt : ""} onReference={addTaskToDraft} />
             </div>
           </Activity>
@@ -4625,10 +4625,12 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                 sidePanelRef.current?.querySelector<HTMLButtonElement>(".subagent-panel-tab.active .subagent-panel-tab-select")?.focus();
               }}/>}
             <Activity mode={relatedSession ? "hidden" : "visible"}>
-              <TaskPanel key={clientScope} client={client} selected={selectedBinding?.daemon_session_id} sessionTitle={watchedSessionTitle}
-                active={surfaceActive && tasksShown && sidePanelOpen && sidePanelSurface} main={mainMode} draft={mainMode ? activePrompt : ""}
-                onOpen={id => { selectTasks(); openPanelSession(id); }} onReport={openPanelReport}
-                onReference={(id, title, remove) => referenceMain({task: id}, title, remove)}/>
+              <WorkNavigation.Provider value={showWork}>
+                <TaskPanel key={clientScope} client={client} selected={selectedBinding?.daemon_session_id} sessionTitle={watchedSessionTitle}
+                  active={surfaceActive && tasksShown && sidePanelOpen && sidePanelSurface} main={mainMode} draft={mainMode ? activePrompt : ""}
+                  onOpen={id => { selectTasks(); openPanelSession(id); }} onReport={openPanelReport}
+                  onReference={(id, title, remove) => referenceMain({task: id}, title, remove)}/>
+              </WorkNavigation.Provider>
             </Activity>
           </Activity>}
           {!tasksShown && <div className={`workspace-panel-body ${browsing ? "file-browser-only" : ""}`}>

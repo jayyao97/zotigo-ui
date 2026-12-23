@@ -211,48 +211,49 @@ function original(row?: DisplayItem) {
   );
 }
 
+export function taskDetail(to: { task: string; version?: number }, data: MainOverview): WorkDetail {
+  const versions = data.tasks?.[to.task];
+  const version = to.version ? versions?.find((v) => v.version === to.version) : versions?.[0];
+  if (!version) throw Error(t("work.unavailable"));
+  const card = taskCards(data).find((c) => c.id === to.task);
+  const latest = versions?.[0];
+  const status = card ? t(taskLabelKey(card))
+    : latest?.state === "closed" ? t(latest.completed ? "panel.completed" : "main.closedTask")
+    : latest?.state === "cancelled" ? t("main.state.cancelled") : t("main.awaiting");
+  const matches = data.events.filter((e) => e.task === to.task && e.version === version.version);
+  const task = {
+    version: t("main.version", { version: version.version }),
+    status: latest && latest.version !== version.version ? t("work.newer", { version: latest.version }) : status,
+    instruction: version.instruction,
+    acceptance: version.acceptance,
+    summaries: [...new Set(matches.flatMap((e) => (e.summary ? [e.summary] : [])))],
+  };
+  return {
+    heading: version.goal,
+    task,
+    paragraphs: [
+      task.version,
+      task.status,
+      task.instruction && t("main.instruction") + "\n" + task.instruction,
+      task.acceptance && t("main.criteria") + "\n" + task.acceptance,
+      ...task.summaries,
+    ].filter((p): p is string => !!p),
+    links: matches.flatMap((e) =>
+      e.target && sessionID.test(e.target)
+        ? [
+            {
+              title: e.title,
+              to: { session: e.target, sequence: e.followup?.sequence, through: e.targetSequence },
+            },
+          ]
+        : [],
+    ),
+  };
+}
+
 // Read an isolated history window. Do not advance the live SSE or read cursor.
 export async function workDetail(to: WorkLink, read: Reader): Promise<WorkDetail> {
-  if ("task" in to) {
-    const data = await read.task(to.task);
-    const versions = data.tasks?.[to.task];
-    const version = to.version ? versions?.find((v) => v.version === to.version) : versions?.[0];
-    if (!version) throw Error(t("work.unavailable"));
-    const card = taskCards(data).find((c) => c.id === to.task);
-    const latest = versions?.[0];
-    const status = card ? t(taskLabelKey(card))
-      : latest?.state === "closed" ? t(latest.completed ? "panel.completed" : "main.closedTask")
-      : latest?.state === "cancelled" ? t("main.state.cancelled") : t("main.awaiting");
-    const matches = data.events.filter((e) => e.task === to.task && e.version === version.version);
-    const task = {
-      version: t("main.version", { version: version.version }),
-      status: latest && latest.version !== version.version ? t("work.newer", { version: latest.version }) : status,
-      instruction: version.instruction,
-      acceptance: version.acceptance,
-      summaries: [...new Set(matches.flatMap((e) => (e.summary ? [e.summary] : [])))],
-    };
-    return {
-      heading: version.goal,
-      task,
-      paragraphs: [
-        task.version,
-        task.status,
-        task.instruction && t("main.instruction") + "\n" + task.instruction,
-        task.acceptance && t("main.criteria") + "\n" + task.acceptance,
-        ...task.summaries,
-      ].filter((p): p is string => !!p),
-      links: matches.flatMap((e) =>
-        e.target && sessionID.test(e.target)
-          ? [
-              {
-                title: e.title,
-                to: { session: e.target, sequence: e.followup?.sequence, through: e.targetSequence },
-              },
-            ]
-          : [],
-      ),
-    };
-  }
+  if ("task" in to) return taskDetail(to, await read.task(to.task));
   const sequence = to.sequence ?? to.through;
   if (!sequence) throw Error(t("work.unavailable"));
   const { items } = await read.window(to.session, sequence);
