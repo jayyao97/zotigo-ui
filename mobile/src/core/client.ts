@@ -472,6 +472,8 @@ export class DaemonClient {
     return expectString(data.session_id, "main session");
   };
   attention = async (query?: string, signal?: AbortSignal) => parseIndex(await this.request("/attention" + (query === undefined ? "" : "?q=" + enc(query)), "GET", undefined, signal));
+  decideTask = (task_id: string, task_version: number, action: import("@zotigo/shared/mainAgent").TaskDecision) =>
+    this.request("/main-agent/task", "POST", { task_id, task_version, action });
   mainOverview = async (query: import("@zotigo/shared/workLinks").WorkQuery | MainQuery | { view: "attention" }, signal?: AbortSignal) => {
     const params = new URLSearchParams({ ...query });
     const data = expectRecord(await this.request("/main-agent?" + params.toString(), "GET", undefined, signal), "main agent");

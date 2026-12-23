@@ -31,6 +31,7 @@ type Fault =
   // A daemon with no channel rows encodes its Go nil slices as null.
   | "channels-empty";
 type HostState = {
+  taskClosed?: boolean;
   main: import("@zotigo/shared/mainAgent").MainSettings;
   archives?: import("@zotigo/shared/archives").ArchiveItem[];
   favorites?: ModelFavorite[];
@@ -389,7 +390,7 @@ function makeHost(work: boolean): HostState {
   const ages = [0, 5, 25, 3 * 60, 26 * 60, 3 * 24 * 60];
   const homes = ["workspace-main", "workspace-main", "workspace-review", "workspace-main", undefined, "workspace-review"];
   for (let i = 0; i < 14; i++) {
-    const id = !work && i === 13 ? "sess_main_agent" : !work && i === 12 ? "sess_release" : i ? `session-${i}` : "session-shared";
+    const id = !work && i === 13 ? "sess_main_agent" : !work && i === 12 ? "sess_release" : i === 1 ? "sess_api" : i ? `session-${i}` : "session-shared";
     const activityAt = new Date(Date.now() - (ages[i] ?? (i + 3) * 24 * 60) * 60_000).toISOString();
     sessions.set(id, {
       runtime: {
@@ -529,6 +530,7 @@ function makeHost(work: boolean): HostState {
       display(1,"user_message",{content:[{type:"text",text:"Check that split view keeps the selected conversation."}]}),
       display(2, "assistant_message", { content: [{ type: "text", text: [
         "The selected conversation and draft survived both rotations.",
+        "### Rotation results\n\n| Device | Result |\n| --- | --- |\n| iPad | **Passed** |\n\n[Release notes](https://example.org/notes)",
         "Portrait kept the conversation list and the draft in place. Opening the keyboard left enough room to read the last reply.",
         "After rotating to landscape, the selected workspace stayed visible in the sidebar. The conversation kept its reading position.",
         "I switched between the project list and the conversation twice. The draft was still there when I returned.",
@@ -833,7 +835,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
   if (path === "/health")
     return envelope({ status: "ok", protocol_version: "1", features: key === "work" ? [] :
       ["attention","main_agent_settings", "session_runtime_switch", "runtime_handoff_choice", ...(host.main.enabled ? ["main_agent","main_agent_links"] : [])] });
-  if(path==="/attention")return envelope({links:[{session:"sess_release",title:"Check iPad navigation",through:3,unread:true},{task:"task_release",title:"Check split view"}],pending:[{kind:"input",session:"sess_release",sequence:4,title:"Review release notes"}]});
+  if(path==="/attention")return envelope({links:[{session:"sess_release",title:"Check iPad navigation",through:3,unread:true},{task:"task_release",title:"Check split view",related_status:"attention"}],pending:[{kind:"input",session:"sess_release",sequence:4,title:"Review release notes"}]});
   if (key === "home" && path === "/main-agent/settings") {
     if (method === "PATCH") {
       if (body.switch_runtime) {
@@ -855,6 +857,11 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       if (!host.main.context_enabled) host.main.tracking_enabled = host.main.inbox_enabled = false;
     }
     return envelope(host.main);
+  }
+  if (key === "home" && path === "/main-agent/task" && method === "POST") {
+    if (body.task_id !== "task_release" || body.task_version !== 1 || body.action !== "complete") return failure("Wrong revision",409);
+    host.taskClosed = true;
+    return envelope({});
   }
   if (key === "home" && path === "/main-agent" && host.main.enabled) {
     if (method === "POST") return envelope({ session_id: "sess_main_agent" });
@@ -884,13 +891,16 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       finished_at: stamp, usage, generations: [{ model: "preview", stage: "main", duration_ms: 2400,
         calls: 2, missing: 0, failures: 0, usage }] }] });
     const events = ["Check release evidence", "Review mobile navigation", "Verify usage totals", "Export diagnostics"].map((title, i) => ({
-      id: "event-" + i, title, target: "session-1", review: { task_id: "plan", created_at: stamp, calls: 0, retries: 0,
+      id: "event-" + i, title, target: "sess_api", review: { task_id: i === 0 ? "task_release" : "plan", version:i === 0 ? 1 : undefined, created_at: stamp, calls: 0, retries: 0,
         state: ["reviewed", "waiting", "recorded", "recorded"][i], outcome: i === 3 ? "turn_failed" : undefined, verdict: i === 0 ? "partial" : undefined,
         followup: i === 0 ? { turn_id: "continued", sequence: 12, through: 13, finished_at: stamp, session_id: "review-2",
           previous_verdict: "needs_user", evidence: "The phone log confirms all navigation tests passed." } : undefined,
-        summary: i === 0 ? "The iPad test log is missing. Attach it before approving the release." : undefined },
+        summary: i === 0 ? "The iPad test log is missing. Attach it before approving the release." : i === 3 ? "Collect the device log and retry the export." : undefined },
     }));
-    return envelope({ view, events });
+    return envelope({ view, events, task_actions: true, tasks: { task_release: [{
+      id:"task_release",version:1,goal:"Check release evidence",source_turn:"release",state:host.taskClosed ? "closed" : "active",
+      user_action: host.taskClosed ? "complete" : undefined,created_at:stamp,acceptance:"Keep the conversation and draft on rotation.",
+    }] } });
   }
   if (path === "/catalog/archives") {
     if (key === "work") return failure("Not found", 404, "not_found");
@@ -1927,7 +1937,7 @@ function fixtureSchedules(): import("@zotigo/shared/schedules").Schedule[] {
       created_by_session_id: "session-shared", state: "active", next_run_at: at(day / 2),
       created_at: at(-7 * day), updated_at: at(-day),
       runs: [
-        { at: at(-2 * day), status: "started", session_id: "session-1" },
+        { at: at(-2 * day), status: "started", session_id: "sess_api" },
         { at: at(-day), status: "failed", error: "Workspace was not ready." },
       ],
     },
@@ -1949,7 +1959,7 @@ function fixtureSchedules(): import("@zotigo/shared/schedules").Schedule[] {
         created_by_session_id: index === 20 ? "session-shared" : undefined,
         title: `Release check #${21 - index}`, prompt: "Review the release candidate and summarize outstanding issues.",
         state: "completed" as const, at: time, created_at: time, updated_at: time,
-        runs: [{ at: time, status: "started" as const, session_id: "session-1" }],
+        runs: [{ at: time, status: "started" as const, session_id: "sess_api" }],
       };
     }),
   ];

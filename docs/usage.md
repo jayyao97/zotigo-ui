@@ -171,7 +171,7 @@ automatic summaries. It starts off. The same summary call can use recent task
 titles from that session to add or update unfinished commitments from new
 direct requests. The board links back to the source session. A reported
 resolution is a result, without independent verification. Close or reopen
-tasks on desktop or Web, or ask Main Agent to correct the goal. Tracking
+tasks on the board, or ask Main Agent to correct the goal. Tracking
 does not dispatch work, schedule reminders or make another model call.
 Disabling summaries stops tracking. Existing tasks remain.
 
@@ -268,7 +268,9 @@ On Desktop and Web, task previews and **Related tasks** show the status, version
 
 Previews render Markdown tables, code and web links. Expand the previous or next message for context, or choose **Open session** for images and local files. Previewing saved text leaves the conversation’s unread status unchanged.
 
-On mobile, tap **Open session** on a report to continue working. Tap the document icon to preview the source or the checklist to see task details. The preview keeps **Open session** in the upper right while you scroll.
+On mobile, tap **View original** to preview a report’s source, **Open session** to continue working or the checklist to see progress and expand requirements. The task board lets you expand several rows at once. Filter by task or linked session title. In **Needs attention**, search covers the alert sources. Expanding a row loads the full assignment. On supported hosts, use **…** to mark a task complete, close it or reopen it. These actions only change tracking.
+
+In an ordinary chat, Main Agent or a new draft, tap **+ → Add to chat** and select sessions. Tap **Done** to return to the draft. On iPad you can also tap **+** beside a sidebar session or long-press its row. Remove individual references above the message field. Adding references keeps the chat open and does not send anything.
 
 A dispatch row records the submission status at that time. Select **View task** for the assignment, acceptance criteria and result. Open **Session details → Related tasks** in the execution session (**… → Related tasks** on mobile). The list opens on unfinished assignments, including blocked and partial results. Choose **Ended** or **All** to inspect earlier work. Each page shows up to five tasks, one per task ID. Older hosts show at most 20 assignments and may include completed work under Open. One conversation can cover several tasks. An assignment can be older than the current version. Previewing it never reruns it. Links in assistant replies navigate only within the selected host.
 
@@ -541,6 +543,6 @@ The Feishu Channel connection settings on Desktop, Web and mobile accept a trust
 
 * The bookmark beside a message lets you **Save for later** or **In one hour**. In one hour saves directly to Later and moves the message back to To do on this device when due, without sending a notification.
 * Activity has Recent, Unread, To do and Later. To do includes live approvals, blocking questions, explicitly saved messages and delivered task decisions. Approvals and questions must be answered in their original session. Handling a saved message or decision leaves its task and read state unchanged. The clock moves an item to Later for one hour. Bring it back at any time. These marks are local to this client and host.
-* Type @ at the start of a word in an existing conversation. Pick a session or task. On Desktop and Web, filter by type to see more matches. Type keywords to include closed tasks. Type @ again to add another reference. On Desktop and Web use the arrow keys and press Enter or Tab to insert the selected reference. Press Escape to dismiss the menu. Desktop and Web show a compact label. Hover for the full draft label or delete the reference as one unit. On the Main Agent board, choose **+** on multiple task cards to append them to the draft without leaving the board or sending a message. The label and identifier become part of the prompt when sent.
+* Type @ at the start of a word in an existing conversation. Pick a session or task. Filter by type to see more matches. Type keywords to include closed tasks. Type @ again to add another reference. On Desktop and Web use the arrow keys and press Enter or Tab to insert the selected reference. Press Escape to dismiss the menu. Desktop and Web show a compact label. Hover for the full draft label or delete the reference as one unit. On the Main Agent board, choose **+** on multiple task cards to append them to the draft without leaving the board or sending a message. The label and identifier become part of the prompt when sent.
 * Describe several assignments together or use **Multiple assignments** to start a list. Find it in the **+** menu beside the Main Agent message field. Give each item its own destination, constraints and desired report. The model decides how to split them and can ask for clarification. Use **Open session** on a receipt to visit its destination and **View task** to check its details. An uncertain submission requires verification before retrying. The retry control prepares an editable request for just that failed call. It never resubmits the batch.
 * While reading earlier messages or drafting a reply, tap the new updates count to return to the latest reports. Open **Activity → Unread** for unread conversations.

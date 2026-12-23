@@ -1,22 +1,15 @@
+import { completeCard, destinations, targetLabels } from "../shared/taskSessions";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpRight, Check, MoreHorizontal, Plus } from "lucide-react";
 import { anchor } from "../shared/attention";
 import type { ClientApi } from "../shared/clientTypes";
 import { t } from "../shared/i18n";
-import { taskCards, taskHighlight, type MainOverview, type TaskCard, type TaskDecision } from "../shared/mainAgent";
+import { taskHighlight, type TaskCard, type TaskDecision } from "../shared/mainAgent";
 import { workLink } from "../shared/workLinks";
 
 export function taskTitle(card: TaskCard) {
   return card.current?.title || card.current?.goal || taskHighlight(card)?.title || t("desk.task");
-}
-
-// An active revision can be awaiting dispatch. Historical sessions remain
-// reachable from the jump menu, but must not label the current revision.
-export function destinations(card: TaskCard, scope: "navigation" | "row" = "navigation") {
-  const current = [...new Set(card.events.flatMap(e => e.target ? [e.target] : []))];
-  if (current.length || (scope === "row" && card.current?.state === "active")) return current;
-  return card.targets ?? [];
 }
 
 export function useExpandedTasks() {
@@ -149,20 +142,7 @@ export type TaskNavigation = {
   sessionTitle?: (id: string) => string | undefined;
 };
 
-export function targetLabels(card: TaskCard, sessionTitle?: TaskNavigation["sessionTitle"]) {
-  const labels = destinations(card).map(id => ({
-    id, label: sessionTitle?.(id) || card.events.find(e => e.target === id)?.title || id,
-  }));
-  return labels.map(({id, label}) => ({
-    id, label: labels.some(other => other.id !== id && other.label === label) ? label + " · " + id : label,
-  }));
-}
-
-// Alerts can omit successful executions. Only combine receipts for the exact
-// version that was shown when the user chose the row.
-export function completeCard(card: TaskCard, data: MainOverview) {
-  return taskCards(data).find(candidate => candidate.id === card.id && candidate.current?.version === card.current?.version);
-}
+export { completeCard, targetLabels } from "../shared/taskSessions";
 
 export function TaskActions({ card, alertClient, onOpen, sessionTitle, decisions, referenced, onReference, removable }: TaskNavigation & {
   card: TaskCard; alertClient?: Pick<ClientApi, "mainOverview">; decisions?: ReturnType<typeof useDecisions>; referenced: boolean;

@@ -145,7 +145,7 @@ try {
   // The remembered host advertises Main Agent. Compact screens keep Home under chat.
   await bodyIncludes('The iPad split view needs one more check');
   await bodyIncludes('The iPad split view passed the navigation checks.'); await shot('main-start-phone');
-  await bodyIncludes('Submitted');
+  await wait(`!!document.querySelector('[aria-label="Submitted"]')`, 'accessible submission status');
   assert.equal(await evaluate("document.body.innerText.includes('Long assignment instruction')"), false);
   checks.push('Dispatch links keep submission status and omit long instructions');
   assert.equal(await evaluate("!!document.querySelector('[aria-label=Overview]')"), false);
@@ -154,6 +154,26 @@ try {
   await click('Multiple assignments');
   await wait(`document.querySelector('[aria-label="Message"]')?.value.includes('Handle these independent items')`);
   await input('Message', '');
+  await input('Message','Compare');
+  await click('Attach'); await click('Add to chat'); await click('Add to chat · Check iPad navigation');
+  await shot('add-to-chat');
+  await click('Done','[role="dialog"]');
+  await wait(`document.querySelector('[aria-label="Message"]')?.value.trim() === 'Compare' &&
+    !!document.querySelector('[aria-label="Remove reference Check iPad navigation"]')`, 'session reference appended');
+  await shot('add-to-chat-draft');
+  await click('Remove reference Check iPad navigation');
+  await wait(`document.querySelector('[aria-label="Message"]')?.value.trim() === 'Compare' &&
+    !document.querySelector('[aria-label="Remove reference Check iPad navigation"]')`, 'remove only the reference');
+  await input('Message','');
+  await evaluate(`document.querySelector('[aria-label="Message"]').focus()`);
+  await call('Input.insertText', {text:'@'});
+  await bodyIncludes('Check split view');
+  await evaluate(`[...document.querySelectorAll('[role=tab]')].find(e => e.textContent==='Task').click()`);
+  await bodyIncludes('Task · Needs attention');
+  await click('Check split view');
+  await click('Remove reference Check split view');
+  checks.push('Task mentions show status and insert a removable reference after filtering by type');
+  checks.push('Add to chat keeps the existing draft and returns to the same composer');
   checks.push('Main Agent keeps batch dispatch in the composer menu and inserts an editable draft');
   for (const title of ['Verify release build', 'Check iPad navigation']) {
     for (const action of ['Open session', 'View original', 'View task']) {
@@ -176,6 +196,8 @@ try {
     })()`, 'Open session has a full touch target at the trailing edge of the sheet header');
   }
   await checkSessionAction();
+  await bodyIncludes('Rotation results');
+  assert.equal(await evaluate("document.querySelector('[role=dialog]').innerText.includes('### Rotation')"),false);
   await shot('main-original');
   await evaluate(`(() => {
     const scroller = [...document.querySelectorAll('[role="dialog"] *')].find(e =>
@@ -194,7 +216,7 @@ try {
     if (width !== 393) await shot('main-original-' + width);
   }
   await click('Close sheet'); await delay(400);
-  await click('View task · Check iPad navigation'); await bodyIncludes('Keep the conversation and draft on rotation.');
+  await click('View task · Check iPad navigation'); await click('Acceptance criteria', '[role="dialog"]'); await bodyIncludes('Keep the conversation and draft on rotation.');
   await checkSessionAction();
   await shot('main-linked-task');
   await evaluate(`window.workDialog = document.querySelector('[role="dialog"]'); true`);
@@ -238,7 +260,7 @@ try {
     return list.scrollTop;
   })()`);
   assert.ok(offset > 0);
-  await click('Check iPad navigation', '[role="dialog"]'); await bodyIncludes('Keep the conversation and draft on rotation.');
+  await click('Check iPad navigation', '[role="dialog"]'); await click('Acceptance criteria', '[role="dialog"]'); await bodyIncludes('Keep the conversation and draft on rotation.');
   await click('Back', '[role="dialog"]'); await bodyIncludes('Verified ·');
   assert.equal(await evaluate(`(${listScroll}).scrollTop`), offset, 'Back preserves the related task list offset');
   await call('Emulation.setDeviceMetricsOverride', {width: 393, height: 852, deviceScaleFactor: 2, mobile: true});
@@ -254,11 +276,22 @@ try {
   checks.push('Last-used device connects on launch and Home renders populated data');
   await click('Task board'); await bodyIncludes('Execution failed'); await click('Check release evidence');
   await bodyIncludes('The iPad test log is missing'); await bodyIncludes('Partially complete');
-  await bodyIncludes('The phone log confirms'); await bodyIncludes('Initial assessment');
+  await click('Evidence from the follow-up'); await bodyIncludes('The phone log confirms'); await bodyIncludes('Initial assessment');
   checks.push('The task board shows a follow-up review with evidence and its initial verdict');
   await shot('main-board');
   await click('Open session for Check release evidence'); await back();
-  await bodyIncludes('The iPad test log is missing'); await back();
+  await bodyIncludes('The iPad test log is missing');
+  await click('Export diagnostics'); await bodyIncludes('Collect the device log');
+  await bodyIncludes('The iPad test log is missing');
+  await input('Filter tasks','API contracts evidence');
+  await wait(`!document.body.innerText.includes('Export diagnostics') && document.body.innerText.includes('The iPad test log is missing')`);
+  await input('Filter tasks',''); await bodyIncludes('Collect the device log');
+  checks.push('Multiple expanded tasks survive a combined task and conversation title filter');
+  await click('Actions for Check release evidence'); await tapSheet('Close task');
+  await bodyIncludes('Wrong revision'); await click('Close sheet'); await delay(400);
+  await click('Actions for Check release evidence'); await shot('task-actions'); await tapSheet('Mark complete');
+  await bodyIncludes('Completed manually'); await back();
+  checks.push('Task actions show conflicts in the sheet and refresh the board on manual completion');
   await click('Main Agent usage'); await bodyIncludes('3,194'); await bodyIncludes('Reminder decisions');
   await click('Foreground inference'); await shot('main-usage');
   await click('Previous day'); await bodyIncludes('No usage recorded'); await click('Today'); await bodyIncludes('2,880'); await back();
@@ -698,6 +731,10 @@ try {
     await wait(`${visibleButtons}.some(e => e.textContent.trim().startsWith(${JSON.stringify(source)}))`, 'new conversation offers ' + source);
   assert.equal(await evaluate(`${visibleButtons}.some(e => e.textContent.trim() === 'Choose video')`), false);
   await shot('02-new-session-attach');
+  await click('Add to chat'); await click('Add to chat · Check iPad navigation');
+  await click('Done','[role="dialog"]'); await click('Remove reference Check iPad navigation');
+  await click('Attach');
+  checks.push('A new conversation can add and remove references without being created');
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await delay(400);
@@ -706,6 +743,10 @@ try {
   checks.push('New conversation offers photos, videos, camera and files, like a conversation');
   await click('Implement persistent drafts');
   await bodyIncludes('Latest draft saved');
+  await click('Attach'); await click('Add to chat'); await click('Add to chat · Check iPad navigation');
+  await click('Done','[role="dialog"]'); await click('Remove reference Check iPad navigation');
+  await bodyIncludes('Latest draft saved');
+  checks.push('A regular conversation accepts a session reference without opening Main Agent');
   await bodyIncludes('Load earlier messages');
   assert.equal(await evaluate(`document.body.innerText.includes('Synced draft')`), false);
   await shot('02f-short-history');
@@ -1133,6 +1174,11 @@ try {
   await wait(`typeof __ZOTIGO_PREVIEW__ !== 'undefined'`);
   await bodyIncludes('Home: Multi-host mobile architecture'); await delay(1000);
   await bodyIncludes('The iPad split view needs one more check'); await shot('main-start-ipad');
+  await click('Add to chat · Review daemon API contracts');
+  await bodyIncludes('The iPad split view needs one more check');
+  await shot('ipad-reference');
+  await click('Remove reference Review daemon API contracts');
+  checks.push('iPad sidebar adds to the current draft without changing the selected session');
   checks.push('iPad opens the same conversation with the project list still visible');
   await evaluate(`__ZOTIGO_PREVIEW__.takeRequests('/catalog/navigation')`);
   await click('Implement persistent drafts'); await delay(800); await back(); await delay(500);

@@ -1,3 +1,4 @@
+import { AttachmentSheet, useChatTarget } from "../features/conversation/AddToChat";
 import type { ProfilesResponse } from "@zotigo/shared/zotigod";
 import { profileLabel } from "@zotigo/shared/modelSettings";
 import { SidebarPreviewContext } from "../platform/visibility";
@@ -6,7 +7,7 @@ import { Mentions } from "../features/conversation/Attention";
 import { mainReport, taskRefreshSequence } from "@zotigo/shared/workLinks";
 import { incoming, retryDraft } from "@zotigo/shared/attention";
 import type { WorkLink } from "@zotigo/shared/workLinks";
-import { DispatchLinks, ReportHeading, ReportLinks, RelatedTasks } from "../features/conversation/WorkLinks";
+import { DispatchLinks, ReportBody, ReportHeading, ReportLinks, RelatedTasks } from "../features/conversation/WorkLinks";
 import { mainSessionId, runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
 import { interactionState } from "@zotigo/shared/interactionState";
 import { t } from "@zotigo/shared/i18n/index";
@@ -41,7 +42,7 @@ import {
 } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AttachmentFiles } from "../components/AttachmentFiles";
-import { BottomSheet, ChoiceRow } from "../components/BottomSheet";
+import { ChoiceRow } from "../components/BottomSheet";
 import { ComposerFrame } from "../components/ComposerFrame";
 import { ComposerSkills } from "../components/ComposerSkills";
 import { ContextUsage } from "../components/ContextUsage";
@@ -108,7 +109,6 @@ function ConversationContent() {
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const header = useHeaderHeight();
-  const [caret, setCaret] = useState(0);
   const composerAnchor = useRef<View>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -471,14 +471,18 @@ function ConversationContent() {
     back: workStack.length > 1 || listOpen ? () => setWorkStack(stack => stack.slice(0, -1)) : undefined,
   };
   const canEdit = composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
+  const {target:chatTarget, references, input, caret, moveCaret} = useChatTarget(draft.text, canEdit && !saved.attempt && !switching, value => {
+    if (lock.current) return;
+    update({text:value});
+  });
   const fill = useCallback((text: string) => {
     if (!canEdit || occupied) {
       Alert.alert(t("desk.draft"));
       return;
     }
     update({ text });
-    setCaret(text.length);
-  }, [occupied, update, canEdit]);
+    moveCaret(text, text.length);
+  }, [occupied, update, canEdit, moveCaret]);
 
   const renderItem = useCallback(
     ({ item: row }: { item: TimelineRow }) => {
@@ -531,6 +535,7 @@ function ConversationContent() {
       return (
         <>
         <ReportHeading item={item} id={id}/>
+        <ReportBody item={item} id={id} onToggle={leaveLatest}>
         <MessageCard
           onWork={showWork}
           sessionId={id}
@@ -549,6 +554,7 @@ function ConversationContent() {
           onLocateMessage={(target) => setHistory({ target })}
           onSelecting={leaveLatest}
         />
+        </ReportBody>
         <ReportLinks item={item} id={id} show={showWork}/>
         </>
       );
@@ -841,7 +847,8 @@ function ConversationContent() {
           }
         />
         {updates>0&&<Action secondary label={t("desk.new",{count:updates})} onPress={()=>{setUpdates(0);scroll.scrollToLatest()}}/>}
-        {canEdit&&!saved.attempt&&<Mentions key={id} text={draft.text} caret={caret} change={(text,next)=>{update({text});setCaret(next)}}/>}
+        {canEdit&&!saved.attempt&&<Mentions key={id} text={draft.text} caret={caret} change={(text,next)=>{update({text});moveCaret(text,next)}}/>}
+        {references}
         <ComposerSkills
           returnKey={skillReturn}
           text={draft.text}
@@ -850,7 +857,7 @@ function ConversationContent() {
           sessionId={id}
           disabled={!canSend || !!saved.attempt}
           onChange={(text, skills) => {
-            setCaret(caret + text.length - draft.text.length);
+            moveCaret(text, caret + text.length - draft.text.length);
             update({ text, skills });
           }}
         />
@@ -858,12 +865,9 @@ function ConversationContent() {
           anchorRef={composerAnchor}
           input={
             <SkillInput
-              value={draft.text}
+              {...input}
               skills={draft.skills}
               editable={canEdit && !saved.attempt}
-              caret={caret}
-              onCaret={setCaret}
-              onChange={(text) => update({ text })}
               // Same conditions as the send button; Return does nothing else.
               onSubmit={(alternate) => {
                 // An open skill menu takes Return first, as on the Web.
@@ -986,7 +990,7 @@ function ConversationContent() {
           nav.goBack();
         }}
       />
-      <BottomSheet
+      <AttachmentSheet target={chatTarget}
         anchorRef={composerAnchor}
         visible={attachmentMenu}
         title={t("attachmentMenu.composerActions")}
@@ -1043,7 +1047,7 @@ function ConversationContent() {
             );
           }}
         />
-      </BottomSheet>
+      </AttachmentSheet>
       {history && (
         <ConversationHistory
           sessionId={id}

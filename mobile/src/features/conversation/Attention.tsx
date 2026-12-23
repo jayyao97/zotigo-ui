@@ -1,3 +1,4 @@
+import { referenceLabels } from "./mentionDraft";
 import { useCallback, useState, useEffect, useSyncExternalStore } from "react";
 import { View, Text, Alert, Platform, ScrollView, Pressable } from "react-native";
 import Bookmark from "lucide-react-native/icons/bookmark";
@@ -18,6 +19,8 @@ import {
   insertMention,
   shortMentionTitle,
   mentionQuery,
+  mentionOptionTitle,
+  type MentionScope,
   references,
   type Filter,
   type Entry,
@@ -29,7 +32,7 @@ import { storage } from "../../platform/storage";
 import { useDaemon } from "../../platform/context";
 import type { DaemonClient } from "../../core/client";
 import { useCatalogLoad } from "../catalog/hooks";
-import { IconButton, ListRow, space, colors, styles } from "../../components/ui";
+import { IconButton, ListRow, Segmented, space, colors, styles } from "../../components/ui";
 const stores = new WeakMap<DaemonClient, Personal>();
 export function personalFor(client: DaemonClient) {
   let store = stores.get(client);
@@ -156,9 +159,10 @@ export function Mentions({
   const m = mentionQuery(text, caret);
   const term = m?.query;
   const [links, set] = useState<Entry[]>([]);
+  const [scope, setScope] = useState<MentionScope>("all");
   useEffect(() => {
     set([]);
-    if (term === undefined) return;
+    if (term === undefined) { setScope("all"); return; }
     const ctl = new AbortController();
     const timer = setTimeout(
       () =>
@@ -175,22 +179,34 @@ export function Mentions({
       ctl.abort();
     };
   }, [term, client]);
-  if (!m) return null;
-  const results = references(links);
-  if (!results.length) return null;
+  if (!m || !links.length) return null;
+  const results = references(links, scope);
+  const short = results.map(e => mentionOptionTitle(e, m.query) || caption(e));
+  const labels = referenceLabels(results.map((e, i) => ({
+    href: anchor(e.to),
+    label: short.indexOf(short[i]) === short.lastIndexOf(short[i]) ? short[i] : shortMentionTitle(e.title) || caption(e),
+  })));
   return (
-    <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 146 }}>
-      {results.map((e) => (
+    <View style={{maxHeight:190}}>
+      <Segmented label={t("desk.mention")} value={scope} onChange={setScope} choices={[
+        { value: "all", label: t("searchPalette.all") },
+        { value: "session", label: t("desk.session") },
+        { value: "task", label: t("desk.task") },
+      ]}/>
+      <ScrollView key={scope} keyboardShouldPersistTaps="always">
+      {!results.length && <Text style={styles.muted}>{t("searchPalette.empty")}</Text>}
+      {results.map((e, i) => (
         <ListRow
           key={e.key}
-          title={shortMentionTitle(e.title) || caption(e)}
-          subtitle={caption(e)}
+          title={labels[i]}
+          subtitle={[caption(e), e.status && t(e.status === "awaiting" ? "desk.awaiting" : `work.status.${e.status}`)].filter(Boolean).join(" · ")}
           onPress={() => {
             const next = insertMention(text, m, e);
             change(next.text, next.caret);
           }}
         />
       ))}
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }

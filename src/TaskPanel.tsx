@@ -1,3 +1,4 @@
+import { matchingSession, taskRows } from "../shared/taskSessions";
 import { useEffect, useState } from "react";
 import { ChartColumn, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, CircleMinus, FileCheck2, Inbox, ListChecks, Search } from "lucide-react";
 import type { ClientApi } from "../shared/clientTypes";
@@ -6,31 +7,12 @@ import { TaskLabel } from "./TaskLabel";
 import { t } from "../shared/i18n";
 import { mainQuery, taskCards, taskHighlight, taskLabelKey, type TaskCard } from "../shared/mainAgent";
 import { useMainDate } from "./MainDate";
-import { TaskActions, destinations, taskTitle, useDecisions, useExpandedTasks } from "./TaskActions";
+import { TaskActions, taskTitle, useDecisions, useExpandedTasks } from "./TaskActions";
 import { TaskDetails } from "./TaskDetails";
 
 type Client = Pick<ClientApi, "mainOverview" | "decideTask">;
 
 const groups = ["attention","progress","results","closed"] as const;
-
-// Keep the most informative matching session visible when only one fits.
-function matchingSession(names: string[], label: string, terms: string[]) {
-  if (names.length < 2 || !terms[0]) return names[0];
-  const title = label.toLowerCase();
-  const missing = terms.filter(term => !title.includes(term));
-  let best = names[0];
-  let coverage = -1;
-  for (const name of names) {
-    const text = name.toLowerCase();
-    if (terms.every(term => text.includes(term))) return name;
-    const count = missing.filter(term => text.includes(term)).length;
-    if (count > coverage) {
-      best = name;
-      coverage = count;
-    }
-  }
-  return best;
-}
 
 export function TaskPanel({client, active, selected, main, draft, onReference, onOpen, onReport, sessionTitle}: {
   client: Client; active: boolean; selected?: string; main: boolean; draft: string;
@@ -79,19 +61,7 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
 
   const filter = query.trim().toLowerCase();
   const terms = filter.split(/\s+/);
-  const cards = data?.cards.map(card => {
-    const ids = destinations(card, "row");
-    // Only catalog titles identify conversations. A receipt title describes the work.
-    const names = ids.flatMap(id => {
-      const name = sessionTitle(id)?.trim();
-      return name && name !== id ? [name] : [];
-    });
-    return { card, ids, names };
-  }).filter(({card, names}) => {
-    if (!filter) return true;
-    const text = [card.current?.title, card.current?.goal, taskHighlight(card)?.title, ...names].join(" ").toLowerCase();
-    return terms.every(term => text.includes(term));
-  });
+  const cards = data && taskRows(data.cards, sessionTitle, filter);
   const mentioned = new Set(mentionTokens(draft).map(token => token.href));
   const changed = data?.cards.find(c => c.id === decisions.changed);
   return <section className="task-panel" aria-label={t("panel.tasks")}>

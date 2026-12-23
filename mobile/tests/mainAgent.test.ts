@@ -48,3 +48,16 @@ test("reject mismatched report windows and never replay a failed write", async (
   assert.equal(attempts, 1);
   client.dispose();
 });
+
+test("task decisions target the inspected revision and do not retry stale writes", async () => {
+  const attempts: unknown[] = [];
+  const client = new DaemonClient(connection, async (address, init) => {
+    assert.equal(new URL(address).pathname, "/main-agent/task");
+    assert.equal(init?.method, "POST");
+    attempts.push(JSON.parse(String(init.body)));
+    return Response.json({ code: "conflict", message: "Version changed" }, { status: 409 });
+  });
+  await assert.rejects(client.decideTask("task_release", 2, "close"));
+  assert.deepEqual(attempts, [{ task_id: "task_release", task_version: 2, action: "close" }]);
+  client.dispose();
+});

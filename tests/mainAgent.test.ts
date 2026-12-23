@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { completeCard, matchingSession, targetLabels, taskRows } from "../shared/taskSessions";
 import { mainRuntimePicker, runtimeTarget } from "../shared/mainRuntime";
 import { parseMainSettings, parseMainOverview } from "../backend/daemon/mainAgent";
 import { taskLabelKey, taskStatusKey, boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, taskHighlight, type MainEvent } from "../shared/mainAgent";
@@ -374,4 +375,23 @@ test("conversation tracking is optional and reported outcomes carry no verificat
     assert.deepEqual(card.targets, ["sess_one"]);
     assert.deepEqual(mainUsageRows(data), []);
   }
+});
+
+test("alert details resolve the same revision, distinguish duplicate sessions and support session searches", () => {
+  const created_at = "2026-12-22T09:00:00Z";
+  const task = { id: "task_x", version: 1, goal: "Release", state: "active", created_at, source_turn: "edit" };
+  const review = { task_id: task.id, version: 1, state: "reviewed", verdict: "blocked", created_at, calls: 1, retries: 0 };
+  const alert = { id: "a", target: "phone", title: "Check", review };
+  const success = { id: "b", target: "tablet", title: "Check", review: { ...review, verdict: "verified" } };
+  const tasks = { task_x: [task] };
+  const [partial] = taskCards(parseMainOverview({ tasks, events: [alert] }));
+  const full = parseMainOverview({ tasks, events: [alert, success] });
+  const card = completeCard(partial, full);
+  assert.ok(card);
+  assert.deepEqual(targetLabels(card, () => "Check").map(target => target.label), ["Check · phone", "Check · tablet"]);
+  const [row] = taskRows([card], id => id === "tablet" ? "iPad testing" : "Phone testing", "release ipad");
+  assert.equal(matchingSession(row.names, task.goal, ["release", "ipad"]), "iPad testing");
+  assert.equal(taskRows([card], () => "Check", "missing").length, 0);
+  const revised = parseMainOverview({ tasks: { task_x: [{ ...task, version: 2 }] }, events: [alert, success] });
+  assert.equal(completeCard(partial, revised), undefined);
 });

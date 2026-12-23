@@ -1,3 +1,4 @@
+import { useSessionReference } from "../conversation/AddToChat";
 import {Tabs,EntryRow,useAgenda} from "../conversation/Attention";
 import { WorkPreview } from "../conversation/WorkPreview";
 import {mainSessionId} from "@zotigo/shared/runtimeSwitches";
@@ -146,14 +147,17 @@ export function SessionRow({
       {compactAge(sessionActivity(item), Date.now(), locale)}
     </Text>
   );
+  const reference = useSessionReference(sessionId(item), sessionTitle(item));
   return (
+    <View style={{flexDirection:"row",alignItems:"center"}}>
     <Pressable
+      onLongPress={reference?.add}
       accessibilityRole="button"
       onPress={() =>
         nav.navigate("Conversation", { id: sessionId(item), title: sessionTitle(item) })
       }
       style={({ pressed }) => [
-        css.line,
+        css.line, {flex:1},
         {
           paddingLeft: space.md + depth * indent,
           paddingRight: space.md,
@@ -177,6 +181,8 @@ export function SessionRow({
       </View>
       <View style={{ minWidth: 28, alignItems: "flex-end" }}>{status}</View>
     </Pressable>
+    {reference?.button}
+    </View>
   );
 }
 

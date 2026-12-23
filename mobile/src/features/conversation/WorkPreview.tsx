@@ -1,11 +1,11 @@
 import { useCallback, type ReactNode, type RefObject } from "react";
 import { ScrollView, Text, View } from "react-native";
-import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
-import FileText from "lucide-react-native/icons/file-text";
+import { Disclosure, PreviewText, SessionAction, TaskRequirements, TaskSummary } from "./TaskContent";
+
 import { t } from "@zotigo/shared/i18n/index";
 import { workDetail, type WorkDetail, type WorkLink } from "@zotigo/shared/workLinks";
 import { BottomSheet } from "../../components/BottomSheet";
-import { Action, IconButton, ListGroup, ListRow, Loading, Notice, Section, space, styles } from "../../components/ui";
+import { Action, Loading, Notice, space, styles } from "../../components/ui";
 import { useDaemon } from "../../platform/context";
 import { useCatalogLoad } from "../catalog/hooks";
 
@@ -102,9 +102,9 @@ function Original({ to }: { to: WorkLink }) {
       {detail === null ? <Notice error text={t("work.unavailable")} /> : !detail ? <Loading />
         : <View style={{ gap: space.md }}>
             <Text style={styles.muted}>{detail.heading}</Text>
-            {!!detail.before && <Text numberOfLines={4} style={styles.muted}>{detail.before}</Text>}
-            {detail.paragraphs.map((text, i) => <Text key={i} selectable style={styles.text}>{text}</Text>)}
-            {!!detail.after && <Text numberOfLines={4} style={styles.muted}>{detail.after}</Text>}
+            {!!detail.before && <Disclosure label={t("work.previous")}><PreviewText text={detail.before}/></Disclosure>}
+            {detail.paragraphs.map((text, i) => <PreviewText key={i} text={text} />)}
+            {!!detail.after && <Disclosure label={t("work.next")}><PreviewText text={detail.after}/></Disclosure>}
           </View>}
     </Page>
   );
@@ -115,34 +115,28 @@ function TaskDetail({ detail, show, single }: {
 }) {
   const task = detail.task!;
   const links = detail.links.filter(({ to }) => !single || to.sequence || to.through);
-  return (
-    <View style={{ gap: space.lg }}>
-      <View style={{ gap: space.xs }}>
-        <Text selectable style={styles.title}>{detail.heading}</Text>
-        <Text style={styles.muted}>{task.status} · {task.version}</Text>
-      </View>
-      {!!links.length && (
-        <ListGroup>
-          {links.map(({ title, to }, index) => {
-            const preview = t(to.sequence ? "work.original" : "work.previewConversation");
-            const name = title && title !== detail.heading ? title : t("work.source", { number: index + 1 });
-            return single ? (
-              <ListRow key={index} icon={FileText} title={preview}
-                subtitle={links.length > 1 || title !== detail.heading ? name : undefined}
-                onPress={() => show(to)} />
-            ) : (
-              <ListRow key={index} title={name} icon={ArrowUpRight} chevron={false}
-                onPress={() => show({ session: to.session })}
-                accessory={!!(to.sequence || to.through) && (
-                  <IconButton icon={FileText} label={t("work.previewSource", { number: index + 1 })} onPress={() => show(to)} />
-                )} />
-            );
-          })}
-        </ListGroup>
-      )}
-      {!!task.instruction && <Section title={t("main.instruction")}><Text selectable style={styles.text}>{task.instruction}</Text></Section>}
-      {!!task.acceptance && <Section title={t("main.criteria")}><Text selectable style={styles.text}>{task.acceptance}</Text></Section>}
-      {task.summaries.map((text, i) => <Text key={i} selectable style={styles.text}>{text}</Text>)}
-    </View>
-  );
+  const title = task.title || detail.heading;
+  const short = !task.title && Array.from(title).length > 56 ? Array.from(title).slice(0,56).join("") + "…" : title;
+  return <View style={{gap: space.md}}>
+    <Text selectable style={styles.title}>{short}</Text>
+    <Text style={styles.muted}>{task.status} · {task.version}</Text>
+    {task.summaries.map(text => <TaskSummary key={text} text={text} />)}
+    {links.map(({ title, to }, index) => {
+      const fallback = t("work.source", { number: index + 1 });
+      const duplicate = links.some((other, i) => i !== index && other.title === title);
+      const name = !title ? fallback : duplicate ? fallback + " · " + title : title;
+      const preview = t(to.sequence ? "work.original" : "work.previewConversation");
+      return <View key={index} style={{gap: space.xs}}>
+        {(links.length > 1 || name !== detail.heading) && <Text style={styles.muted}>{name}</Text>}
+        <View style={{flexDirection: "row", flexWrap: "wrap", columnGap: space.lg}}>
+          {!!(to.sequence || to.through) && <SessionAction label={preview} context={preview + " · " + name}
+            onPress={() => show(to)} />}
+          {!single && <SessionAction label={t("work.open")} jump context={t("main.openTarget",{title:name})}
+            onPress={() => show({session:to.session})} />}
+        </View>
+      </View>;
+    })}
+    <TaskRequirements goal={short !== detail.heading ? detail.heading : undefined}
+      instruction={task.instruction} acceptance={task.acceptance} />
+  </View>;
 }

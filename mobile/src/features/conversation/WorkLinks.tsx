@@ -1,8 +1,9 @@
+import { SessionAction, TaskSummary } from "./TaskContent";
+import type { ReactNode } from "react";
 import { SaveMark } from "./Attention";
 import { useCallback, useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
-import FileText from "lucide-react-native/icons/file-text";
+import Check from "lucide-react-native/icons/check";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import Bell from "lucide-react-native/icons/bell";
 import { t } from "@zotigo/shared/i18n/index";
@@ -20,7 +21,7 @@ import {
 } from "@zotigo/shared/workLinks";
 import type { DisplayItem } from "@zotigo/shared/zotigod";
 import { WorkPreview, type ConversationSheet } from "./WorkPreview";
-import { Action, IconButton, ListGroup, ListRow, Loading, Notice, Segmented, colors, space, styles } from "../../components/ui";
+import { Action, IconButton, ListRow, Loading, Notice, Segmented, colors, space, styles } from "../../components/ui";
 import { useDaemon } from "../../platform/context";
 import { useCatalogLoad } from "../catalog/hooks";
 
@@ -55,6 +56,12 @@ export function ReportHeading({ item, id }: { item: DisplayItem; id: string }) {
   );
 }
 
+export function ReportBody({item, id, children, onToggle}: {item:DisplayItem; id:string; children:ReactNode; onToggle: () => void}) {
+  const part = item.content?.length === 1 && item.content[0];
+  if (!part || part.type !== "text" || !part.text || mainReport(id,item)?.kind !== "task") return children;
+  return <TaskSummary text={part.text} onToggle={onToggle}>{children}</TaskSummary>;
+}
+
 export function ReportLinks({ item, id, show }: { item: DisplayItem; id: string; show: Show }) {
   const report = mainReport(id, item);
   const sources = report?.sources ?? [];
@@ -66,38 +73,26 @@ export function ReportLinks({ item, id, show }: { item: DisplayItem; id: string;
   return (
     <View style={{ paddingHorizontal: space.sm }}>
       {sources.length > 1 && (
-        <ListGroup style={{ marginHorizontal: space.sm }}>
+        <View style={{ marginHorizontal: space.sm }}>
           {sources.map((source, index) => (
-            <ListRow
-              key={source.session}
-              title={t("work.openSource", { number: index + 1 })}
-              accessibilityLabel={describe(t("work.openSource", { number: index + 1 }))}
-              onPress={() => show({ session: source.session })}
-              chevron={false}
-              icon={ArrowUpRight}
-              accessory={!!(source.sequence || source.through) && (
-                <IconButton icon={FileText} label={describe(t("work.previewSource", { number: index + 1 }))} onPress={() => show(source)} />
-              )}
-            />
+            <View key={source.session} style={{flexDirection:"row", flexWrap:"wrap", columnGap:space.md}}>
+              {!!(source.sequence || source.through) && <SessionAction
+                label={t("work.previewSource", {number:index+1})}
+                context={describe(t("work.previewSource", {number:index+1}))} onPress={() => show(source)}/>}
+              <SessionAction jump label={t("work.openSource", {number:index+1})}
+                context={describe(t("work.openSource", {number:index+1}))} onPress={() => show({session:source.session})}/>
+            </View>
           ))}
-        </ListGroup>
+        </View>
       )}
-      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
-        {single ? (
-          <Action secondary icon={ArrowUpRight} label={t("work.open")}
-            accessibilityLabel={describe(t("work.open"))} onPress={() => show({ session: single.session })} />
-        ) : task && (
-          <Action secondary icon={ListChecks} label={t("work.task")}
-            accessibilityLabel={describe(t("work.task"))} onPress={() => show(task)} />
-        )}
+      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap:space.md, paddingLeft:space.sm }}>
+        {single && !!(single.sequence || single.through) && <SessionAction
+          label={t(single.sequence ? "work.original" : "work.previewConversation")}
+          context={describe(t(single.sequence ? "work.original" : "work.previewConversation"))} onPress={() => show(single)}/>}
+        {single && <SessionAction jump label={t("work.open")} context={describe(t("work.open"))}
+          onPress={() => show({session:single.session})}/>}
         <View style={{ marginLeft: "auto", flexDirection: "row" }}>
-          {single && !!(single.sequence || single.through) && (
-            <IconButton icon={FileText}
-              label={describe(t(single.sequence ? "work.original" : "work.previewConversation"))} onPress={() => show(single)} />
-          )}
-          {single && task && (
-            <IconButton icon={ListChecks} label={describe(t("work.task"))} onPress={() => show(task)} />
-          )}
+          {task && <IconButton icon={ListChecks} label={describe(t("work.task"))} onPress={() => show(task)} />}
           <SaveMark session={id} item={item} context={context} />
         </View>
       </View>
@@ -109,21 +104,14 @@ export function DispatchLinks({ rows, show }: { rows: Dispatch[]; show: Show }) 
   return (
     <View>
       {rows.map((row, index) => (
-        <ListRow
-          key={row.command}
-          title={dispatchLabel(index, rows.length)}
-          subtitle={t(`work.${row.status}`)}
-          onPress={() => show({ session: row.session })}
-          accessory={
-            row.task && (
-              <Action
-                secondary
-                label={t("work.task")}
-                onPress={() => show({ task: row.task!, version: row.version })}
-              />
-            )
-          }
-        />
+        <View key={row.command} style={{paddingHorizontal:space.lg, flexDirection:"row", alignItems:"center", flexWrap:"wrap", columnGap:space.md}}>
+          {row.status === "accepted"
+            ? <Check size={16} color={colors.muted} accessible accessibilityLabel={t("work.accepted")}/>
+            : <Text style={styles.muted}>{t(`work.${row.status}`)}</Text>}
+          <SessionAction jump label={dispatchLabel(index, rows.length)} onPress={() => show({session:row.session})}/>
+          {!!row.task && <IconButton icon={ListChecks} label={t("work.task") + " · " + dispatchLabel(index, rows.length)}
+            onPress={() => show({task:row.task!,version:row.version})}/>}
+        </View>
       ))}
     </View>
   );
