@@ -5163,8 +5163,7 @@ label.managed-repository-row:hover { background: rgb(255 255 255 / 0.025); }
 .search-result-line > span { flex: 1; }
 .search-result-line > small { max-width: 38%; font-size: 12px; color: var(--text-dim); }
 .search-message-content { margin-top: 5px; font-size: 13px; color: var(--text-muted); line-height: 1.45; }
-.search-message-content:hover { text-decoration: underline; }
-.search-result-content mark { color: var(--text); background: rgb(255 200 100 / .19); border-radius: 3px; }
+.search-result-content mark, .desk-mentions mark { color: var(--text); background: rgb(255 200 100 / .19); border-radius: 3px; }
 
 .search-palette-feedback, .search-palette-footer { display: flex; align-items: center; gap: 20px; padding: 12px 19px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 12px; }
 .search-palette-panel { display: flex; flex-direction: column; min-height: 0; }

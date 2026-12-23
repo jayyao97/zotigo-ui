@@ -3798,7 +3798,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         }
       }}
     >
-      {searchOpen && <SearchPalette key={clientScope} searchPalette={unifiedSearch ? client.searchPalette : undefined} onMessage={showWork} onJump={hit => openWorkSession(hit.session, false, hit.sequence)} onProject={openProjectOverview} state={sidebar} client={sidebar.sessionQueryVersion === 1 ? client : undefined} onPage={page => setDesktopState(current => mergeSessionPage(current, page))} onClose={() => setSearchOpen(false)} onSelect={revealSession} onSelectWorkspace={revealWorkspace} onNewConversation={() => void openNewConversation()} onNewProject={openCreateProjectDialog} />}
+      {searchOpen && <SearchPalette key={clientScope} searchPalette={unifiedSearch ? client.searchPalette : undefined} onJump={hit => openWorkSession(hit.session, false, hit.sequence)} onProject={openProjectOverview} state={sidebar} client={sidebar.sessionQueryVersion === 1 ? client : undefined} onPage={page => setDesktopState(current => mergeSessionPage(current, page))} onClose={() => setSearchOpen(false)} onSelect={revealSession} onSelectWorkspace={revealWorkspace} onNewConversation={() => void openNewConversation()} onNewProject={openCreateProjectDialog} />}
       <aside className="sidebar">
         <SidebarResizeHandle frameRef={appFrameRef} width={sidebarWidth} onWidth={setSidebarWidth} onResizing={setIsSidebarResizing} />
         <div className="sidebar-chrome" aria-hidden="true">

@@ -1,3 +1,4 @@
+import { highlightTerms } from "./highlightTerms";
 import { useLocale } from "./i18n";
 import { t } from "../shared/i18n/index";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,18 +25,10 @@ interface Row {
   run(): void;
 }
 
-function messageSnippet(text: string, query: string) {
-  if (!query) return text;
-  const match = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu").exec(text);
-  if (!match) return text;
-  return <>{text.slice(0, match.index)}<mark>{match[0]}</mark>{text.slice(match.index + match[0].length)}</>;
-}
-
-export function SearchPalette({ searchPalette, onMessage, onJump, onProject, state, client, onPage, onClose, onSelect, onSelectWorkspace, onNewConversation, onNewProject }: {
+export function SearchPalette({ searchPalette, onJump, onProject, state, client, onPage, onClose, onSelect, onSelectWorkspace, onNewConversation, onNewProject }: {
   searchPalette?: ClientApi["searchPalette"];
   onJump(hit: Hit): void;
   onProject(project: DesktopProject): void;
-  onMessage(hit: { session: string; sequence: number }): void;
   state: DesktopState; client?: ClientApi; onPage?(page: SessionPage): void; onClose(): void; onSelect(id: string): void;
   onSelectWorkspace(workspace: DesktopWorkspace): void; onNewConversation(): void; onNewProject(): void;
 }) {
@@ -138,12 +131,11 @@ export function SearchPalette({ searchPalette, onMessage, onJump, onProject, sta
     return () => { if (previous instanceof HTMLElement) previous.focus(); };
   }, []);
   useEffect(() => { dialog.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [active, selected]);
-  function choose(index: number, preview = false) {
+  function choose(index: number) {
     const row = rows[index];
     if (!row) return;
     onClose();
-    if (preview && row.hit?.sequence) onMessage({ session: row.hit.session, sequence: row.hit.sequence });
-    else row.run();
+    row.run();
   }
   const placeholder = !searchPalette ? t("searchPalette.searchSessionsOrRunACommand") : t(({
     all: "searchPalette.unified", sessions: "searchPalette.titleQuery",
@@ -175,7 +167,7 @@ export function SearchPalette({ searchPalette, onMessage, onJump, onProject, sta
           const index = (active + (down ? 1 : count - 1)) % count;
           setSelected(rows[index].key);
         }
-        if (event.key === "Enter") { event.preventDefault(); choose(active, event.metaKey || event.ctrlKey); }
+        if (event.key === "Enter") { event.preventDefault(); choose(active); }
       }} />
       <kbd>{t("searchPalette.esc")}</kbd></div>
     <div className="search-palette-panel" id="palette-panel" role={searchPalette ? "tabpanel" : undefined}
@@ -191,16 +183,15 @@ export function SearchPalette({ searchPalette, onMessage, onJump, onProject, sta
               {Icon && <Icon size={16} aria-hidden />}
               <div className="search-result-content">
                 <div className="search-result-line">
-                  <span title={row.title}>{scope === "messages" ? row.title : messageSnippet(row.title, needle)}</span>
-                  {row.context && <small title={row.context}>{row.context}</small>}
+                  <span title={row.title}>{scope === "messages" ? row.title : highlightTerms(row.title, needle)}</span>
+                  {row.context && <small title={row.context}>{highlightTerms(row.context, needle)}</small>}
                 </div>
-                {row.hit && <div className="search-message-content" title={t("searchPalette.preview")}
-                  onClick={event => { event.stopPropagation(); choose(index, true); }}>
+                {row.hit && <div className="search-message-content">
                   {scope === "messages" && <span className="search-author">
                     {t(row.hit.sender === "user" ? "archives.user" : "archives.assistant")}
                     {row.hit.createdAt && <time dateTime={row.hit.createdAt}>{new Date(row.hit.createdAt).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" })}</time>}
                   </span>}
-                  {messageSnippet(row.hit.snippet ?? "", needle)}
+                  {highlightTerms(row.hit.snippet ?? "", needle)}
                 </div>}
               </div>
             </div>;
@@ -232,7 +223,6 @@ export function SearchPalette({ searchPalette, onMessage, onJump, onProject, sta
           }}>{t(labels[value])}</button>)}
       </div>}
       {current && <div className="search-palette-hints">
-        {current.hit && <span>{/Mac/.test(navigator.platform) ? "⌘" : "Ctrl"} ↵　{t("searchPalette.preview")}</span>}
         <span>↵　{current.action ?? (current.icon ? current.title : t("work.open"))}</span>
       </div>}
     </footer>}

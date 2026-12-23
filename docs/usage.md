@@ -296,9 +296,10 @@ switch tabs without retyping your query.
 | Projects and workspaces | Matching locations, without pagination |
 
 Scroll down or use the arrow keys to load more sessions or messages. Click
-a title or press Enter to open the session at the match. Click an excerpt or
-press ⌘Enter / Ctrl+Enter to preview the original without leaving the current
-session. Press Esc to close.
+anywhere on the result or press Enter to open the session at the match.
+Press Esc to close the palette. Separate words with spaces to match them in
+any order within one title or one message. For message search include at
+least one word of two or more characters. Otherwise the phrase is literal.
 
 Message text search uses 2–64 characters. Archived sessions and workspaces
 are excluded. There is no date cutoff. New messages can take a little time

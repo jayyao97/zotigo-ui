@@ -1716,41 +1716,33 @@ test("Main Agent card references join the original draft and reach only explicit
   } finally { await act(async () => root.unmount()); restore(); }
 });
 
-test("Cmd+K can preview a message in another session without changing the current conversation", async () => {
+test("Cmd+K highlights separated search terms and keeps a single open action", async () => {
   const restore = installDom();
   const { api } = hostClient();
   api.getDaemonFeatures = async () => ["unified_search"];
   const searches: string[] = [];
-  const opened: unknown[] = [];
   api.searchPalette = async query => {
     searches.push(query);
-    return {projects:[],workspaces:[],partial:false, hits:[{session:"sess_other",sequence:45,title:"Other session",snippet:"图片预算"}]};
-  };
-  api.getSessionItemWindow = async (id, target) => {
-    opened.push([id,target]);
-    return {items:[{type:"assistant_message",id:"match",sequence:45,created_at:"", content:[{type:"text",text:"Full original message"}]}],
-      next_cursor:"",prev_cursor:"",has_more:false};
+    return {projects:[],workspaces:[],partial:false, hits:[{session:"sess_other",sequence:45,title:"生服变更已合入",snippet:"已合入本次生服变更，生服装"}]};
   };
   const root = await mountHostShell(api);
   try {
-    const prior = (await api.getDesktopState()).selectedConversationId;
     await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key:"k",metaKey:true })));
     const input = document.querySelector<HTMLInputElement>(".search-palette input")!;
     const key = (value:string) => input.dispatchEvent(new window.KeyboardEvent("keydown",{key:value,bubbles:true,cancelable:true}));
     assert.equal(document.querySelector(".search-message-mode"), null);
     assert.deepEqual(searches, []);
     await act(async () => {
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, "图片");
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, "生服 合入 服装");
       key("a");
     });
     await act(async () => { await new Promise(resolve=>setTimeout(resolve,300)); });
-    assert.deepEqual(searches, ["图片"]);
-    assert.match(document.querySelector(".search-palette-row")!.textContent!, /图片预算/);
-    assert.equal(document.querySelector(".search-message-content mark")?.textContent, "图片");
-    await act(async () => input.dispatchEvent(new window.KeyboardEvent("keydown",{ key:"Enter", metaKey:true, bubbles:true, cancelable:true })));
-    assert.deepEqual(opened,[["sess_other",45]]);
-    assert.match(document.querySelector(".work-preview")!.textContent!, /Full original message/);
-    assert.equal((await api.getDesktopState()).selectedConversationId,prior);
+    assert.deepEqual(searches, ["生服 合入 服装"]);
+    const marks = (selector:string) => Array.from(document.querySelectorAll(selector + " mark"), m => m.textContent);
+    assert.deepEqual(marks(".search-result-line"), ["生服","合入"]);
+    assert.deepEqual(marks(".search-message-content"), ["合入","生服","生服装"]);
+    assert.equal(document.querySelector(".search-palette-hints")?.children.length,1);
+    assert.equal(document.querySelector(".search-message-content")?.hasAttribute("title"),false);
   } finally { await act(async () => root.unmount()); restore(); }
 });
 
@@ -1818,7 +1810,7 @@ test("Cmd+K switches scopes without losing text, ignores stale pages and pages i
   } finally { await act(async () => root.unmount()); restore(); }
 });
 
-test("Cmd+K Enter opens the matching session at the original message", async () => {
+test("Cmd+K Enter and clicking the excerpt both go directly to the original message", async () => {
   const restore = installDom();
   const now = new Date().toISOString();
   const computed = window.getComputedStyle.bind(window);
@@ -1858,7 +1850,7 @@ test("Cmd+K Enter opens the matching session at the original message", async () 
       if (id === ids[0]) await act(async () => { key("Enter"); });
       else {
         await act(async () => click(document.querySelector(".search-message-content")!));
-        await act(async () => click(document.querySelector(".work-preview footer button")!));
+        assert.equal(document.querySelector(".work-preview"), null);
       }
       await flush();
       for (let frame = 0; frame < 3; frame++) {

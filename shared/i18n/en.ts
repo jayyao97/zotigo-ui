@@ -1397,7 +1397,6 @@ export const en = {
   "searchPalette.unavailable": "Search unavailable. Try again later.",
   "searchPalette.unified": "Search projects, workspaces, sessions and messages",
   "searchPalette.locations": "Projects and workspaces",
-  "searchPalette.preview": "Preview original",
   "searchPalette.openProject": "Open project",
   "searchPalette.openWorkspace": "Open workspace",
   "searchPalette.empty": "No matching results",

@@ -1396,7 +1396,6 @@ export const zhCN: Record<MessageKey, Message> = {
   "searchPalette.unavailable": "暂时无法搜索，请稍后再试。",
   "searchPalette.unified": "搜索项目、工作区、会话和消息",
   "searchPalette.locations": "项目与工作区",
-  "searchPalette.preview": "预览原文",
   "searchPalette.openProject": "打开项目",
   "searchPalette.openWorkspace": "打开工作区",
   "searchPalette.empty": "没有匹配的结果",
