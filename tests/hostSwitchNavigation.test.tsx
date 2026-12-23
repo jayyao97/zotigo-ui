@@ -1338,16 +1338,16 @@ test("a short transcript can load deferred history without scrolling", async () 
   } finally { await act(async () => root.unmount()); restore(); }
 });
 
-function mainStartFixture() {
+function mainStartFixture(work = "work") {
   const created_at = "2026-01-01T00:00:00Z";
-  const ids = ["work", "sess_main_agent"];
-  const client = hostClient(false, { ...emptyState, selectedConversationId: "work",
+  const ids = [work, "sess_main_agent"];
+  const client = hostClient(false, { ...emptyState, selectedConversationId: work,
     projects: ["home", "personal"].map(id => ({ id, name: "Main Agent", created_at, updated_at: created_at })),
     workspaces: ["home", "personal"].map(id => ({ id: "ws-" + id, project_id: id, title: id, root_path: "/" + id,
       status: "ready" as const, created_at, updated_at: created_at })),
     pinnedItems: [{ kind: "workspace", id: "ws-home" }],
-    conversations: ids.map(id => ({ id, title: id, project_id: id === "work" ? null : "home",
-      workspace_id: id === "work" ? null : "ws-home", created_at, updated_at: created_at })),
+    conversations: ids.map(id => ({ id, title: id, project_id: id === work ? null : "home",
+      workspace_id: id === work ? null : "ws-home", created_at, updated_at: created_at })),
     bindings: ids.map(id => ({ conversation_id: id, daemon_session_id: id, state: "running" as const, created_at })),
   });
   let opened = 0;
@@ -1904,5 +1904,129 @@ test("Cmd+K opening a title supersedes an in-flight jump to a message in that se
     await act(async () => release());
     await flush();
     assert.equal(document.querySelector(".search-history-notice"), null);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("task tab follows navigation, references Main only and never sends a draft", async () => {
+  const restore = installDom();
+  const { api } = mainStartFixture();
+  const created = new Date().toISOString();
+  const sent: string[] = [];
+  api.sendConversationMessage = async input => { sent.push(input.text); return {}; };
+  api.mainOverview = async () => ({
+    tasks: { task_demo: [{ id:"task_demo", created, source:"turn", version:1, goal:"Check layout", state:"active" }] },
+    events: [{ id:"watch", task:"task_demo", target:"work", version:1, created, title:"Check layout", review:{}, retries:0, state:"waiting" }],
+    turns: [],
+  });
+  const root = await mountHostShell(api);
+  try {
+    const editor = () => EditorView.findFromDOM(document.querySelector("form.composer .cm-content")!)!;
+    const press = async (selector: string) => {
+      const element = document.querySelector(selector);
+      assert.ok(element,selector);
+      await act(async () => click(element));
+      await flush();
+    };
+    await act(async () => editor().dispatch({ changes: { from: 0, insert: "main draft" } }));
+    await press('button[aria-label="Toggle side panel"]');
+    const tabLabels = () => [...document.querySelectorAll(".subagent-panel-tab-select")].map(b => b.textContent);
+    assert.deepEqual(tabLabels(), ["New tab"]);
+    await press(".workspace-tool-grid button");
+    assert.deepEqual(tabLabels(), ["Tasks"]);
+    await press(".panel-new-tab");
+    await press(".workspace-tool-grid button");
+    assert.deepEqual(tabLabels(), ["Tasks"]);
+    await press(".panel-expand-button");
+    assert.ok(document.querySelector(".side-panel-expanded"));
+    await press('button[aria-label="Open task board"]');
+    await press(".main-board .task-links button");
+    assert.equal(document.querySelector(".side-panel-expanded"), null);
+    assert.ok(document.querySelector(".has-subagent-panel:not(.main-mode)"));
+    await act(async () => editor().dispatch({ changes: { from: 0, insert: "work draft" } }));
+    await press(".task-panel-ref");
+    assert.ok(document.querySelector(".has-subagent-panel.main-mode"));
+    assert.equal(editor().state.doc.toString(),"main draft @[Check layout](#task-task_demo) ");
+    await press(".task-panel-ref");
+    assert.equal(editor().state.doc.toString().trim(),"main draft");
+    await press(".task-go");
+    assert.equal(editor().state.doc.toString(),"work draft");
+    await press(".panel-new-tab");
+    await press(".workspace-tool-grid button:nth-child(3)");
+    assert.equal(tabLabels().length, 2);
+    await press(".subagent-panel-tab-select");
+    await press(".task-panel-ref");
+    assert.deepEqual(tabLabels(), ["Tasks"], "local tools stay with the execution session");
+    await press(".task-go");
+    assert.equal(tabLabels().length, 2);
+    assert.equal(document.querySelector(".subagent-panel-tab.active")?.textContent, "Tasks");
+    await press(".subagent-panel-tab.active .subagent-panel-tab-close");
+    assert.equal(tabLabels().length, 1);
+    await press(".subagent-panel-tab-close");
+    assert.equal(document.querySelector(".has-subagent-panel"), null);
+    await press('button[aria-label="Toggle side panel"]');
+    assert.deepEqual(tabLabels(), ["New tab"]);
+    assert.deepEqual(sent, []);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("dispatch receipts and Back leave the user's current Activity filter and sidebar choice alone", async () => {
+  const restore = installDom();
+  localStorage.setItem("zotigo:sidebar-recent", "true");
+  const { api } = mainStartFixture("sess_child");
+  api.getDaemonFeatures = async () => ["main_agent", "main_agent_settings", "attention"];
+  api.attention = async () => ({ pending: [], changes: [], links: [] });
+  api.listSessionItems = async id => ({
+    next_cursor: "", prev_cursor: "", has_more: false,
+    items: id === "sess_main_agent" ? [{
+      id: "receipt", sequence: 1, type: "assistant_message", created_at: "2026-01-01T00:00:00Z",
+      content: [
+        { type: "tool_result", tool_result: { tool_name: "send_session_message", json: {
+          session_id: "sess_child", title: "Inspect logs".repeat(50), task_id: "task_logs", task_version: 2, command_id: "dispatch", status: "accepted",
+        } } },
+        { type: "text", text: "Dispatched." },
+      ],
+    }] : [],
+  });
+  const root = await mountHostShell(api);
+  try {
+    const press = async (selector: string) => {
+      const element = document.querySelector(selector);
+      assert.ok(element, selector);
+      await act(async () => click(element));
+      await flush();
+    };
+    const bell = ".recent-sessions-toggle";
+    const back = '.conversation button[aria-label="Back"]';
+    const receipt = ".work-actions .work-button";
+    assert.equal(document.querySelector(".conversation .overview"), null);
+    assert.deepEqual([...document.querySelectorAll(receipt)].map(e => e.textContent), ["Open session", "View task"]);
+    assert.doesNotMatch(document.querySelector(".work-actions")!.textContent!, /Inspect logs/);
+    await press("form.composer .composer-add-wrap > button");
+    const batch = Array.from(document.querySelectorAll(".attachment-menu button")).find(e => e.textContent === "Multiple assignments");
+    assert.ok(batch);
+    await act(async () => click(batch));
+    await flush();
+    const editor = EditorView.findFromDOM(document.querySelector("form.composer .cm-content")!)!;
+    assert.match(editor.state.doc.toString(), /independent items.*\n1\. \n2\. /);
+    assert.equal(document.querySelector(".attachment-menu"), null);
+    const assertActivity = () => {
+      assert.equal(document.querySelector(bell)?.getAttribute("aria-pressed"), "true");
+      assert.equal(document.querySelector('.desk-tabs [aria-pressed="true"]')?.textContent, "Unread");
+      assert.equal(localStorage.getItem("zotigo:sidebar-recent"), "true");
+    };
+    await press(".desk-tabs button:nth-child(2)");
+    assertActivity();
+    await press(receipt);
+    assert.equal((await api.getDesktopState()).selectedConversationId, "sess_child");
+    assertActivity();
+    await press(back);
+    assert.ok(document.querySelector(".main-mode"));
+    assertActivity();
+    await press(receipt);
+    await press(bell);
+    await press(back);
+    assert.ok(document.querySelector(".main-mode"));
+    assert.equal(document.querySelector(bell)?.getAttribute("aria-pressed"), "false");
+    assert.equal(localStorage.getItem("zotigo:sidebar-recent"), "false");
   } finally { await act(async () => root.unmount()); restore(); }
 });

@@ -1,9 +1,10 @@
-import { Bell, FileText, FolderOpen, Users } from "lucide-react";
+import { Bell, ListChecks, FileText, FolderOpen, Users } from "lucide-react";
 import { t } from "../shared/i18n";
 import { useLocale } from "./i18n";
 
-export function WorkspacePanelHome({ files, onBrowse, onSubagents, onNotifications, onOpenFile }: {
+export function WorkspacePanelHome({ files, onTasks, onBrowse, onSubagents, onNotifications, onOpenFile }: {
   files: { id: string; path: string }[];
+  onTasks?: () => void;
   onBrowse: () => void;
   onSubagents: () => void;
   onNotifications?: () => void;
@@ -14,6 +15,7 @@ export function WorkspacePanelHome({ files, onBrowse, onSubagents, onNotificatio
     <section aria-labelledby="panel-tools-heading">
       <h2 id="panel-tools-heading">{t("panel.tools")}</h2>
       <div className="workspace-tool-grid">
+        {onTasks && <button type="button" onClick={onTasks}><ListChecks size={18} /><span>{t("panel.tasks")}</span></button>}
         <button type="button" onClick={onBrowse}><FolderOpen size={18} /><span>{t("app.browseFiles")}</span></button>
         <button type="button" onClick={onSubagents}><Users size={18} /><span>{t("app.subagents")}</span></button>
         {onNotifications && <button type="button" onClick={onNotifications}><Bell size={18} /><span>{t("completionTriggers.title")}</span></button>}

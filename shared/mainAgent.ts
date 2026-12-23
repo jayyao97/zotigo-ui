@@ -8,6 +8,7 @@ export type MainRuntime = ({ agent: "codex" } & MainCodex | { agent: "zotigo"; p
 
 export interface MainSettings {
   inbox_supported?: boolean;
+  tracking_enabled?: boolean;
   inbox_enabled?: boolean;
   default_dispatch_notify?: boolean;
   task_followup_review?: boolean;
@@ -61,6 +62,7 @@ export interface MainCost {
 }
 
 export interface MainEvent {
+  conversation?: boolean;
   notification?: "pending" | "delivered" | "suppressed";
   id: string;
   title: string;
@@ -100,7 +102,13 @@ export interface MainEvent {
 }
 
 export const relatedStatuses = ["progress", "attention", "verified", "recorded", "closed", "cancelled", "superseded", "ended"] as const;
+export type TaskDecision = "complete" | "close" | "reopen";
 export interface TaskVersion {
+  title?: string;
+  needsAcceptance?: boolean;
+  automatic?: boolean;
+  completed?: boolean;
+  reopened?: boolean;
   relatedStatus?: typeof relatedStatuses[number];
   id: string;
   version: number;
@@ -115,6 +123,7 @@ export interface TaskVersion {
 }
 
 export interface MainOverview {
+  taskActions?: boolean;
   relatedTotal?: number;
   tasks?: Record<string, TaskVersion[]>;
   contextRuns?: (MainCost & { stage?: "inbox"; session: string; sequence: number; finished: string; error?: string })[];
@@ -194,6 +203,11 @@ export function boardColumn(event: MainEvent): typeof boardColumns[number] {
 
 // A stored receipt describes the review pipeline. Its executor can still have failed.
 export function taskStatusKey(event: MainEvent) {
+  if (event.conversation) {
+    if (event.verdict === "needs_user") return "main.trackingDecision";
+    if (event.verdict === "blocked") return "main.trackingBlocked";
+    return event.state === "recorded" ? "main.trackingResult" : "main.trackingProgress";
+  }
   if (event.state === "cancelled" || event.state === "expired") return `main.state.${event.state}` as const;
   if (!event.followup && event.outcome === "turn_failed") return "main.executionFailed";
   if (!event.followup && event.outcome === "turn_interrupted") return "main.executionInterrupted";
@@ -209,6 +223,7 @@ export interface TaskCard {
   created: string;
   current?: TaskVersion;
   events: MainEvent[];
+  targets?: string[];
   column: typeof boardColumns[number];
 }
 
@@ -230,6 +245,20 @@ export function taskHighlight(card: TaskCard) {
   return best ?? card.events[0];
 }
 
+export function allVerified(card: TaskCard) {
+  return card.events.length > 0 && card.events.every(e => e.state === "reviewed" && e.verdict === "verified" && boardColumn(e) === "results");
+}
+
+export function taskLabelKey(card: TaskCard) {
+  const event = taskHighlight(card);
+  if (card.current?.completed) return "panel.completed";
+  if (card.current?.reopened && !event) return "panel.reopened";
+  if (card.current?.needsAcceptance && allVerified(card)) return "panel.acceptance";
+  if (card.current?.automatic && allVerified(card)) return "panel.autoDone";
+  if (event) return taskStatusKey(event);
+  return card.current?.state === "active" ? "main.awaiting" : card.current?.state === "closed" ? "main.closedTask" : "main.state.cancelled";
+}
+
 export function taskCards(data: MainOverview, range?: MainQuery): TaskCard[] {
   const since = range ? Date.parse(range.since) : -Infinity;
   const until = range ? Date.parse(range.until) : Infinity;
@@ -249,6 +278,7 @@ export function taskCards(data: MainOverview, range?: MainQuery): TaskCard[] {
     if (!current?.boardAt && inRange(event.created) && (!inRange(card.created) || Date.parse(event.created) > Date.parse(card.created))) {
       card.created = event.created;
     }
+    if (event.target && !card.targets?.includes(event.target)) (card.targets ??= []).push(event.target);
     if (current && (current.version !== event.version || current.state !== "active")) continue;
     const updated = event.followup?.finished;
     if (updated && !current?.boardAt && inRange(updated) && (!inRange(card.created) || Date.parse(updated) > Date.parse(card.created))) card.created = updated;
@@ -257,6 +287,7 @@ export function taskCards(data: MainOverview, range?: MainQuery): TaskCard[] {
     if (next === "attention" || card.column === "closed" || (next === "progress" && card.column === "results")) card.column = next;
   }
   for (const card of cards.values()) {
+    if (card.current?.needsAcceptance && card.column === "results" && allVerified(card)) card.column = "attention";
     if (card.current?.state === "active" && !card.events.length) card.column = "attention";
   }
   return [...cards.values()].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));

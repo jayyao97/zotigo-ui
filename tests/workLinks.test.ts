@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { relatedQuery, relatedPage, dispatchRows, mainReport, parseReport, taskRefreshSequence, workDetail, workLink } from "../shared/workLinks";
+import { relatedQuery, relatedPage, dispatchLabel, dispatchRows, mainReport, parseReport, taskRefreshSequence, workDetail, workLink } from "../shared/workLinks";
 import { parseDisplayItem } from "../backend/daemon/displayParsers";
 import { mainSessionId } from "../shared/runtimeSwitches";
 import type { DisplayItem } from "../shared/zotigod";
@@ -47,7 +47,7 @@ test("old and new main reports keep independent boundaries and trusted sources",
 });
 
 test("dispatch receipts show historical acceptance independently of task success", () => {
-  const json = { session_id: "sess_child", task_id: "task_a", command_id: "one", status: "queued" };
+  const json = { session_id: "sess_child", title: "internal request ".repeat(40), task_id: "task_a", command_id: "one", status: "queued" };
   const result = (tool_name: string, extra = {}) => ({
     type: "tool_result" as const,
     tool_result: { tool_name, json, ...extra },
@@ -73,6 +73,8 @@ test("dispatch receipts show historical acceptance independently of task success
       ],
     },
   ]);
+  assert.ok(rows.every(row => !("title" in row)));
+  assert.notEqual(dispatchLabel(0, rows.length), dispatchLabel(1, rows.length));
   assert.deepEqual(
     rows.map((r) => [r.task, r.status]),
     [
@@ -123,6 +125,19 @@ test("a historical assignment cannot acquire a newer revision's verdict or sessi
     review: {},
     retries: 0,
   };
+  for (const [task, expected] of [
+    [{ ...version, needsAcceptance: true }, "Awaiting your acceptance"],
+    [{ ...version, state: "closed", completed: true }, "Completed manually"],
+  ] as const) {
+    const preview = await workDetail({ task: "task_x" }, {
+      task: async () => ({
+        tasks: { task_x: [task] }, turns: [],
+        events: [{ ...event, version: 2, verdict: "verified" }],
+      }),
+      window: async () => { throw Error("unexpected history read"); },
+    });
+    assert.equal(preview.task?.status, expected);
+  }
   const detail = await workDetail(
     { task: "task_x", version: 1 },
     {

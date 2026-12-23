@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { EditorView, basicSetup } from "codemirror";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { StateEffect, EditorState, Annotation } from "@codemirror/state";
@@ -49,7 +49,10 @@ const editorTheme = EditorView.theme({
   ".cm-cursor": { borderLeftColor: "var(--text)" },
 }, { dark: true });
 
+const positions = new WeakMap<object, { scroll: ReturnType<EditorView["scrollSnapshot"]>; anchor: number; head: number }>();
+
 export function CodeEditor({
+  tab,
   value,
   filePath,
   line,
@@ -60,6 +63,7 @@ export function CodeEditor({
 }: {
   value: string;
   filePath: string;
+  tab?: object;
   line?: number;
   column?: number;
   readOnly: boolean;
@@ -73,10 +77,13 @@ export function CodeEditor({
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const parent = parentRef.current;
     if (!parent) return;
+    const saved = tab && positions.get(tab);
     const view = new EditorView({
+      scrollTo: saved?.scroll,
+      selection: saved && { anchor: Math.min(value.length, saved.anchor), head: Math.min(value.length, saved.head) },
       parent,
       doc: value,
       extensions: [
@@ -108,9 +115,13 @@ export function CodeEditor({
     return () => {
       active = false;
       editorRef.current = null;
+      if (tab) {
+        const { anchor, head } = view.state.selection.main;
+        positions.set(tab, { scroll: view.scrollSnapshot(), anchor, head });
+      }
       view.destroy();
     };
-  }, [filePath, readOnly]);
+  }, [filePath, readOnly, tab]);
 
   useEffect(() => {
     const view = editorRef.current;
@@ -123,7 +134,7 @@ export function CodeEditor({
 
   useEffect(() => {
     const view = editorRef.current;
-    if (!view || !line) return;
+    if (!view || !line || (tab && positions.has(tab))) return;
     const targetLine = view.state.doc.line(Math.min(Math.max(1, line), view.state.doc.lines));
     const offset = Math.min(Math.max(0, (column ?? 1) - 1), targetLine.length);
     const position = targetLine.from + offset;
@@ -132,7 +143,7 @@ export function CodeEditor({
       effects: EditorView.scrollIntoView(position, { y: "center" }),
     });
     view.focus();
-  }, [line, column]);
+  }, [line, column, tab]);
 
   return <div ref={parentRef} className="code-editor" />;
 }

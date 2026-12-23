@@ -72,6 +72,7 @@ test("independent read, decision, saved and snoozed states survive reload withou
     [second.key, key],
   );
   assert.equal(list.resume?.key, key);
+  assert.doesNotMatch(list.resume!.title, / · #\d+$/);
   assert.equal(list.later.length, 1);
   assert.equal(inbox(index, next.snapshot(), Date.now() + 3600001).due.length, 3);
   assert.ok(!JSON.stringify([...map]).includes("Private"));
@@ -82,7 +83,10 @@ test("independent read, decision, saved and snoozed states survive reload withou
   assert.equal(inbox(fresh, next.snapshot(), Date.now()).due.length, 2);
   await next.change("done", key);
   await next.change("clear", key);
-  assert.equal(inbox(resolved, next.snapshot(), Date.now()).resume?.key, "#session-sess_b/3");
+  const fallback = inbox(resolved, next.snapshot(), Date.now());
+  assert.equal(fallback.resume?.key, "#session-sess_b/3");
+  assert.doesNotMatch(fallback.resume!.title, /sess_b/);
+  assert.equal(inbox(resolved, next.snapshot(), Date.now(), id => id === "sess_b" ? "Release" : undefined).resume?.title, "Release");
   assert.equal(inbox(resolved, next.snapshot(), Date.now()).due.length, 0);
 });
 test("references keep suffixes and distinguish historical text from navigable targets", () => {
@@ -127,19 +131,6 @@ test("only explicit dispatch failures offer isolated retry drafts", () => {
     dispatchIssues([fail]).map((e) => e.key),
     ["0"],
   );
-});
-
-import { resumeText } from "../shared/attention";
-test("resume shows the user's own preceding words only for a visible target", () => {
-  const reply = {
-    ...row,
-    sequence: 5,
-    type: "assistant_message" as const,
-    content: [{ type: "text" as const, text: "ok" }],
-  };
-  const later = { ...row, sequence: 6, command: { text: "different goal" } };
-  assert.equal(resumeText([row, reply, later], 5), "original");
-  assert.equal(resumeText([row, later], 5), "");
 });
 
 test("two windows preserve bookmarks, decisions and positions across stale snapshots", async () => {

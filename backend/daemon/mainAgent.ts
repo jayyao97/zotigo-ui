@@ -19,6 +19,13 @@ export async function openMainAgent(): Promise<string> {
   return expectString(data.session_id, "main session");
 }
 
+export async function decideTask(input: unknown): Promise<void> {
+  const { task_id, task_version, action } = expectRecord(input, "task decision");
+  if (typeof task_id !== "string" || !Number.isSafeInteger(task_version) ||
+      !["complete", "close", "reopen"].includes(String(action))) throw new Error("Invalid task decision");
+  await requestJSON("/main-agent/task", jsonRequest("POST", { task_id, task_version, action }));
+}
+
 export async function mainOverview(query?: unknown): Promise<MainOverview> {
   if (query == null) return parseMainOverview(await requestJSON("/main-agent"));
   const input = expectRecord(query, "date range");

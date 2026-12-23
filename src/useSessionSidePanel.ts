@@ -3,13 +3,13 @@ import { emptySidePanelTabs, type SidePanelTabsState } from "../shared/sidePanel
 
 interface SessionSidePanel {
   tabs: SidePanelTabsState;
-  open: boolean;
+  treeVisible: boolean;
   expanded: boolean;
   directory: { path: string; sessionId?: string } | null;
 }
 
 export type SessionSidePanels = Record<string, SessionSidePanel>;
-const emptyPanel: SessionSidePanel = { tabs: emptySidePanelTabs, open: false, expanded: false, directory: null };
+const emptyPanel: SessionSidePanel = { tabs: emptySidePanelTabs, treeVisible: false, expanded: false, directory: null };
 
 export function useSessionSidePanel(key: string, initial: SessionSidePanels = {}) {
   const [panels, setPanels] = useState(initial);
@@ -24,7 +24,6 @@ export function useSessionSidePanel(key: string, initial: SessionSidePanels = {}
       const value = typeof action === "function" ? action(previous[field]) : action;
       const next = { ...previous, [field]: value };
       if (field === "tabs" && previous.tabs.tabs.length > 0 && next.tabs.tabs.length === 0) {
-        next.open = false;
         next.expanded = false;
       }
       return { ...current, [key]: next };
@@ -34,11 +33,12 @@ export function useSessionSidePanel(key: string, initial: SessionSidePanels = {}
   return {
     panels,
     sidePanelTabs: panel.tabs,
-    sidePanelOpen: panel.open,
+    sidePanelOpen: panel.tabs.tabs.length > 0,
     sidePanelExpanded: panel.expanded,
+    treeVisible: panel.treeVisible,
+    setTreeVisible: (action: SetStateAction<boolean>) => update("treeVisible", action),
     directoryLocation: panel.directory,
     setSidePanelTabs: (action: SetStateAction<SidePanelTabsState>) => update("tabs", action),
-    setSidePanelOpen: (action: SetStateAction<boolean>) => update("open", action),
     setSidePanelExpanded: (action: SetStateAction<boolean>) => update("expanded", action),
     setDirectoryLocation: (action: SetStateAction<SessionSidePanel["directory"]>) => update("directory", action),
     fileOpenInOtherSession: (path: string) => Object.entries(panelsRef.current).some(([id, state]) =>

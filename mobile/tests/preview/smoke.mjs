@@ -123,9 +123,20 @@ try {
   await wait(`__ZOTIGO_PREVIEW__.snapshot('home').main.initial_approval_policy === 'auto'`);
   const summaries = `document.querySelector('[aria-label="Update session summaries automatically"]')`;
   const reminders = `document.querySelector('[aria-label="Highlight important updates in chat"]')`;
-  await wait(`!${summaries}.disabled`);
+  const tracking = `document.querySelector('[aria-label="Track tasks from conversations"]')`;
+  await wait(`!${summaries}.disabled && ${tracking}?.disabled && !${tracking}.checked`);
   await evaluate(`${summaries}.click()`);
   await wait(`${summaries}.checked && !${summaries}.disabled && ${reminders}.disabled`);
+  await wait(`!${tracking}.disabled`);
+  await evaluate(`${tracking}.click()`);
+  await wait(`${tracking}.checked && !${tracking}.disabled && !${reminders}.checked`);
+  await evaluate(`${tracking}.scrollIntoView({block:"center"})`);
+  await shot('main-conversation-tracking');
+  await evaluate(`${summaries}.click()`);
+  await wait(`!${tracking}.checked && ${tracking}.disabled && !${summaries}.disabled`);
+  checks.push('Conversation tracking requires summaries, works without reminders and turns off with summaries');
+  await evaluate(`${summaries}.click()`);
+  await wait(`${summaries}.checked && !${tracking}.checked`);
   await bodyIncludes('Open the main conversation once');
   checks.push('First enable waits for access confirmation and honors Auto instead of the preselected Full access');
   await call('Page.navigate', { url: address });
@@ -134,18 +145,16 @@ try {
   // The remembered host advertises Main Agent. Compact screens keep Home under chat.
   await bodyIncludes('The iPad split view needs one more check');
   await bodyIncludes('The iPad split view passed the navigation checks.'); await shot('main-start-phone');
-  await click('Overview'); await bodyIncludes('Review release notes');
-  await click('In an hour');
-  await evaluate("[...document.querySelectorAll('[role=tab]')].find(x=>x.textContent.includes('Later')).click()");
-  await click('Bring back');
-  await evaluate(`window.workDialog = document.querySelector('[role="dialog"]'); true`);
-  await evaluate("[...document.querySelectorAll('[role=tab]')].find(x=>x.textContent.includes('Unread')).click()");
-  await click('Check iPad navigation', '[role="dialog"]');
-  await bodyIncludes('The selected conversation and draft survived both rotations.');
-  await click('Back', '[role="dialog"]');
-  assert.equal(await evaluate('window.workDialog?.isConnected'), true, 'Overview retains its sheet on return');
-  await click('Close sheet'); await delay(400);
-  checks.push('Snooze and restore an outstanding request from the overview');
+  await bodyIncludes('Submitted');
+  assert.equal(await evaluate("document.body.innerText.includes('Long assignment instruction')"), false);
+  checks.push('Dispatch links keep submission status and omit long instructions');
+  assert.equal(await evaluate("!!document.querySelector('[aria-label=Overview]')"), false);
+  await click('Attach'); await bodyIncludes('Multiple assignments');
+  await shot('main-assignments');
+  await click('Multiple assignments');
+  await wait(`document.querySelector('[aria-label="Message"]')?.value.includes('Handle these independent items')`);
+  await input('Message', '');
+  checks.push('Main Agent keeps batch dispatch in the composer menu and inserts an editable draft');
   for (const title of ['Verify release build', 'Check iPad navigation']) {
     for (const action of ['Open session', 'View original', 'View task']) {
       await wait(`${visibleButtons}.some(e => e.getAttribute('aria-label') === '${action} · ${title}')`);
@@ -335,13 +344,25 @@ try {
   checks.push('Main Agent shows the pending handoff after navigation and refreshes its current model');
   checks.push('Main Agent keeps board details across session navigation and switches usage days');
   await click('Activity view'); await bodyIncludes('Unread'); await bodyIncludes('Search all sessions');
+  const selectActivity = name => evaluate(`[...document.querySelectorAll('[role=tab]')].find(x=>x.textContent.includes('${name}')).click()`);
+  await selectActivity('To do'); await bodyIncludes('Review release notes');
+  await click('In an hour'); await selectActivity('Later');
+  await click('Bring back'); await selectActivity('Recent');
+  checks.push('Snooze and restore an outstanding request in Activity');
   await wait(`!document.body.innerText.includes('Fix keyboard safe-area handling · 4')`, 'unpinned Channel hidden by default');
   await click('Channel sessions in activity view'); await click('All sessions');
   await bodyIncludes('Fix keyboard safe-area handling · 4');
   assert.equal(await evaluate(`document.body.innerText.includes("Main Agent")`), false,
     'the active main conversation stays out of Activity');
   checks.push('Activity omits the dedicated Main Agent session even with all channels shown');
+  await bodyIncludes("Pick up where you left off");
   await shot('01-activity');
+  await evaluate(`${visibleButtons}.find(e => e.textContent.includes('Pick up where you left off')).click()`);
+  await bodyIncludes('The selected conversation and draft survived both rotations.');
+  await click('Close sheet'); await delay(400);
+  await click('Clear position');
+  await wait(`!document.querySelector('[aria-label="Clear position"]')`);
+  checks.push('Recent opens a saved reading position and lets the user clear it');
   await click('Channel sessions in activity view'); await click('Pinned only');
   await bodyIncludes('Implement persistent drafts');
   await click('Implement persistent drafts');

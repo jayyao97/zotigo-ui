@@ -1,5 +1,5 @@
 import { readArchives, restorePath, type ArchivePage } from "../shared/archives";
-import { attention, openMainAgent, mainOverview, mainSettings } from "./daemon/mainAgent";
+import { attention, openMainAgent, decideTask, mainOverview, mainSettings } from "./daemon/mainAgent";
 import { requestJSON } from "./daemon/http";
 import { setCatalogSelection } from "./preferencesStore";
 import { queryCatalogSessions, getUsageActivity } from "./zotigod";
@@ -210,6 +210,7 @@ addWorkspaceSourceToCatalog,
   handle("daemon:get-config", () => getDaemonConfig());
   handle("main-agent:settings", mainSettings);
   handle("main-agent:open", openMainAgent);
+  handle("main-agent:decision", decideTask);
   handle("main-agent:overview", mainOverview);
   handle("sessions:attention", attention);
   handle("daemon:get-features", () => daemonFeatures().then((features) => [...features]));

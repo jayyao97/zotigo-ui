@@ -7,9 +7,10 @@ const FileEditorTab = lazy(() => import("../FileEditorTab").then((module) => ({ 
 const FileVideoTab = lazy(() => import("../FileVideoTab").then((module) => ({ default: module.FileVideoTab })));
 const FileImageTab = lazy(() => import("../FileImageTab").then((module) => ({ default: module.FileImageTab })));
 
-export function OpenWorkspaceFileTab({ active, state, line, column, onDraftChange, onModeChange, onSave, onRefresh }: {
+export function OpenWorkspaceFileTab({ active, tab, state, line, column, onDraftChange, onModeChange, onSave, onRefresh }: {
   onRefresh: () => void;
   active: boolean;
+  tab: object;
   state: OpenFileState;
   line?: number;
   column?: number;
@@ -21,6 +22,7 @@ export function OpenWorkspaceFileTab({ active, state, line, column, onDraftChang
   if (state.kind === "video") return <FileVideoTab active={active} file={state.file} workspaceRoot={state.workspaceRoot} onRefresh={onRefresh} refreshError={state.refreshError} />;
   if (state.kind === "image") return <FileImageTab file={state.file} workspaceRoot={state.workspaceRoot} onRefresh={onRefresh} refreshError={state.refreshError} />;
   return <FileEditorTab
+    tab={tab}
     sessionId={state.sessionId}
     file={state.file}
     draft={state.draft}

@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { ClientApi } from "../../shared/clientTypes";
 import { t } from "../../shared/i18n/index";
 import {
+  dispatchLabel,
   dispatchRows,
   mainReport,
   relatedFilters,
@@ -101,9 +102,9 @@ export function WorkMessage({
           <button onClick={() => marker?.retry(issue.key)}>{t("desk.retry")}</button>
         </div>
       ))}
-      {rows.map((row) => (
+      {rows.map((row, index) => (
         <div className="work-actions" key={row.command}>
-          <WorkButton to={{ session: row.session }} label={row.title} />
+          <WorkButton to={{ session: row.session }} label={dispatchLabel(index, rows.length)} />
           <span>{t(`work.${row.status}`)}</span>
           {row.task && <WorkButton to={{ task: row.task, version: row.version }} />}
         </div>

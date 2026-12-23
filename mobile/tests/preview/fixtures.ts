@@ -549,7 +549,12 @@ function makeHost(work: boolean): HostState {
     assistant.items = [
       display(1, "user_message", { content: [{ type: "text", text: "What is left for this release?" }] }),
       display(2, "turn_started", { turn: { id: "release" } }),
-      display(3, "assistant_message", { content: [{ type: "text", text: "The [iPad split view](#session-sess_release) needs one more check. I’ll track the test log and follow up when it arrives." }] }),
+      display(3, "assistant_message", { content: [
+        { type: "tool_result", tool_result: { tool_name: "send_session_message", json: {
+          session_id: "sess_release", command_id: "dispatch-1", status: "accepted",
+          task_id: "task_release", task_version: 1, title: "Long assignment instruction ".repeat(10),
+        } } },
+        { type: "text", text: "The [iPad split view](#session-sess_release) needs one more check. I’ll track the test log and follow up when it arrives." }] }),
       display(4, "turn_completed", { turn: { id: "release" } }),
       display(5, "assistant_message", { id: "main_report_build", report:{kind:"task",title:"Verify release build",task_id:"task_build",version:1,sources:[{session:"sess_release",sequence:1}]}, content: [{ type: "text", text: "The release build is ready." }] }),
       display(6, "assistant_message", { id: "main_report_preview", report:{kind:"task",title:"Check iPad navigation",task_id:"task_release",version:1,sources:[{session:"sess_release",sequence:2}]}, content: [{ type: "text", text: "The iPad split view passed the navigation checks." }] }),
@@ -558,7 +563,7 @@ function makeHost(work: boolean): HostState {
   return {
     main: { enabled: !work, initial_profile: "", current_profile: "balanced", review_enabled: false, default_dispatch_notify: true, task_followup_review: true,
       runtime_selection: true, runtime_handoff_choice: true, current_runtime: { agent: "zotigo", profile: "balanced" },
-      review_profile: "", context_enabled: false, context_profile: "", inbox_supported: true, inbox_enabled: false },
+      review_profile: "", context_enabled: false, tracking_enabled: false, context_profile: "", inbox_supported: true, inbox_enabled: false },
     fault: "none",
     pins: [],
     projects,
@@ -847,7 +852,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
         if (body.enabled) host.main.choose_initial_approval = false;
       }
       if (!host.main.enabled) host.main.review_enabled = host.main.context_enabled = false;
-      if (!host.main.context_enabled) host.main.inbox_enabled = false;
+      if (!host.main.context_enabled) host.main.tracking_enabled = host.main.inbox_enabled = false;
     }
     return envelope(host.main);
   }

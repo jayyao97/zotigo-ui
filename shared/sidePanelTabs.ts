@@ -1,4 +1,6 @@
 export type SidePanelTab =
+  | { id: "home"; kind: "home" }
+  | { id: "browser"; kind: "browser" }
   | { id: "notifications"; kind: "notifications"; triggerId?: string }
   | { id: "subagents"; kind: "subagents" }
   | { id: `subagent:${string}`; kind: "subagent"; runId: string; round?: number }
@@ -12,6 +14,9 @@ export interface SidePanelTabsState {
 export const emptySidePanelTabs: SidePanelTabsState = { tabs: [], activeTabId: null };
 
 export function openSidePanelTab(state: SidePanelTabsState, tab: SidePanelTab): SidePanelTabsState {
+  // Choosing a tool consumes the launcher. Selecting an existing tab
+  // directly is handled by changing activeTabId without opening a tool.
+  if (state.activeTabId === "home" && tab.kind !== "home") state = closeSidePanelTab(state, "home");
   const existingIndex = state.tabs.findIndex((candidate) => candidate.id === tab.id);
   const tabs = existingIndex === -1
     ? [...state.tabs, tab]

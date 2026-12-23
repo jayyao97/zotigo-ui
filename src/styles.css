@@ -1,3 +1,4 @@
+@import "./taskPanel.css";
 @import "./mainTasks.css";
 @import "./conversation/workLinks.css";
 @import "./archives.css";
@@ -316,7 +317,7 @@ p {
 
 .app-frame {
   --sidebar-width: clamp(240px, var(--preferred-sidebar-width, 320px), min(480px, calc(100vw - 420px)));
-  --panel-motion-duration: 240ms;
+  --panel-motion-duration: 200ms;
   --panel-motion-easing: ease-in-out;
   --resolved-side-panel-width: clamp(360px, var(--side-panel-width, 520px), calc(100vw - var(--sidebar-width) - 420px));
   display: grid;
@@ -4632,8 +4633,7 @@ label.managed-repository-row:hover { background: rgb(255 255 255 / 0.025); }
 .subagent-panel-tab:hover,
 .subagent-panel-tab:has(button:focus-visible) { background: rgb(255 255 255 / 0.09); }
 
-/* The tab owns the hover surface, including its separate close control. */
-.subagent-panel-tab > button:hover:not(:disabled) { background: transparent; }
+.subagent-panel-tab > .subagent-panel-tab-select:hover:not(:disabled) { background: transparent; }
 
 .subagent-panel-tab-select {
   display: inline-flex;
@@ -4667,7 +4667,33 @@ label.managed-repository-row:hover { background: rgb(255 255 255 / 0.025); }
   padding: 0;
 }
 
-.subagent-panel-tab-close:hover { color: var(--text); }
+.subagent-panel-tab > .subagent-panel-tab-close {
+  position: relative;
+  flex: 0 0 24px;
+  min-height: 24px;
+  margin-right: 2px;
+  border-radius: 50%;
+}
+.subagent-panel-tab > .subagent-panel-tab-close:is(:hover,:focus-visible):not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+.subagent-panel-tab-close:is(:hover,:focus-visible)::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 20px;
+  height: 20px;
+  transform: translate(-50%, -50%);
+  background: currentColor;
+  opacity: .105;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.subagent-panel-tab-close:active::before { opacity: .18; }
+.workspace-panel-actions > .icon-button { border-radius: 50%; }
+.subagent-panel-tab-select { min-height: 28px; }
+.subagent-panel-tab-select > svg.lucide-list-checks, .subagent-panel-tab-select > svg:is(.lucide-folder-open,.lucide-plus) { color: inherit; }
 
 .subagent-overview {
   min-height: 0;
@@ -5224,7 +5250,7 @@ label.managed-repository-row:hover { background: rgb(255 255 255 / 0.025); }
 .host-settings .host-delete-action { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); background: color-mix(in srgb, var(--red) 12%, var(--surface)); }
 .host-error { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 100; background: var(--surface-row); padding: 12px 16px; border: 1px solid var(--border-heavy); border-radius: 10px; display: flex; gap: 16px; }
 
-.host-menu .brand-button { max-width: min(190px, 100%); }
+.host-menu .brand-button { max-width: min(128px, 100%); }
 .host-menu .brand-button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .settings-page {
@@ -5642,6 +5668,10 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
 .workspace-panel-tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .workspace-panel-tabs::-webkit-scrollbar { display: none; }
 .subagent-panel-tabbar > .icon-button { flex-shrink: 0; }
+.subagent-panel-tabbar .panel-new-tab { border-radius: 50%; width: 28px; height: 28px; min-height: 28px; padding: 0; display: grid; place-items: center; -webkit-app-region: no-drag; }
+.workspace-panel-tabs .subagent-panel-tab { flex: 0 1 auto; min-width: 92px; max-width: 220px; }
+.workspace-panel-tabs .subagent-panel-tab.active { color: var(--text); background: var(--surface-row); }
+.workspace-panel-tabs button:focus-visible, .panel-new-tab:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 
 .markdown-image-status { color: var(--text-muted); font-size: 12px; }
 
@@ -5844,7 +5874,7 @@ html[data-platform="web"] .web-login form { margin-block: auto; }
   .mobile-file-navigation { display: flex; flex-shrink: 0; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
   .mobile-file-navigation > button { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--text); }
   .mobile-file-navigation .file-path { font-size: 14px; color: var(--text); }
-  .file-tabbar { display: none; }
+  .file-tabbar .panel-close-button { display: none; }
   .workspace-panel-content .file-editor-header > .file-path { display: none; }
   .file-editor-header .file-editor-icon-button { min-width: 44px; min-height: 44px; }
 }
@@ -6025,12 +6055,12 @@ html[data-platform="web"] .web-login form { margin-block: auto; }
 .interaction-summary[open] .interaction-summary-chevron { transform: rotate(90deg); }
 
 /* The tools page uses the same quiet surfaces as open-file tabs. */
-.workspace-panel-home { width: 100%; max-width: 860px; margin: 0 auto; padding: clamp(20px, 4vw, 48px); overflow-y: auto; }
+.workspace-panel-home { width: 100%; max-width: 640px; margin: auto; padding: 24px 18px; overflow-y: auto; }
 .workspace-panel-home section + section { margin-top: 36px; }
 .workspace-panel-home h2 { margin: 0 0 14px; font-size: 13px; font-weight: 500; color: var(--text-muted); }
-.workspace-tool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 8px; }
-.workspace-tool-grid > button { display: flex; align-items: center; gap: 10px; padding: 13px 14px; border: 0; border-radius: var(--radius-lg); background: var(--surface); text-align: left; font-size: 13px; }
-.workspace-tool-grid > button:hover { background: var(--surface-row); }
+.workspace-tool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr)); gap: 8px; }
+.workspace-tool-grid > button { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; overflow-wrap: anywhere; border: 0; border-radius: var(--radius-lg); background: var(--surface); text-align: left; font-size: 13px; }
+.workspace-tool-grid > button:is(:hover,:focus-visible) { background: var(--surface-row); }
 .workspace-panel-home svg { flex-shrink: 0; color: var(--text-muted); }
 .workspace-open-files { display: grid; gap: 4px; }
 .workspace-open-files > button { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px; border: 0; border-radius: var(--radius-lg); background: transparent; text-align: left; }

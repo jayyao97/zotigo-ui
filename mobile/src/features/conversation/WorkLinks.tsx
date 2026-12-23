@@ -9,6 +9,7 @@ import { t } from "@zotigo/shared/i18n/index";
 import {
   mainReport,
   reportTime,
+  dispatchLabel,
   relatedFilters,
   relatedPage,
   relatedQuery,
@@ -107,10 +108,10 @@ export function ReportLinks({ item, id, show }: { item: DisplayItem; id: string;
 export function DispatchLinks({ rows, show }: { rows: Dispatch[]; show: Show }) {
   return (
     <View>
-      {rows.map((row) => (
+      {rows.map((row, index) => (
         <ListRow
           key={row.command}
-          title={row.title || t("work.open")}
+          title={dispatchLabel(index, rows.length)}
           subtitle={t(`work.${row.status}`)}
           onPress={() => show({ session: row.session })}
           accessory={

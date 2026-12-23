@@ -1,3 +1,4 @@
+import { DecisionControls, useDecisions } from "./TaskPanel";
 import { anchor, mentionTokens } from "../shared/attention";
 import { workLink } from "../shared/workLinks";
 import { Check, Quote, Archive, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleAlert, CircleDashed, Columns3, Inbox, ListFilter } from "lucide-react";
@@ -5,7 +6,7 @@ import { WorkButton } from "./conversation/WorkLinks";
 import { useEffect, useRef, useState } from "react";
 import type { ClientApi } from "../shared/clientTypes";
 import { getLocale, t } from "../shared/i18n/index";
-import { boardColumns, mainQuery, mainUsageRows, taskCards, taskHighlight, taskStatusKey, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
+import { boardColumns, mainQuery, mainUsageRows, taskCards, taskHighlight, taskLabelKey, taskStatusKey, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
 import { formatLongDate, systemTimeZone, todayIn } from "../shared/usageModel";
 import { MainDate, useMainDate } from "./MainDate";
 
@@ -42,11 +43,11 @@ function Receipt({ item, onOpen, hideTitle }: { item: MainEvent; onOpen: Open; h
   const target = item.target;
   return <div className="task-receipt">
     {!hideTitle && (target ? <button type="button" onClick={() => onOpen(target)}>{item.title}<ArrowUpRight size={14} aria-hidden /></button> : <strong>{item.title}</strong>)}
-    {item.followup ? <small><time dateTime={item.followup.finished}>
+    {item.conversation ? <small>{t(taskStatusKey(item))}</small> : item.followup ? <small><time dateTime={item.followup.finished}>
       {t("main.followup", { time: new Date(item.followup.finished).toLocaleString(getLocale()) })}
     </time></small> : <small>{t(`main.state.${item.state}`)}{item.activity && " · " + t(`main.activity.${item.activity}`)}</small>}
     {!item.followup && item.outcome && item.outcome !== "turn_completed" && <small>{t(item.outcome === "turn_failed" ? "main.executionFailed" : "main.executionInterrupted")}</small>}
-    {item.verdict && <small>{t(`main.verdict.${item.verdict}`)}</small>}
+    {!item.conversation && item.verdict && <small>{t(`main.verdict.${item.verdict}`)}</small>}
     {item.summary && <p>{item.summary}</p>}
     {item.followup && <><small>{t("main.followupEvidence")}</small><p>{item.followup.evidence}</p></>}
     {item.state === "recorded" && item.error === "policy" ? <p>{t("main.policyRecorded")}</p>
@@ -114,14 +115,13 @@ const columnIcons = { progress: CircleDashed, attention: CircleAlert, results: I
 
 type ReferenceTask = (id: string, title: string) => void;
 
-function Task({ card, client, onOpen, byDate, onReference, referenced }: { onReference?: ReferenceTask; referenced: boolean; card: TaskCard; client: BoardClient; onOpen: Open; byDate: boolean }) {
+function Task({ card, decisions, client, onOpen, byDate, onReference, referenced }: { decisions?: ReturnType<typeof useDecisions>; onReference?: ReferenceTask; referenced: boolean; card: TaskCard; client: BoardClient; onOpen: Open; byDate: boolean }) {
   const [history, setHistory] = useState(false);
   const created = new Date(card.created);
   const v = card.current;
   const item = taskHighlight(card);
-  const title = v?.goal || item?.title;
-  const status = !item ? t(v?.state === "active" ? "main.awaiting" : v?.state === "closed" ? "main.closedTask" : "main.state.cancelled")
-    : t(taskStatusKey(item));
+  const title = v?.title || v?.goal || item?.title;
+  const status = t(taskLabelKey(card));
   const preview = item?.summary || (v?.acceptance ? t("main.criteria") + " · " + v.acceptance : "");
   const target = card.events.length === 1 ? item?.target : undefined;
   const Icon = columnIcons[card.column];
@@ -143,6 +143,8 @@ function Task({ card, client, onOpen, byDate, onReference, referenced }: { onRef
         </span>
         {preview && <span className="task-preview">{preview}</span>}
       </summary>
+      {v?.title && v.title !== v.goal && <p>{v.goal}</p>}
+      {decisions && <DecisionControls card={card} busy={decisions.busy} decide={action => void decisions.decide(card, action)}/>}
       {v && <small>{t("main.version", { version: v.version })}</small>}
       {v?.acceptance && <p>{t("main.criteria")} · {v.acceptance}</p>}
       {card.events.map(event => <Receipt key={event.id} item={event} onOpen={onOpen} hideTitle={card.events.length === 1 && event.title === title} />)}
@@ -168,10 +170,11 @@ function Task({ card, client, onOpen, byDate, onReference, referenced }: { onRef
 export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
   draft?: string;
   onReference?: ReferenceTask;
-  client: Pick<ClientApi, "mainOverview">;
+  client: BoardClient & Partial<Pick<ClientApi, "decideTask">>;
   active: boolean;
   onOpen: (id: string) => Promise<void>;
 }) {
+  const decisions = useDecisions(client);
   const date = useMainDate();
   const [days, setDays] = useState(7);
   const [alerts, setAlerts] = useState(false);
@@ -179,7 +182,7 @@ export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
   const [openError, setOpenError] = useState("");
-  const [result, setResult] = useState<{ key: string; events: TaskCard[] }>();
+  const [result, setResult] = useState<{ key: string; editable: boolean; events: TaskCard[] }>();
   const { day } = date;
   const key = alerts ? "attention" : day + "/" + days;
   const events = result?.key === key ? result.events : undefined;
@@ -192,7 +195,7 @@ export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
         if (!document.hidden) {
           const range = alerts ? undefined : mainQuery("board", day, days);
           const next = await client.mainOverview(range ?? { view: "attention" });
-          if (live) { setResult({ key, events: taskCards(next, range) }); setError(""); }
+          if (live) { setResult({ key, editable: !!next.taskActions, events: taskCards(next, range) }); setError(""); }
         }
       } catch (err) {
         if (live) setError(String(err));
@@ -203,7 +206,7 @@ export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
     setOpenError("");
     void poll();
     return () => { live = false; window.clearTimeout(timer); };
-  }, [active, client, day, days, key, alerts]);
+  }, [active, client, day, days, key, alerts, decisions.revision]);
 
   const referenced = new Set(mentionTokens(draft).map(token => token.href));
   const statusFilter = alerts ? "attention" : filter;
@@ -256,6 +259,7 @@ export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
       <MainDate {...date} />
       <button type="button" className="main-today" onClick={() => date.select(date.today)}>{t("main.today")}</button>
     </div>}
+    {decisions.error && <p role="alert">{decisions.error}</p>}
     {(error || openError) && <p role="alert">{error || openError}</p>}
     {!events && !error && <p className="usage-muted">{t("usage.loading")}</p>}
     {events && !error && !visible.length && <p className="board-empty" role="status">{t(alerts ? "main.noAlerts" : "main.noMatches")}</p>}
@@ -266,7 +270,7 @@ export function MainTasks({ client, active, onOpen, draft = "", onReference }: {
         return <section key={group} data-column={byDate ? undefined : column}>
           <h2><Icon size={19} aria-hidden />{byDate ? formatLongDate(group, getLocale()) : t(`main.group.${column}`)} <span>{items.length}</span></h2>
           <div>
-            {items.map(item => <Task key={item.id} byDate={byDate} client={client} card={item}
+            {items.map(item => <Task key={item.id} decisions={result?.editable && !error && client.decideTask ? decisions : undefined} byDate={byDate} client={client} card={item}
               onReference={onReference} referenced={referenced.has(anchor({ task: item.id }))}
               onOpen={id => void onOpen(id).catch(err => setOpenError(String(err)))} />)}
             {!items.length && <p>{t("main.noItems")}</p>}

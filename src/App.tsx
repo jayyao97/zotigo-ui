@@ -1,5 +1,6 @@
-import {useDesk,ActivityDesk,Overview,Mentions,Marker} from "./conversation/Attention";
-import {appendTaskMention,anchor,isText,lastPoint,retryDraft,incoming,type Filter} from "../shared/attention";
+import {useDesk,ActivityDesk,Mentions,Marker} from "./conversation/Attention";
+import { TaskPanel } from "./TaskPanel";
+import {appendWorkMention,mentionTokens,appendTaskMention,anchor,isText,lastPoint,retryDraft,incoming,type Filter} from "../shared/attention";
 import { WorkNavigation, WorkPreview, RelatedTasks } from "./conversation/WorkLinks";
 import { workLink, taskRefreshSequence, type WorkLink } from "../shared/workLinks";
 import { useMainLaunch } from "./app/mainLaunch";
@@ -16,7 +17,7 @@ import { loadSessionIntoState, mergeSessionPage, mergeCatalogStructure } from ".
 import { discardUsageCache } from "./usage/useUsageData";
 import { observeLongTasks, traceInteraction, traceNextPaint } from "./performanceDiagnostics";
 import { runtimeSwitches, mainSessionId } from "../shared/runtimeSwitches";
-import { CalendarClock, LayoutGrid } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import { RuntimeHandoffDialog, RuntimeHandoffStatus, type SwitchRequest } from "./RuntimeHandoff";
 import { WorkspacePanelHome } from "./WorkspacePanelHome";
 import { PendingInteractionNotice } from "./conversation/PendingInteractionNotice";
@@ -56,6 +57,7 @@ import { useSavedModelFavorites, type ModelFavorite } from "./modelFavorites";
 import { WorkspaceSessionList } from "./WorkspaceSessionList";
 import { SidebarCollapse } from "./SidebarCollapse";
 import { MarkdownImageContext } from "./MarkdownImage";
+import { usePanelNavigation } from "./usePanelNavigation";
 import { useSessionSidePanel, type SessionSidePanels } from "./useSessionSidePanel";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { HostMenu } from "./HostShell";
@@ -500,15 +502,16 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   } = useConversationTitleEditing({ conversations: desktopState.conversations, client, applyDesktopState, setMessage });
   const { renameDialogProject, renameDialogProjectNameDraft, setRenameDialogProjectNameDraft, isSavingProjectName, openRenameProjectDialog, closeRenameProjectDialog, submitRenameProjectDialog } = useRenameProjectDialog({ projects: desktopState.projects, client, applyDesktopState, setMessage, setProjectMenuId });
   const { renameDialogWorkspace, renameDialogWorkspaceTitleDraft, setRenameDialogWorkspaceTitleDraft, isSavingWorkspaceTitle, openRenameWorkspaceDialog, closeRenameWorkspaceDialog, submitRenameWorkspaceDialog } = useRenameWorkspaceDialog({ workspaces: desktopState.workspaces, client, applyDesktopState, setMessage, setWorkspaceMenuId });
-  const { panels: sessionSidePanels, sidePanelTabs, setSidePanelTabs, sidePanelOpen, setSidePanelOpen,
-    sidePanelExpanded, setSidePanelExpanded, directoryLocation, setDirectoryLocation, fileOpenInOtherSession,
-  } = useSessionSidePanel(desktopState.selectedConversationId ?? "new", restoredHostState?.sessionSidePanels);
+  const panelKey = (channelsOpen ? "channel:" : "") + (desktopState.selectedConversationId ?? "new");
+  const { panels: sessionSidePanels, sidePanelTabs, setSidePanelTabs, sidePanelOpen: hasLocalTabs, treeVisible, setTreeVisible,
+    sidePanelExpanded: toolsExpanded, setSidePanelExpanded, directoryLocation, setDirectoryLocation, fileOpenInOtherSession,
+  } = useSessionSidePanel(panelKey, restoredHostState?.sessionSidePanels);
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth);
   const [isSidebarResizing, setIsSidebarResizing] = useState(false);
   const [sidePanelWidth, setSidePanelWidth] = useState(defaultSidePanelWidth);
   const [isSidePanelResizing, setIsSidePanelResizing] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [treeVisible, setTreeVisible] = useState(false);
+
   const fileOpenRequest = useRef(0);
   const [fileOpening, setFileOpening] = useState(false);
   const [openFiles, setOpenFiles] = useState<Record<string, OpenFileState>>(() => normalizeHostFilesForRestore(restoredHostState?.openFiles ?? {}));
@@ -656,6 +659,10 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const frame = appFrameRef.current;
     const sidebar = frame?.querySelector<HTMLElement>(".sidebar");
     if (!frame || !sidebar) return;
+    try {
+      const saved = Number(sessionStorage.getItem("zotigo:panel-ratio"));
+      if (saved > 0 && saved < 1) sidePanelRatioRef.current = saved;
+    } catch { /* Keep the default split. */ }
     const resizeSidePanel = () => {
       const availableWidth = frame.getBoundingClientRect().width - sidebar.getBoundingClientRect().width;
       setSidePanelWidth(sidePanelWidthForRatio(sidePanelRatioRef.current, availableWidth));
@@ -779,6 +786,31 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         : null,
     [desktopState.bindings, selectedConversation],
   );
+  const tasksAvailable = !!mainEnabled && !channelsOpen;
+  const { sidePanelOpen, taskTab, tasksShown, selectLocal, selectTasks, closeTasks, setHidden: hidePanel } =
+    usePanelNavigation(clientScope, panelKey, tasksAvailable, hasLocalTabs);
+  const [taskExpanded, expandTasks] = useState(false);
+  const sidePanelExpanded = sidePanelOpen && (tasksShown ? taskExpanded : toolsExpanded);
+  function cancelPanelLoad() {
+    fileOpenRequest.current++;
+    setFileOpening(false);
+  }
+  function togglePanel() {
+    cancelPanelLoad();
+    if (!sidePanelOpen && !taskTab && !sidePanelTabs.tabs.length) showPanelTab({ id: "home", kind: "home" });
+    else hidePanel(sidePanelOpen);
+    setDetailsOpen(false);
+  }
+  function showTasks() {
+    cancelPanelLoad();
+    selectTasks();
+    setDetailsOpen(false);
+  }
+  function selectTools() {
+    cancelPanelLoad();
+    selectLocal();
+    setDetailsOpen(false);
+  }
   const isMainSession = selectedBinding?.daemon_session_id === mainSessionId;
   useEffect(() => {
     if (mainEnabled === false && isMainSession && surfaceActive) leaveMain();
@@ -1010,9 +1042,9 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   useEffect(() => { setEditingReferenceId(null); }, [composerDraftKey, surfaceActive]);
   const activeComposerDraft = composerDrafts[composerDraftKey] ?? emptyComposerDraft<ComposerAttachment>();
   const activePrompt = activeComposerDraft.prompt;
-  const desk=useDesk(client,clientScope,surfaceActive && (recentSessionsOpen||mainMode),hasAttention);
+  const desk=useDesk(client,clientScope,surfaceActive && recentSessionsOpen && !channelsOpen && !pageOpen,hasAttention,watchedSessionTitle);
   const [returnTrip, setReturnTrip] = useState<{
-    from: string; to: string; scroll: number; following: boolean; page: typeof mainPage; recent: boolean;
+    from: string; to: string; scroll: number; following: boolean; page: typeof mainPage;
   }>();
   const restoreTrip = useRef<{ id: string; top: number; following: boolean } | null>(null);
   const seenReport=useRef<number|null>(null);
@@ -2053,7 +2085,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   function openConversationContextMenu(event: ReactMouseEvent, conversationId: string) {
     event.preventDefault();
     const menuWidth = 184;
-    const menuHeight = 170;
+    const menuHeight = mainEnabled ? 232 : 200;
     setConversationContextMenu({
       conversationId,
       x: Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8)),
@@ -2139,11 +2171,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
 
   function revealSession(id: string, sourceState = desktopState) {
     setMainPage("chat");
-    showRecentSessions(false);
     closePages();
     setProjectOverviewId(null);
     selectConversation(id, sourceState);
-    setSearchTarget({ kind: "session", id });
+    // Only reveal the row if the project tree is already in use.
+    setSearchTarget(recentSessionsOpen ? null : { kind: "session", id });
   }
 
   // Other surfaces (Usage settings) open sessions that may be outside the loaded pages.
@@ -2183,7 +2215,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     }).catch((error: unknown) => { if (current()) setMessage(errorMessage(error)); });
   }, [openSessionRequest]);
 
-  function openMainAgent() {
+  function openMainAgent(then?: (conversation: string) => void) {
     return navigateToSession(navigationRevision, client, "main", (conversation, state, page) => {
       applyDesktopState(state);
       if (page) mergeLoadedSessions(page.sessions);
@@ -2196,10 +2228,53 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       setProjectOverviewId(null);
       setSearchTarget(null);
       selectConversation(conversation, state);
-      setSidePanelOpen(false);
       setDetailsOpen(false);
       setWebNavigationOpen(false);
+      then?.(conversation);
     }).catch(error => setMessage(errorMessage(error)));
+  }
+
+  function referenceMain(to: WorkLink, title: string, remove = false) {
+    const append = (conversationId: string) => {
+      const key = draftKeyForSelection({conversationId, projectId: null, workspaceId: null});
+      updateComposerDraft(key, draft => {
+        const token = remove && mentionTokens(draft.prompt).find(item => item.href === anchor(to));
+        const prompt = token ? draft.prompt.slice(0,token.from) + draft.prompt.slice(token.to).replace(/^ /,"")
+          : remove ? draft.prompt : appendWorkMention(draft.prompt, to, title);
+        return { ...draft, prompt };
+      });
+      if (taskTab) revealTaskDestination();
+      requestAnimationFrame(() => composerTextareaRef.current?.focus());
+    };
+    if (mainMode && selectedConversation) {
+      selectMainPage("chat");
+      append(selectedConversation.id);
+    } else void openMainAgent(append);
+  }
+
+  function revealTaskDestination() {
+    expandTasks(false);
+    if (document.documentElement.dataset.platform === "web" && window.innerWidth <= 900) hidePanel(true);
+  }
+
+  function openPanelBoard() {
+    function showBoard() {
+      revealTaskDestination();
+      selectMainPage("board");
+    }
+    if (mainMode) showBoard();
+    else void openMainAgent(showBoard);
+  }
+
+  function openPanelSession(id: string) {
+    void navigateToSession(navigationRevision, client, {id, catalog: desktopState}, (conversation, state, page) => {
+      if (page) { applyDesktopState(state); mergeLoadedSessions(page.sessions); }
+      closePages();
+      setProjectOverviewId(null);
+      setMainPage("chat");
+      selectConversation(conversation, state);
+      revealTaskDestination();
+    }).catch(err => toast(errorMessage(err), "error"));
   }
 
   function openScheduled(id?: string) {
@@ -2210,7 +2285,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     setWebNavigationOpen(false);
     setConversationContextMenu(null);
     setDetailsOpen(false);
-    setSidePanelOpen(false);
   }
 
   // Scheduled runs may open sessions outside the loaded catalog pages.
@@ -3224,6 +3298,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
 
   async function closePanelTab(tabId: string) {
     const tab = sidePanelTabs.tabs.find((candidate) => candidate.id === tabId);
+    if (tab?.id === sidePanelTabs.activeTabId) cancelPanelLoad();
     if (tab?.kind === "file") {
       const file = openFilesRef.current[tab.path];
       if (file && file.saveStatus !== "clean" && !(await saveOpenFile(tab.path))) return;
@@ -3240,7 +3315,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
 
   function showFile(opened: WorkspaceFileOpenResult, line?: number, column?: number, context = { sessionId: selectedSession?.id, workspaceRoot: selectedWorkspace?.root_path || selectedSession?.working_directory }) {
       const file = opened.file;
-      setSidePanelOpen(true); setDetailsOpen(false);
+      selectTools();
       const existing = openFilesRef.current[file.path];
       if (!existing || existing.kind !== "text") {
         const state: OpenFileState = opened.kind !== "text"
@@ -3268,7 +3343,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         setOpenFiles(next);
       }
       setSidePanelTabs((state) => openSidePanelTab(
-        state,
+        state.activeTabId === "browser" ? closeSidePanelTab(state, "browser") : state,
         fileSidePanelTab(file.path, line, column),
       ));
   }
@@ -3329,7 +3404,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     if (id === from) {
       navigationRevision.current++;
       closePages();
-      showRecentSessions(false);
+      leaveChannelsImmediately();
       setProjectOverviewId(null);
       setMainPage("chat");
       if (sequence) setPaletteJump({ id, sequence, revision: navigationRevision.current });
@@ -3341,14 +3416,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     }
     const trip = restoring ? returnTrip : undefined;
     void navigateToSession(navigationRevision, client, { id, catalog: desktopState }, (conversation, state, page) => {
-      // Commit scroll and sidebar changes only if this navigation won.
+      // Restore the conversation without overriding later sidebar choices.
       if (trip) {
         restoreTrip.current = { id, top: trip.scroll, following: trip.following };
         setReturnTrip(undefined);
       } else if (from) {
         setReturnTrip({
           from, to: id, scroll: conversationScrollRef.current?.scrollTop ?? 0,
-          following: stickToBottomRef.current, page: mainPage, recent: recentSessionsOpen,
+          following: stickToBottomRef.current, page: mainPage,
         });
       }
       if (page) { applyDesktopState(state); mergeLoadedSessions(page.sessions); }
@@ -3358,14 +3433,10 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         setProjectOverviewId(null);
         setSearchTarget(null);
         selectConversation(conversation, state);
-        setSidePanelOpen(false);
         setDetailsOpen(false);
       } else revealSession(conversation, state);
       if (sequence) setPaletteJump({ id, sequence, revision: navigationRevision.current });
-      if (trip) {
-        setMainPage(trip.page);
-        showRecentSessions(trip.recent);
-      }
+      if (trip) setMainPage(trip.page);
     }).catch(err => toast(errorMessage(err), "error"));
   }
   function showWork(to: WorkLink) {
@@ -3688,6 +3759,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     const availableWidth = frame.getBoundingClientRect().width - sidebar.getBoundingClientRect().width;
     const nextWidth = clampSidePanelWidth(requestedWidth, availableWidth);
     sidePanelRatioRef.current = nextWidth / availableWidth;
+    try { sessionStorage.setItem("zotigo:panel-ratio", String(sidePanelRatioRef.current)); } catch { /* in-memory only */ }
     setSidePanelWidth(nextWidth);
   }
 
@@ -3732,15 +3804,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   }, [workspaceFileRoot, selectedSession?.id]);
 
   function showPanelTab(tab: SidePanelTab) {
-    setSidePanelOpen(true); setDetailsOpen(false);
+    selectTools();
     setSidePanelTabs((state) => openSidePanelTab(state, tab));
   }
 
   function browseFiles(path = workspaceFileRoot, context = { sessionId: selectedSession?.id }) {
-    fileOpenRequest.current++; setFileOpening(false);
-    setDirectoryLocation({ path, sessionId: context.sessionId }); setTreeVisible(true); setWebNavigationOpen(false);
-    setSidePanelOpen(true); setDetailsOpen(false);
-    setSidePanelTabs((state) => ({ ...state, activeTabId: null }));
+    setDirectoryLocation({ path, sessionId: context.sessionId });
+    setWebNavigationOpen(false);
+    showPanelTab({ id: "browser", kind: "browser" });
     window.requestAnimationFrame(() => appFrameRef.current?.querySelector<HTMLInputElement>('[data-file-filter]')?.focus());
   }
 
@@ -3750,7 +3821,10 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     try {
       const sessionId = context.sessionId;
       const opened = await client.openFile(path, sessionId);
-      if (request === fileOpenRequest.current) showFile(opened, undefined, undefined, { sessionId, workspaceRoot: context.path });
+      if (request !== fileOpenRequest.current) return;
+      // Keep the document readable when a 170px tree would leave too little space.
+      if (sidePanelTabs.activeTabId === "browser") setTreeVisible((sidePanelRef.current?.clientWidth ?? 0) >= 480);
+      showFile(opened, undefined, undefined, { sessionId, workspaceRoot: context.path });
     } catch (error) {
       if (request === fileOpenRequest.current) toast(errorMessage(error), "error");
     } finally { if (request === fileOpenRequest.current) setFileOpening(false); }
@@ -3763,14 +3837,23 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "p") {
         event.preventDefault(); browseFiles();
       } else if ((event.metaKey || event.ctrlKey) && event.altKey && event.code === "KeyB") {
-        event.preventDefault(); setSidePanelOpen((open) => !open); setDetailsOpen(false);
+        event.preventDefault(); togglePanel();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sidePanelSurface, workspaceFileRoot, selectedSession?.id]);
+  }, [sidePanelSurface, workspaceFileRoot, selectedSession?.id, panelKey, taskTab, sidePanelOpen, sidePanelTabs]);
 
-  const activeSidePanelTab = sidePanelTabs.tabs.find((tab) => tab.id === sidePanelTabs.activeTabId) ?? null;
+  const activeSidePanelTab = tasksShown ? null : sidePanelTabs.tabs.find((tab) => tab.id === sidePanelTabs.activeTabId) ?? sidePanelTabs.tabs[0] ?? null;
+  const browsing = activeSidePanelTab?.kind === "browser";
+  useLayoutEffect(() => {
+    if (!sidePanelOpen) return;
+    const strip = sidePanelRef.current?.querySelector<HTMLElement>(".workspace-panel-tabs");
+    const active = strip?.querySelector<HTMLElement>(".active");
+    if (!strip || !active) return;
+    const bounds = strip.getBoundingClientRect(), tab = active.getBoundingClientRect();
+    strip.scrollLeft += Math.min(0, tab.left - bounds.left) || Math.max(0, tab.right - bounds.right);
+  }, [sidePanelOpen, panelKey, activeSidePanelTab?.id, taskTab, sidePanelWidth]);
   const liveFiles = useLiveFiles(client, openFiles, openFilesRef, setOpenFiles,
     sidePanelOpen && sidePanelSurface && activeSidePanelTab?.kind === "file" ? activeSidePanelTab.path : undefined,
     hostSwitchingRef);
@@ -3823,8 +3906,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           scheduledOpen={scheduledOpen}
           channelsEntryButton={channelsEntryButton}
           onHome={() => { showRecentSessions(false); setWebNavigationOpen(false); if (mainEnabled && isMainSession) leaveMain(); }}
-          onChannels={() => { openChannels(); setProjectOverviewId(null); setWebNavigationOpen(false); setConversationContextMenu(null); setDetailsOpen(false); setSidePanelOpen(false); }}
-          onRepositories={() => { leaveChannelsImmediately(); setRepositoriesOpen(true); setWebNavigationOpen(false); setConversationContextMenu(null); setDetailsOpen(false); setSidePanelOpen(false); }}
+          onChannels={() => { openChannels(); setProjectOverviewId(null); setWebNavigationOpen(false); setConversationContextMenu(null); setDetailsOpen(false); }}
+          onRepositories={() => { leaveChannelsImmediately(); setRepositoriesOpen(true); setWebNavigationOpen(false); setConversationContextMenu(null); setDetailsOpen(false); }}
           onMainAgent={mainEnabled ? () => mainMode ? selectMainPage("chat") : void openMainAgent() : undefined}
           mainSelected={mainMode}
           onScheduled={() => openScheduled()}
@@ -3936,6 +4019,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           y={conversationContextMenu.y}
           unread={unreadConversationIds.has(contextMenuConversation.id)}
           pinned={Boolean(contextMenuConversation.pinned_at)}
+          onReference={mainEnabled && desktopState.bindings.some(b => b.conversation_id === contextMenuConversation.id) ? () => {
+            const binding = desktopState.bindings.find(b => b.conversation_id === contextMenuConversation.id);
+            setConversationContextMenu(null);
+            if (binding) referenceMain({session: binding.daemon_session_id}, contextMenuConversation.title);
+          } : undefined}
           isBusy={isBusy}
           onToggleRead={() => {
             const conversationId = contextMenuConversation.id;
@@ -4077,12 +4165,11 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
             />}
 
             <button type="button" className="icon-button" aria-label={t("app.sessionDetails")} aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}><ListFilter size={17} /></button>
-            {!sidePanelOpen && <button type="button" className="icon-button" aria-label={t("app.toggleSidePanel")} title={t("app.toggleSidePanelBCtrlAltB")} aria-expanded={sidePanelOpen} onClick={() => { setSidePanelOpen((open) => !open); setDetailsOpen(false); }}><PanelRight size={17} /></button>}
+            {mainEnabled && !sidePanelOpen && !channelsOpen && <button type="button" className="icon-button" aria-label={t("panel.tasks")} title={t("panel.tasks")} onClick={showTasks}><ListChecks size={17}/></button>}
+            {!sidePanelOpen && <button type="button" className="icon-button" aria-label={t("app.toggleSidePanel")} title={t("app.toggleSidePanelBCtrlAltB")} aria-expanded={sidePanelOpen} onClick={togglePanel}><PanelRight size={17} /></button>}
           </div>
         </header>
 
-        {mainMode&&!mainReport&&hasAttention&&<Overview desk={desk} show={showWork} batch={()=>fillDeskDraft(t("desk.template")+"\n1. \n2. ")}
-          all={f=>{showRecentSessions(true);setFilter(f);if(kind==="web")setWebNavigationOpen(true)}}/>}
         <div
           ref={conversationScrollRef}
           className={`conversation-scroll ${selectedConversation ? "" : "new-chat-scroll"}`}
@@ -4300,6 +4387,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               <div className="composer-actions">
                 <div className="composer-actions-left">
                   <AttachmentMenu key={composerDraftKey} onPick={openAttachmentPicker} disabled={isBusy}
+                    onBatch={mainMode && hasAttention ? () => fillDeskDraft(t("desk.template") + "\n1. \n2. ") : undefined}
                     alternateSend={{
                       label: defaultSendMode === "steering" ? t("app.queueForNextTurn") : t("app.sendAsSteering"),
                       disabled: !canSubmitSelectedPrompt,
@@ -4488,22 +4576,25 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               const parent = path.slice(0, path.lastIndexOf("/")) || "/";
               browseFiles(/^[A-Za-z]:$/.test(parent) ? `${parent}/` : parent, { sessionId: file?.sessionId });
             }}
-            onClose={() => setSidePanelOpen(false)} />}
+            onClose={togglePanel} />}
           <div className={`subagent-panel-tabbar ${activeSidePanelTab?.kind === "file" ? "file-tabbar" : ""}`}>
             <div className="workspace-panel-tabs">
-              <div className={`subagent-panel-tab ${!activeSidePanelTab && !treeVisible ? "active" : ""}`}>
-                <button type="button" className="subagent-panel-tab-select" aria-pressed={!activeSidePanelTab && !treeVisible} onClick={() => { setTreeVisible(false); setSidePanelTabs(state => ({ ...state, activeTabId: null })); }}>
-                  <LayoutGrid size={14} /><span>{t("panel.tools")}</span>
+              {taskTab && <div className={`subagent-panel-tab ${tasksShown ? "active" : ""}`}>
+                <button type="button" className="subagent-panel-tab-select" aria-pressed={tasksShown} onClick={showTasks}>
+                  <ListChecks size={14}/><span>{t("panel.tasks")}</span>
                 </button>
-              </div>
+                <button type="button" className="subagent-panel-tab-close" aria-label={t("app.close", { p0: t("panel.tasks") })} onClick={() => { closeTasks(); expandTasks(false); }}>
+                  <X size={14} />
+                </button>
+              </div>}
             {sidePanelTabs.tabs.map((tab) => {
               const run = tab.kind === "subagent" ? subagentRuns.find((candidate) => candidate.id === tab.runId) : undefined;
               const fileState = tab.kind === "file" ? openFiles[tab.path] : undefined;
-              const label = tab.kind === "notifications" ? t("completionTriggers.title") : tab.kind === "subagents" ? t("app.subagents") : tab.kind === "file" ? fileNameForPath(tab.path) : run?.name ?? t("app.subagent");
+              const label = tab.kind === "home" ? t("panel.newTab") : tab.kind === "browser" ? t("app.browseFiles") : tab.kind === "notifications" ? t("completionTriggers.title") : tab.kind === "subagents" ? t("app.subagents") : tab.kind === "file" ? fileNameForPath(tab.path) : run?.name ?? t("app.subagent");
               return (
-                <div key={tab.id} className={`subagent-panel-tab ${sidePanelTabs.activeTabId === tab.id ? "active" : ""}`}>
-                  <button type="button" className="subagent-panel-tab-select" onClick={() => setSidePanelTabs((state) => openSidePanelTab(state, tab))}>
-                    {tab.kind === "notifications" ? <Bell size={14} /> : tab.kind === "file" ? fileState?.kind === "image" ? <Image size={14} strokeWidth={1.8} /> : <FileText size={14} strokeWidth={1.8} /> : run ? <SubagentAvatar run={run} compact /> : <Circle size={14} strokeWidth={2} fill="currentColor" />}
+                <div key={tab.id} className={`subagent-panel-tab ${activeSidePanelTab?.id === tab.id ? "active" : ""}`}>
+                  <button type="button" className="subagent-panel-tab-select" title={tab.kind === "file" ? tab.path : label} aria-pressed={activeSidePanelTab?.id === tab.id} onClick={() => { selectTools(); setSidePanelTabs(state => ({ ...state, activeTabId: tab.id })); }}>
+                    {tab.kind === "home" ? <Plus size={14} /> : tab.kind === "browser" ? <FolderOpen size={14} /> : tab.kind === "notifications" ? <Bell size={14} /> : tab.kind === "file" ? fileState?.kind === "image" ? <Image size={14} strokeWidth={1.8} /> : <FileText size={14} strokeWidth={1.8} /> : run ? <SubagentAvatar run={run} compact /> : <Circle size={14} strokeWidth={2} fill="currentColor" />}
                     <span>{label}</span>
                   </button>
                   <button type="button" className="subagent-panel-tab-close" aria-label={t("app.close", { p0: label })} onClick={() => void closePanelTab(tab.id)}>
@@ -4513,18 +4604,25 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               );
             })}
             </div>
-            {subagentRuns.length > 0 && <button type="button" className="icon-button" aria-label={t("app.subagents")} onClick={() => showPanelTab({ id: "subagents", kind: "subagents" })}><Circle size={16} /></button>}
+            <button type="button" className="icon-button panel-new-tab" title={t("panel.newTab")} aria-label={t("panel.newTab")} onClick={() => showPanelTab({ id: "home", kind: "home" })}><Plus size={16} /></button>
             <div className="workspace-panel-actions">
-              <button type="button" className="icon-button" title={(!activeSidePanelTab || activeSidePanelTab.kind === "file") ? t("app.toggleFileTree") : t("app.browseFiles")} aria-label={(!activeSidePanelTab || activeSidePanelTab.kind === "file") ? t("app.toggleFileTree") : t("app.browseFiles")} aria-expanded={(!activeSidePanelTab || activeSidePanelTab.kind === "file") ? treeVisible : undefined} onClick={() => (!activeSidePanelTab || activeSidePanelTab.kind === "file") ? setTreeVisible((visible) => !visible) : browseFiles()}><FolderOpen size={16} /></button>
-              <button type="button" className="icon-button panel-expand-button" aria-label={sidePanelExpanded ? t("app.restoreSplitView") : t("app.expandSidePanel")} onClick={() => setSidePanelExpanded((expanded) => !expanded)}>{sidePanelExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
-              <button type="button" className="icon-button panel-close-button" title={t("app.closeFilesAndReturnToConversation")} aria-label={t("app.closeFilesAndReturnToConversation")} aria-expanded={sidePanelOpen} onClick={() => setSidePanelOpen(false)}><PanelRight size={16} /></button>
+              {activeSidePanelTab?.kind === "file" && <button type="button" className="icon-button" title={t("app.toggleFileTree")} aria-label={t("app.toggleFileTree")} aria-expanded={treeVisible} onClick={() => setTreeVisible(visible => !visible)}><FolderOpen size={16} /></button>}
+              <button type="button" className="icon-button panel-expand-button" aria-label={sidePanelExpanded ? t("app.restoreSplitView") : t("app.expandSidePanel")} onClick={() => tasksShown ? expandTasks(v => !v) : setSidePanelExpanded(v => !v)}>{sidePanelExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+              <button type="button" className="icon-button panel-close-button" title={t("app.toggleSidePanel")} aria-label={t("app.toggleSidePanel")} aria-expanded={sidePanelOpen} onClick={togglePanel}><PanelRight size={16} /></button>
             </div>
           </div>
-          <div className={`workspace-panel-body ${!activeSidePanelTab && treeVisible ? "file-browser-only" : ""}`}>
+          {taskTab && <Activity mode={tasksShown && sidePanelOpen && sidePanelSurface ? "visible" : "hidden"}>
+            <TaskPanel key={clientScope} client={client} selected={selectedBinding?.daemon_session_id} sessionTitle={watchedSessionTitle}
+              active={surfaceActive && tasksShown && sidePanelOpen && sidePanelSurface} main={mainMode} draft={mainMode ? activePrompt : ""}
+              onOpen={id => { selectTasks(); openPanelSession(id); }} onBoard={openPanelBoard}
+              onReference={(id, title, remove) => referenceMain({task: id}, title, remove)}/>
+          </Activity>}
+          {!tasksShown && <div className={`workspace-panel-body ${browsing ? "file-browser-only" : ""}`}>
           <div className="workspace-panel-content">
           {liveFiles.notice && activeSidePanelTab?.kind === "file" && <div className="file-editor-banner" role="status">{liveFiles.notice}</div>}
           {fileOpening && <div className="workspace-file-notice" role="status">{t("app.openingFile")}</div>}
-          {!activeSidePanelTab ? (!treeVisible && <WorkspacePanelHome
+          {!activeSidePanelTab || browsing ? null : activeSidePanelTab.kind === "home" ? (<WorkspacePanelHome
+            onTasks={tasksAvailable ? () => { setSidePanelTabs(state => closeSidePanelTab(state, "home")); showTasks(); } : undefined}
             files={sidePanelTabs.tabs.filter(tab => tab.kind === "file")}
             onBrowse={() => browseFiles()}
             onNotifications={selectedBinding ? () => showPanelTab({ id: "notifications", kind: "notifications" }) : undefined}
@@ -4553,6 +4651,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           ) : openFiles[activeSidePanelTab.path] ? (
             <Suspense fallback={<div className="subagent-panel-empty">{t("app.loadingEditor")}</div>}>
               <OpenWorkspaceFileTab
+                key={JSON.stringify([panelKey, activeSidePanelTab.id])}
+                tab={activeSidePanelTab}
                 active={sidePanelOpen && sidePanelSurface && surfaceActive}
                 state={openFiles[activeSidePanelTab.path]}
                 line={activeSidePanelTab.line}
@@ -4575,8 +4675,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
             <div className="subagent-panel-empty">{t("app.fileIsUnavailable")}</div>
           )}
           </div>
-          {sidePanelOpen && treeVisible && (!activeSidePanelTab || activeSidePanelTab.kind === "file") && <WorkspaceFileTree api={client} root={treeLocation.path} sessionId={treeLocation.sessionId} selectedPath={activeSidePanelTab?.kind === "file" ? activeSidePanelTab.path : undefined} onOpen={(path) => void openTreeFile(path)} onRoot={(path) => { fileOpenRequest.current++; setFileOpening(false); setDirectoryLocation({ path, sessionId: treeLocation.sessionId }); }} />}
-          </div>
+          {sidePanelOpen && (browsing || (treeVisible && activeSidePanelTab?.kind === "file")) && <WorkspaceFileTree key={panelKey} api={client} root={treeLocation.path} sessionId={treeLocation.sessionId} selectedPath={activeSidePanelTab?.kind === "file" ? activeSidePanelTab.path : undefined} onOpen={(path) => void openTreeFile(path)} onRoot={(path) => { fileOpenRequest.current++; setFileOpening(false); setDirectoryLocation({ path, sessionId: treeLocation.sessionId }); }} />}
+          </div>}
         </aside>
       )}
 

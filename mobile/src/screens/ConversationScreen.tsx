@@ -1,7 +1,8 @@
 import type { ProfilesResponse } from "@zotigo/shared/zotigod";
 import { profileLabel } from "@zotigo/shared/modelSettings";
 import { SidebarPreviewContext } from "../platform/visibility";
-import { DeskHome, Mentions, personalFor } from "../features/conversation/Attention";
+import { WorkPreview } from "../features/conversation/WorkPreview";
+import { Mentions, personalFor } from "../features/conversation/Attention";
 import { mainReport, taskRefreshSequence } from "@zotigo/shared/workLinks";
 import { anchor, lastPoint, incoming, isText, retryDraft } from "@zotigo/shared/attention";
 import type { WorkLink } from "@zotigo/shared/workLinks";
@@ -682,7 +683,7 @@ function ConversationContent() {
       keyboardVerticalOffset={header}
     >
       {id === mainSessionId
-        ? <DeskHome sheet={sheet} hidden={keyboardVisible} batch={() => fill(t("desk.template") + "\n1. \n2. ")} />
+        ? <WorkPreview {...sheet} />
         : <RelatedTasks revision={taskRefreshSequence(state.items)} key={id} id={id} sheet={sheet} />}
       {(connectingNotice || !!state.error || !!error) && (
         <View style={{ paddingHorizontal: 16, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1028,6 +1029,16 @@ function ConversationContent() {
           disabled={attachmentsDisabled}
           onPress={() => openAttachmentPicker(composer.attachFiles)}
         />
+        {id === mainSessionId && (
+          <ChoiceRow
+            title={t("desk.batch")}
+            disabled={!canSend || occupied}
+            onPress={() => {
+              setAttachmentMenu(false);
+              fill(t("desk.template") + "\n1. \n2. ");
+            }}
+          />
+        )}
         <ChoiceRow
           title={
             defaultSendMode.mode === "steering"

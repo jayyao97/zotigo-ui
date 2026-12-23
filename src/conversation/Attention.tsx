@@ -12,7 +12,6 @@ import {
 } from "react";
 import { Bookmark, X, Check, Clock, BookmarkCheck, Undo2 } from "lucide-react";
 import {
-  resumeText,
   isText,
   Personal,
   caption,
@@ -36,7 +35,7 @@ import type { ClientApi } from "../../shared/clientTypes";
 import type { DisplayItem } from "../../shared/zotigod";
 import type { WorkLink } from "../../shared/workLinks";
 
-export function useDesk(client: ClientApi, scope: string, active: boolean, enabled: boolean) {
+export function useDesk(client: ClientApi, scope: string, active: boolean, enabled: boolean, sessionTitle: (id: string) => string | undefined) {
   const key = localKey(scope);
   const personal = useMemo(
     () =>
@@ -96,31 +95,8 @@ export function useDesk(client: ClientApi, scope: string, active: boolean, enabl
       window.removeEventListener("focus", refresh);
     };
   }, [client, active, enabled]);
-  const agenda = inbox(index, marks, now);
-  const link = agenda.resume?.to;
-  const [excerpt, setExcerpt] = useState("");
-  const id = link && "session" in link ? link.session : "";
-  const seq = link && "session" in link ? link.sequence : undefined;
-  useEffect(() => {
-    setExcerpt("");
-    if (!active || !id || !seq) return;
-    let live = true;
-    const timer = setTimeout(
-      () =>
-        void client.getSessionItemWindow(id, seq).then(
-          (d) => {
-            if (live) setExcerpt(resumeText(d.items, seq));
-          },
-          () => {},
-        ),
-      200,
-    );
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [client, id, seq, active]);
-  return { personal, marks, index, error, excerpt, ...agenda };
+  const agenda = inbox(index, marks, now, sessionTitle);
+  return { personal, marks, index, error, ...agenda };
 }
 type Desk = ReturnType<typeof useDesk>;
 export const Marker = createContext<{ desk: Desk; retry: (id: string) => void } | null>(null);
@@ -237,15 +213,21 @@ function BookmarkMenu({ id, desk }: { id: string; desk: Desk }) {
 type Show = (link: WorkLink) => void;
 function Line({ e, desk, show }: { e: Entry; desk: Desk; show: Show }) {
   const later = !!dueTime(e);
+  const resume = e.kind === "resume";
+  const title = e.title;
   return (
     <div className="desk-line">
-      <button className="desk-title" title={e.title} onClick={() => show(e.to)}>
-        <small>
-          {caption(e)} {e.kind === "resume" && desk.excerpt ? e.title : dueTime(e)}
-        </small>
-        <span>{(e.kind === "resume" && desk.excerpt) || e.title}</span>
+      <button className="desk-title" title={title} onClick={() => show(e.to)}>
+        {resume ? (
+          <span><small>{caption(e)}</small> · {shortMentionTitle(title)}</span>
+        ) : (
+          <>
+            <small>{caption(e)} {dueTime(e)}</small>
+            <span>{title}</span>
+          </>
+        )}
       </button>
-      {e.kind === "resume"
+      {resume
         ? desk.marks.resume && (
             <button
               aria-label={t("desk.clear")}
@@ -300,6 +282,7 @@ export function ActivityDesk({
           </button>
         ))}
       </div>
+      {filter === "recent" && desk.resume && <Line e={desk.resume} desk={desk} show={show} />}
       {(filter === "due" || filter === "later") && (
         <>
           <small>
@@ -318,51 +301,6 @@ export function ActivityDesk({
           {entries.map((e) => (
             <Line key={e.key} {...{ e, desk, show }} />
           ))}
-        </>
-      )}
-    </div>
-  );
-}
-export function Overview({
-  desk,
-  show,
-  all,
-  batch,
-}: {
-  desk: Desk;
-  show: Show;
-  all: (f: Filter) => void;
-  batch: () => void;
-}) {
-  const [open, set] = useState(true);
-  return (
-    <div className="desk overview">
-      <div className="desk-top">
-        <button aria-expanded={open} onClick={() => set(!open)}>
-          {open ? "⌄" : "›"} {t("desk.today")} · {t("desk.due")} {desk.due.length}
-        </button>
-        <button onClick={batch}>{t("desk.batch")}</button>
-      </div>
-      {open && (
-        <>
-          {(desk.error || desk.personal.failed || desk.index.partial) && (
-            <small>{t(desk.error ? "desk.error" : desk.personal.failed ? "desk.failed" : "desk.partial")}</small>
-          )}
-          <div className="desk-grid">
-            {desk.resume && <Line e={desk.resume} desk={desk} show={show} />}
-            {desk.due.slice(0, 2).map((e) => (
-              <Line key={e.key} {...{ e, desk, show }} />
-            ))}
-            {desk.index.changes.slice(0, 2).map((e) => (
-              <Line key={e.key} {...{ e, desk, show }} />
-            ))}
-          </div>
-          <div className="desk-more">
-            <button onClick={() => all("due")}>
-              {t("desk.all")} · {t("desk.due")}
-            </button>
-            <button onClick={() => all("unread")}>{t("desk.changes")} ↗</button>
-          </div>
         </>
       )}
     </div>

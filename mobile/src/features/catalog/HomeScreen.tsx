@@ -188,7 +188,6 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
   const [query, setQuery] = useState("");
   const [activity, setActivity] = useState(false);
   const [tab,setTab]=useState<Filter>("recent");
-  const desk=useAgenda(activity);
   const [stack,push]=useState<WorkLink[]>([]);
   const current=stack.at(-1);
   const sidebar = useAlwaysVisible();
@@ -249,6 +248,10 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
     true,
     daemon,
   );
+  const desk = useAgenda(activity, id => {
+    const item = load.data?.sessions.find(entry => sessionId(entry) === id);
+    return item && sessionTitle(item);
+  });
   const filtered = load.data?.mode === mode ? load.data?.filtered : undefined;
   const displayedMode = filtered?.supported === false ? "all" : channel.mode;
   const rows = useMemo(
@@ -501,6 +504,9 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           ) : null}
           ListHeaderComponent={activity ? (
             <>
+              {tab === "recent" && desk.resume && (
+                <EntryRow desk={desk} row={desk.resume} show={show} />
+              )}
               {filtered?.supported === false && <Notice text={t("activity.upgradeRequired")} />}
               <Notice text={load.error || channel.error} error />
             </>

@@ -1,5 +1,5 @@
 import { t, getLocale } from "./i18n/index";
-import { taskCards, taskHighlight, taskStatusKey, type MainOverview, type TaskVersion } from "./mainAgent";
+import { taskCards, taskLabelKey, type MainOverview, type TaskVersion } from "./mainAgent";
 import { mainSessionId } from "./runtimeSwitches";
 import type { DisplayItem, SessionItemsResponse } from "./zotigod";
 
@@ -18,7 +18,6 @@ export type Dispatch = {
   task?: string;
   version?: number;
   status: "accepted" | "queued" | "outcome_unknown";
-  title?: string;
 };
 export const relatedFilters = ["open", "ended", "all"] as const;
 export type RelatedFilter = typeof relatedFilters[number];
@@ -81,6 +80,12 @@ export function mainReport(id: string, item: DisplayItem): Report | undefined {
   return report?.kind === kind ? report : { kind };
 }
 
+// Dispatch titles can contain the whole delegated prompt. Keep navigation
+// labels independent of the prompt and identify parallel receipts by order.
+export function dispatchLabel(index: number, count: number) {
+  return count > 1 ? t("work.openSource", { number: index + 1 }) : t("work.open");
+}
+
 export function dispatchRows(items: DisplayItem[]): Dispatch[] {
   const rows = new Map<string, Dispatch>();
   for (const item of items) {
@@ -109,7 +114,6 @@ export function dispatchRows(items: DisplayItem[]): Dispatch[] {
         task_version: version,
         status,
         command_id: key,
-        title,
       } = data as Record<string, unknown>;
       if (
         typeof session !== "string" ||
@@ -123,7 +127,6 @@ export function dispatchRows(items: DisplayItem[]): Dispatch[] {
         command: key,
         session,
         task: typeof task === "string" && taskID.test(task) ? task : undefined,
-        title: typeof title === "string" ? title : undefined,
         version: positive(version) ? version : undefined,
         status,
       });
@@ -216,16 +219,10 @@ export async function workDetail(to: WorkLink, read: Reader): Promise<WorkDetail
     const version = to.version ? versions?.find((v) => v.version === to.version) : versions?.[0];
     if (!version) throw Error(t("work.unavailable"));
     const card = taskCards(data).find((c) => c.id === to.task);
-    const event = card && taskHighlight(card);
     const latest = versions?.[0];
-    const status =
-      latest?.state === "closed"
-        ? t("main.closedTask")
-        : latest?.state === "cancelled"
-          ? t("main.state.cancelled")
-          : event
-            ? t(taskStatusKey(event))
-            : t("main.awaiting");
+    const status = card ? t(taskLabelKey(card))
+      : latest?.state === "closed" ? t(latest.completed ? "panel.completed" : "main.closedTask")
+      : latest?.state === "cancelled" ? t("main.state.cancelled") : t("main.awaiting");
     const matches = data.events.filter((e) => e.task === to.task && e.version === version.version);
     const task = {
       version: t("main.version", { version: version.version }),

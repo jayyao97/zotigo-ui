@@ -78,7 +78,7 @@ export function parseIndex(raw: unknown): Index {
 
 type Local = { pins: Record<string, number>; until: Record<string, number>; resume?: string; last?: string };
 const empty = (): Local => ({ pins: {}, until: {} });
-export function inbox(index: Index, personal: Local, now: number) {
+export function inbox(index: Index, personal: Local, now: number, sessionTitle?: (id: string) => string | undefined) {
   const links = new Map(index.links.map((e) => [e.key, e.title]));
   function point(key: string | undefined, kind: "saved" | "resume"): Entry | undefined {
     const to = key && workLink(key);
@@ -86,8 +86,8 @@ export function inbox(index: Index, personal: Local, now: number) {
     const title =
       to.session === mainSessionId
         ? t("main.name")
-        : links.get(anchor({ session: to.session })) || to.session;
-    return { kind, to, key: key!, title: title + " · #" + to.sequence };
+        : links.get(anchor({ session: to.session })) || sessionTitle?.(to.session) || t("desk.session");
+    return { kind, to, key: key!, title: kind === "resume" ? title : title + " · #" + to.sequence };
   }
   const pins = Object.keys(personal.pins)
     .sort((a, b) => personal.pins[b] - personal.pins[a])
@@ -245,7 +245,10 @@ export function insertMention(text: string, m: NonNullable<ReturnType<typeof men
 }
 
 export function appendTaskMention(text: string, task: string, title: string) {
-  const to = { task };
+  return appendWorkMention(text, {task}, title);
+}
+
+export function appendWorkMention(text: string, to: MentionTarget["to"], title: string) {
   if (!workLink(anchor(to))) return text;
   const base = text && !/\s$/.test(text) ? text + " " : text;
   const next = insertMention(base, { start: base.length, end: base.length, query: "" }, { title, to });
@@ -336,13 +339,4 @@ export function dispatchIssues(rows: DisplayItem[]) {
           return [{ key: r.tool_call_id, error: (r.reason || r.text || r.tool_name || "").slice(0, 160) }];
         }),
   );
-}
-
-// The preview is ephemeral and independent of session read state. Prefer the
-// user's own words at or before the checkpoint, never a newer exchange.
-export function resumeText(items: DisplayItem[], sequence: number) {
-  const rows = items.filter((r) => r.sequence <= sequence && isText(r));
-  if (!rows.some((r) => r.sequence === sequence)) return "";
-  const last = rows.reverse().find((r) => r.type !== "assistant_message") ?? rows[0];
-  return excerpt(last).replace(/\s+/g, " ").slice(0, 160);
 }

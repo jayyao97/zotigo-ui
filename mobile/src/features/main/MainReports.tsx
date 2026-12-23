@@ -11,7 +11,7 @@ import Archive from "lucide-react-native/icons/archive";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import { t } from "@zotigo/shared/i18n/index";
-import { mainQuery, mainUsageRows, mainUsageSum, taskCards, taskHighlight, taskStatusKey,
+import { mainQuery, mainUsageRows, mainUsageSum, taskCards, taskHighlight, taskStatusKey, taskLabelKey,
   type MainQuery, type TaskCard } from "@zotigo/shared/mainAgent";
 import { addDays, formatLongDate, systemTimeZone, todayIn } from "@zotigo/shared/usageModel";
 import { Action, EmptyState, IconButton, ListGroup, ListRow, Loading, Notice, Screen, Section, Segmented,
@@ -60,10 +60,8 @@ function Task({ card, expanded, toggle }: { card: TaskCard; expanded: boolean; t
   const current = card.current;
   const locale = useLocale();
   const event = taskHighlight(card);
-  const title = current?.goal || event?.title || t("main.details");
-  const status = !event ? t(current?.state === "active" ? "main.awaiting" :
-    current?.state === "closed" ? "main.closedTask" : "main.state.cancelled")
-    : t(taskStatusKey(event));
+  const title = (!expanded && current?.title) || current?.goal || event?.title || t("main.details");
+  const status = t(taskLabelKey(card));
   return <ListGroup>
     <ListRow icon={taskIcons[card.column]} title={title} titleLines={expanded ? 0 : 2} subtitle={status} subtitleLines={expanded ? 0 : 2} expanded={expanded} onPress={toggle} />
     {expanded && <View style={{ padding: space.lg, gap: space.md }}>

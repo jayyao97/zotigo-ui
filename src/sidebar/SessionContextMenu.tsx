@@ -1,4 +1,4 @@
-import { Archive, Check, Circle, GitBranch, Hash, Pin, SquarePen } from "lucide-react";
+import { MessageSquare, Archive, Check, Circle, GitBranch, Hash, Pin, SquarePen } from "lucide-react";
 import { t } from "../../shared/i18n/index";
 
 export function SessionContextMenu({
@@ -11,6 +11,7 @@ export function SessionContextMenu({
   onTogglePinned,
   onFork,
   onCopyId,
+  onReference,
   onRename,
   onArchive,
 }: {
@@ -23,6 +24,7 @@ export function SessionContextMenu({
   onTogglePinned: () => void;
   onFork: () => void;
   onCopyId: () => void;
+  onReference?: () => void;
   onRename: () => void;
   onArchive: () => void;
 }) {
@@ -51,6 +53,9 @@ export function SessionContextMenu({
         <Pin size={14} strokeWidth={1.8} />
         <span>{pinned ? t("app.unpin") : t("app.pin")}</span>
       </button>
+      {onReference && <button type="button" role="menuitem" onClick={onReference}>
+        <MessageSquare size={14}/><span>{t("desk.referenceTask")}</span>
+      </button>}
       <button type="button" role="menuitem" onClick={onCopyId}>
         <Hash size={14} strokeWidth={1.8} />
         <span>{t("app.copySessionId")}</span>
