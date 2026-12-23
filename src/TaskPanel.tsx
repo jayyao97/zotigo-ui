@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, CheckCircle2, ChevronDown, Circle, ListChecks, MoreHorizontal, Search } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChartColumn, CheckCircle2, ChevronDown, Circle, ListChecks, MoreHorizontal, Search } from "lucide-react";
 import type { ClientApi } from "../shared/clientTypes";
 import { anchor, mentionTokens, shortMentionTitle } from "../shared/attention";
 import { getLocale, t } from "../shared/i18n";
@@ -49,10 +49,10 @@ export function useDecisions(client: Partial<Pick<Client, "decideTask">>) {
 
 const groups = ["attention","progress","results","closed"] as const;
 
-export function TaskPanel({client, active, selected, main, draft, onReference, onOpen, onBoard, sessionTitle}: {
+export function TaskPanel({client, active, selected, main, draft, onReference, onOpen, onReport, sessionTitle}: {
   client: Client; active: boolean; selected?: string; main: boolean; draft: string;
   onReference: (id: string, title: string, remove: boolean) => void;
-  onOpen: (session: string) => void; onBoard: () => void;
+  onOpen: (session: string) => void; onReport: (page: "board" | "usage") => void;
   sessionTitle: (id: string) => string | undefined;
 }) {
   const {today} = useMainDate();
@@ -123,7 +123,8 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
       <div className="task-panel-tools">
         <label><Search size={14}/><input type="search" aria-label={t("panel.filter")} placeholder={t("panel.filter")}
           value={query} onChange={event => setQuery(event.target.value)}/></label>
-        <button type="button" aria-label={t("panel.openBoard")} title={t("panel.openBoard")} onClick={onBoard}><ListChecks size={16}/></button>
+        <button type="button" aria-label={t("panel.openBoard")} title={t("panel.openBoard")} onClick={() => onReport("board")}><ListChecks size={16}/></button>
+        <button type="button" aria-label={t("usage.title")} title={t("usage.title")} onClick={() => onReport("usage")}><ChartColumn size={16}/></button>
       </div>
       <small className="task-scope">{t("panel.scope")}</small>
       {!cards?.length && !error && <p role="status">{t(!cards ? "panel.loading" : query ? "main.noMatches" : "main.noItems")}</p>}

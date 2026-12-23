@@ -2,9 +2,9 @@ import type { ProfilesResponse } from "@zotigo/shared/zotigod";
 import { profileLabel } from "@zotigo/shared/modelSettings";
 import { SidebarPreviewContext } from "../platform/visibility";
 import { WorkPreview } from "../features/conversation/WorkPreview";
-import { Mentions, personalFor } from "../features/conversation/Attention";
+import { Mentions } from "../features/conversation/Attention";
 import { mainReport, taskRefreshSequence } from "@zotigo/shared/workLinks";
-import { anchor, lastPoint, incoming, isText, retryDraft } from "@zotigo/shared/attention";
+import { incoming, retryDraft } from "@zotigo/shared/attention";
 import type { WorkLink } from "@zotigo/shared/workLinks";
 import { DispatchLinks, ReportHeading, ReportLinks, RelatedTasks } from "../features/conversation/WorkLinks";
 import { mainSessionId, runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
@@ -326,12 +326,6 @@ function ConversationContent() {
       };
     }, [timeline]),
   );
-  const personal = personalFor(client);
-  useEffect(() => {
-    if (!following || !focused.current || !reading || deferReport || state.status !== "connected") return;
-    const point = lastPoint(id, state.items);
-    if (point) void personal.change("follow", anchor(point));
-  }, [id, state.items, following, reading, deferReport, state.status, personal]);
   const selectText = useCallback(
     (value: {
       action: "reference" | "translate";
@@ -431,16 +425,6 @@ function ConversationContent() {
     () => (scroll.inverted ? [...data].reverse() : data),
     [data, scroll.inverted],
   );
-  const tracking = useRef({ following, id, personal, reading });
-  tracking.current = { following, id, personal, reading };
-  const visibleReading = useCallback(({ viewableItems }: { viewableItems: { item: TimelineRow }[] }) => {
-    const current = tracking.current;
-    if (current.following || !current.reading || !focused.current) return;
-    const entries = viewableItems.flatMap(({ item }) =>
-      item.kind === "item" && isText(item.item) ? [item.item.sequence] : [],
-    );
-    if (entries.length) void current.personal.change("last", anchor({ session: current.id, sequence: Math.min(...entries) }));
-  }, []);
   const turnActions = useMemo(
     () => sessionTurnActions(id === mainSessionId ? durable.filter(item => !mainReport(id, item)) : durable),
     [durable, id],
@@ -715,7 +699,6 @@ function ConversationContent() {
       <FlatList
         style={{ flex: 1 }}
         data={listData}
-        onViewableItemsChanged={visibleReading}
         renderItem={renderItem}
         keyExtractor={(item) => item.key}
         // Opening a conversation creates a native text view per paragraph;

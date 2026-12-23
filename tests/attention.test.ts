@@ -14,7 +14,6 @@ import {
   references,
   incoming,
   dispatchIssues,
-  lastPoint,
 } from "../shared/attention";
 import { workLink } from "../shared/workLinks";
 import type { DisplayItem } from "../shared/zotigod";
@@ -62,17 +61,14 @@ test("independent read, decision, saved and snoozed states survive reload withou
     store.change("later", first.key),
     store.change("done", third.key),
     store.change("save", key),
-    store.change("resume", key),
   ]);
   const next = open();
-  await next.change("last", "#session-sess_b/3");
+  await next.reload();
   const list = inbox(index, next.snapshot(), Date.now());
   assert.deepEqual(
     list.due.map((v) => v.key),
     [second.key, key],
   );
-  assert.equal(list.resume?.key, key);
-  assert.doesNotMatch(list.resume!.title, / · #\d+$/);
   assert.equal(list.later.length, 1);
   assert.equal(inbox(index, next.snapshot(), Date.now() + 3600001).due.length, 3);
   assert.ok(!JSON.stringify([...map]).includes("Private"));
@@ -82,11 +78,6 @@ test("independent read, decision, saved and snoozed states survive reload withou
   const fresh = parseIndex({ ...data, pending: [{ ...data.pending[2], evidence: "new" }] });
   assert.equal(inbox(fresh, next.snapshot(), Date.now()).due.length, 2);
   await next.change("done", key);
-  await next.change("clear", key);
-  const fallback = inbox(resolved, next.snapshot(), Date.now());
-  assert.equal(fallback.resume?.key, "#session-sess_b/3");
-  assert.doesNotMatch(fallback.resume!.title, /sess_b/);
-  assert.equal(inbox(resolved, next.snapshot(), Date.now(), id => id === "sess_b" ? "Release" : undefined).resume?.title, "Release");
   assert.equal(inbox(resolved, next.snapshot(), Date.now()).due.length, 0);
 });
 test("references keep suffixes and distinguish historical text from navigable targets", () => {
@@ -116,7 +107,6 @@ test("new reports aggregate without changing reading position; paging cannot inc
   const rows = [row, report, { ...report, id: "main_inbox_b", sequence: 7 }];
   assert.equal(incoming(rows, 5), 2);
   assert.equal(incoming(rows, 7), 0);
-  assert.equal(lastPoint("sess_main_agent", rows)?.sequence, 4);
 });
 test("only explicit dispatch failures offer isolated retry drafts", () => {
   const fail = {
@@ -133,7 +123,7 @@ test("only explicit dispatch failures offer isolated retry drafts", () => {
   );
 });
 
-test("two windows preserve bookmarks, decisions and positions across stale snapshots", async () => {
+test("two windows preserve bookmarks and decisions across stale snapshots", async () => {
   let raw: string | null = null;
   let lock = Promise.resolve();
   const storage = {
@@ -143,30 +133,25 @@ test("two windows preserve bookmarks, decisions and positions across stale snaps
   };
   const a = new Personal(storage, "host"), b = new Personal(storage, "host");
   const first = "#session-sess_a/1", next = "#session-sess_b/2";
-  await Promise.all([a.change("save", first), b.change("last", next)]);
+  await Promise.all([a.change("save", first), b.change("save", next)]);
   await a.change("done", "decision");
-  await b.change("resume", next);
-  await a.change("clear", first);
   await b.reload();
   assert.deepEqual(a.snapshot(), b.snapshot());
   assert.ok(b.snapshot().pins[first]);
-  assert.equal(b.snapshot().last, next);
+  assert.ok(b.snapshot().pins[next]);
   assert.equal(b.snapshot().until.decision, -1);
-  assert.equal(b.snapshot().resume, next);
   raw = null;
   await a.reload();
   assert.deepEqual(a.snapshot(), { pins: {}, until: {} });
 });
 
-test("cold-start Main follow respects the saved ordinary session until a manual scroll", async () => {
-  const { open } = fixture();
-  const old = "#session-sess_a/3", main = "#session-sess_main_agent/5";
-  await open().change("last", old);
-  const restored = open();
-  await restored.change("follow", main);
-  assert.equal(restored.snapshot().last, old);
-  await restored.change("last", main);
-  assert.equal(restored.snapshot().last, main);
+test("old reading positions do not become activity rows or erase saved messages", async () => {
+  const pins = { "#session-sess_a/1": 1 };
+  const data = JSON.stringify({ pins, until: {}, resume: "#session-sess_a/2", last: "#session-sess_a/3" });
+  const store = new Personal({ get: async () => data, set: async () => {} }, "host");
+  await store.reload();
+  assert.deepEqual(store.snapshot(), { pins, until: {} });
+  assert.deepEqual(inbox(parseIndex({ pending: [], links: [] }), store.snapshot(), Date.now()).due.map(e => e.key), Object.keys(pins));
 });
 
 test("an incomplete live index keeps valid requests and flags the missing sources", () => {
@@ -183,7 +168,7 @@ test("a fresh bookmark can go straight to Later and returns exactly once at the 
   const index = parseIndex({ pending: [], links: [] });
   await store.change("saveLater", key);
   const restored = open();
-  await restored.change("last", "#session-sess_b/4");
+  await restored.reload();
   const marks = restored.snapshot();
   const deadline = marks.until[key];
   assert.ok(marks.pins[key] && deadline >= marks.pins[key] + 3600000);

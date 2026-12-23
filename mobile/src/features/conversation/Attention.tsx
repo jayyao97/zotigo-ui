@@ -30,7 +30,6 @@ import { useDaemon } from "../../platform/context";
 import type { DaemonClient } from "../../core/client";
 import { useCatalogLoad } from "../catalog/hooks";
 import { IconButton, ListRow, space, colors, styles } from "../../components/ui";
-import X from "lucide-react-native/icons/x";
 const stores = new WeakMap<DaemonClient, Personal>();
 export function personalFor(client: DaemonClient) {
   let store = stores.get(client);
@@ -70,8 +69,7 @@ export function SaveMark({ session, item, context }: { session: string; item: Di
     marks = useSyncExternalStore(personal.subscribe, personal.snapshot);
   if (!isText(item)) return null;
   const key = anchor({ session, sequence: item.sequence });
-  const saved = !!marks.pins[key],
-    point = marks.resume === key;
+  const saved = !!marks.pins[key];
   function change(op: Parameters<Personal["change"]>[0]) {
     void personal.change(op, key).then(() => {
       if (personal.failed) Alert.alert(t("desk.failed"));
@@ -79,8 +77,8 @@ export function SaveMark({ session, item, context }: { session: string; item: Di
   }
   return (
     <IconButton
-      icon={saved || point ? BookmarkCheck : Bookmark}
-      label={[t(saved ? "desk.bookmarkSaved" : point ? "desk.bookmarkResume" : "desk.bookmark"), context].filter(Boolean).join(" · ")}
+      icon={saved ? BookmarkCheck : Bookmark}
+      label={[t(saved ? "desk.bookmarkSaved" : "desk.bookmark"), context].filter(Boolean).join(" · ")}
       onPress={() => {
         const later = marks.until[key] > Date.now();
         Alert.alert(
@@ -89,7 +87,6 @@ export function SaveMark({ session, item, context }: { session: string; item: Di
           [
             { text: t(saved ? "desk.done" : "desk.save"), onPress: () => change(saved ? "done" : "save") },
             { text: t(later ? "desk.now" : "desk.saveLater"), onPress: () => change(later ? "now" : "saveLater") },
-            { text: t(point ? "desk.clear" : "desk.point"), onPress: () => change(point ? "clear" : "resume") },
             ...(Platform.OS === "android" ? [] : [{ text: t("work.close"), style: "cancel" as const }]),
           ],
           { cancelable: true },
@@ -122,14 +119,11 @@ export function EntryRow({ desk, row, show }: { desk: Desk; row: Entry; show: Sh
   const later = !!dueTime(row);
   return (
     <ListRow
-      title={row.kind === "resume" ? shortMentionTitle(row.title) : row.title}
+      title={row.title}
       subtitle={[caption(row), dueTime(row)].filter(Boolean).join(" ")}
       onPress={() => show(row.to)}
       accessory={
-        row.kind === "resume" ? (
-          desk.marks.resume && <IconButton icon={X} label={t("desk.clear")}
-            onPress={() => void desk.personal.change("clear", row.key)} />
-        ) : row.kind === "change" ? undefined : (
+        row.kind === "change" ? undefined : (
           <View style={{ flexDirection: "row" }}>
             <IconButton
               icon={later ? Undo : Clock}

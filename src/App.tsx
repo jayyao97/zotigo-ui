@@ -1,6 +1,6 @@
 import {useDesk,ActivityDesk,Mentions,Marker} from "./conversation/Attention";
 import { TaskPanel } from "./TaskPanel";
-import {appendWorkMention,mentionTokens,appendTaskMention,anchor,isText,lastPoint,retryDraft,incoming,type Filter} from "../shared/attention";
+import {appendWorkMention,mentionTokens,appendTaskMention,anchor,retryDraft,incoming,type Filter} from "../shared/attention";
 import { WorkNavigation, WorkPreview, RelatedTasks } from "./conversation/WorkLinks";
 import { workLink, taskRefreshSequence, type WorkLink } from "../shared/workLinks";
 import { useMainLaunch } from "./app/mainLaunch";
@@ -90,9 +90,7 @@ import {
 import {
   ArrowDown,
   ArrowLeft,
-  ChartColumn,
   ListChecks,
-  MessageSquare,
   ArrowRight,
   ArrowUp,
   Bell,
@@ -824,18 +822,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     setWebNavigationOpen(false);
     setDetailsOpen(false);
   }
-  const mainNavigation = mainMode && <nav className="main-navigation" aria-label={t("main.name")}>
-    {([
-      ["chat", t("main.name"), MessageSquare],
-      ["board", t("main.tasks"), ListChecks],
-      ["usage", t("usage.title"), ChartColumn],
-    ] as const).map(([page, title, Icon]) => <button key={page} type="button"
-      aria-current={page === mainPage ? "page" : undefined} aria-label={title} title={title}
-      onClick={() => selectMainPage(page)}>
-      <Icon size={16} strokeWidth={1.8} /><span className="main-tab-label">{title}</span>
-      {page === "board" && <TaskAlerts client={client} active={surfaceActive} />}
-    </button>)}
-  </nav>;
   const lastConversation = useRef<string | null>(null);
   useEffect(() => {
     // On restore, the binding can arrive before daemon feature discovery.
@@ -1049,7 +1035,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const restoreTrip = useRef<{ id: string; top: number; following: boolean } | null>(null);
   const seenReport=useRef<number|null>(null);
   const [updates,setUpdates]=useState(0);
-  const readingFrame=useRef(0);
   useLayoutEffect(()=>{
     if(!mainMode||sessionItemsLoadedForSessionId!==mainSessionId){seenReport.current=null;setUpdates(0);return}
     const seq=sessionItems.at(-1)?.sequence??0;
@@ -1062,12 +1047,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     seenReport.current=Math.max(seq,seenReport.current??0);
   },[sessionItems,sessionItemsLoadedForSessionId,mainMode]);
   useEffect(()=>{if(isConversationAtBottom)setUpdates(0)},[isConversationAtBottom]);
-  useEffect(()=>{
-    const id=selectedBinding?.daemon_session_id;
-    if(!id||!surfaceActive||!foreground||!isConversationAtBottom||currentWork||!conversationIsVisible(conversationScrollRef.current)||searchWindow||mainReport||pageOpen||sessionItemsLoadedForSessionId!==id)return;
-    const point=lastPoint(id,sessionItems);
-    if (point) void desk.personal.change("follow", anchor(point));
-  },[selectedBinding?.daemon_session_id,sessionItemsLoadedForSessionId,sessionItems,surfaceActive,foreground,isConversationAtBottom,currentWork,webNavigationOpen,conversationVisible,searchWindow,mainReport,pageOpen]);
   function addTaskToDraft(id: string, title: string) {
     if (!mainReport || mainPage !== "board" || !selectedConversation) return;
     updateComposerDraft(composerDraftKey, draft => ({ ...draft, prompt: appendTaskMention(draft.prompt, id, title) }));
@@ -2257,13 +2236,13 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     if (document.documentElement.dataset.platform === "web" && window.innerWidth <= 900) hidePanel(true);
   }
 
-  function openPanelBoard() {
-    function showBoard() {
+  function openPanelReport(page: "board" | "usage") {
+    function showReport() {
       revealTaskDestination();
-      selectMainPage("board");
+      selectMainPage(page);
     }
-    if (mainMode) showBoard();
-    else void openMainAgent(showBoard);
+    if (mainMode) showReport();
+    else void openMainAgent(showReport);
   }
 
   function openPanelSession(id: string) {
@@ -2995,14 +2974,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
       conversationScrollIntentRef.current,
     );
     setStickToBottom(nextStickToBottom);
-    if (!nextStickToBottom && selectedBinding && conversationScrollIntentRef.current && !searchWindow &&
-        !currentWork && conversationIsVisible(element) && surfaceActive && foreground && Date.now() - readingFrame.current > 250) {
-      readingFrame.current=Date.now();
-      const edge=element.getBoundingClientRect().top;
-      const id=Array.from(element.querySelectorAll<HTMLElement>("[data-message-id]")).find(n=>n.getBoundingClientRect().bottom>edge)?.dataset.messageId;
-      const row = id && actionableSessionItems.find(i => i.id === id);
-      if (row && isText(row)) void desk.personal.change("last", anchor({ session: selectedBinding.daemon_session_id, sequence: row.sequence }));
-    }
     if (conversationShouldLoadOlder(nextStickToBottom, element.scrollTop)) {
       void loadOlderSessionItems();
     }
@@ -4105,7 +4076,9 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         <section className="conversation main-report">
           <header className="conversation-titlebar">
             {kind === "web" && <button ref={pageNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
-            {mainReport && mainNavigation}
+            <button type="button" className="main-report-back" onClick={() => selectMainPage("chat")}>
+              <ArrowLeft size={16} />{t("main.name")}
+            </button>
           </header>
           <Activity mode={mainPage === "board" ? "visible" : "hidden"}>
             <div className="main-report-scroll">
@@ -4127,7 +4100,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
         <header className="conversation-titlebar">
           {kind === "web" && <button ref={webNavigationButton} className="web-navigation-toggle" type="button" onClick={() => setWebNavigationOpen(true)} aria-label={t("app.openNavigation")} aria-expanded={webNavigationOpen}><PanelLeft size={18} /></button>}
           {returnTrip&&returnTrip.to===selectedBinding?.daemon_session_id&&<button className="icon-button" aria-label={t("work.back")} title={t("work.back")} onClick={()=>openWorkSession(returnTrip.from, true)}>←</button>}
-          {mainMode ? !mainReport && mainNavigation : selectedConversation ? (
+          {mainMode ? <h1 className="main-chat-title">{t("main.name")}</h1> : selectedConversation ? (
             <ConversationTitle
               title={selectedConversation.title}
               isEditing={isEditingConversationTitle}
@@ -4165,7 +4138,12 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
             />}
 
             <button type="button" className="icon-button" aria-label={t("app.sessionDetails")} aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}><ListFilter size={17} /></button>
-            {mainEnabled && !sidePanelOpen && !channelsOpen && <button type="button" className="icon-button" aria-label={t("panel.tasks")} title={t("panel.tasks")} onClick={showTasks}><ListChecks size={17}/></button>}
+            {tasksAvailable && !(sidePanelOpen && tasksShown) && (
+              <button type="button" className="icon-button main-task-button" aria-label={t("panel.tasks")} title={t("panel.tasks")} onClick={() => { expandTasks(false); showTasks(); }}>
+                <ListChecks size={17}/>
+                {mainMode && <TaskAlerts client={client} active={surfaceActive && !mainReport} />}
+              </button>
+            )}
             {!sidePanelOpen && <button type="button" className="icon-button" aria-label={t("app.toggleSidePanel")} title={t("app.toggleSidePanelBCtrlAltB")} aria-expanded={sidePanelOpen} onClick={togglePanel}><PanelRight size={17} /></button>}
           </div>
         </header>
@@ -4614,7 +4592,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           {taskTab && <Activity mode={tasksShown && sidePanelOpen && sidePanelSurface ? "visible" : "hidden"}>
             <TaskPanel key={clientScope} client={client} selected={selectedBinding?.daemon_session_id} sessionTitle={watchedSessionTitle}
               active={surfaceActive && tasksShown && sidePanelOpen && sidePanelSurface} main={mainMode} draft={mainMode ? activePrompt : ""}
-              onOpen={id => { selectTasks(); openPanelSession(id); }} onBoard={openPanelBoard}
+              onOpen={id => { selectTasks(); openPanelSession(id); }} onReport={openPanelReport}
               onReference={(id, title, remove) => referenceMain({task: id}, title, remove)}/>
           </Activity>}
           {!tasksShown && <div className={`workspace-panel-body ${browsing ? "file-browser-only" : ""}`}>

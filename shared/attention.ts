@@ -1,11 +1,11 @@
 import { relatedStatuses } from "./mainAgent";
-import { workLink, mainReport, type WorkLink, type Source } from "./workLinks";
+import { workLink, mainReport, type WorkLink } from "./workLinks";
 import type { DisplayItem } from "./zotigod";
 import { mainSessionId } from "./runtimeSwitches";
 import { t } from "./i18n";
 
 export type Entry = {
-  kind: "approval" | "input" | "decision" | "saved" | "resume" | "change" | "mention";
+  kind: "approval" | "input" | "decision" | "saved" | "change" | "mention";
   key: string;
   title: string;
   to: WorkLink;
@@ -76,29 +76,28 @@ export function parseIndex(raw: unknown): Index {
   return result;
 }
 
-type Local = { pins: Record<string, number>; until: Record<string, number>; resume?: string; last?: string };
+type Local = { pins: Record<string, number>; until: Record<string, number> };
 const empty = (): Local => ({ pins: {}, until: {} });
 export function inbox(index: Index, personal: Local, now: number, sessionTitle?: (id: string) => string | undefined) {
   const links = new Map(index.links.map((e) => [e.key, e.title]));
-  function point(key: string | undefined, kind: "saved" | "resume"): Entry | undefined {
+  function point(key: string | undefined): Entry | undefined {
     const to = key && workLink(key);
     if (!to || !("session" in to) || !to.sequence) return;
     const title =
       to.session === mainSessionId
         ? t("main.name")
         : links.get(anchor({ session: to.session })) || sessionTitle?.(to.session) || t("desk.session");
-    return { kind, to, key: key!, title: kind === "resume" ? title : title + " · #" + to.sequence };
+    return { kind: "saved", to, key: key!, title: title + " · #" + to.sequence };
   }
   const pins = Object.keys(personal.pins)
     .sort((a, b) => personal.pins[b] - personal.pins[a])
-    .flatMap((k) => point(k, "saved") ?? []);
+    .flatMap((k) => point(k) ?? []);
   const active = [...index.pending, ...pins]
     .map((e) => ({ ...e, until: personal.until[e.key] || 0 }))
     .filter((e) => e.until !== -1);
   return {
     due: active.filter((e) => e.until <= now),
     later: active.filter((e) => e.until > now).sort((a, b) => a.until - b.until),
-    resume: point(personal.resume || personal.last, "resume"),
   };
 }
 
@@ -125,10 +124,8 @@ export class Personal {
     const data = JSON.parse(raw);
     const validMap = (v: unknown) =>
       v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every(Number.isSafeInteger);
-    if (!validMap(data?.pins) || !validMap(data?.until) ||
-        (data.resume !== undefined && typeof data.resume !== "string") ||
-        (data.last !== undefined && typeof data.last !== "string")) throw Error("Invalid personal marks");
-    return data;
+    if (!validMap(data?.pins) || !validMap(data?.until)) throw Error("Invalid personal marks");
+    return { pins: data.pins, until: data.until };
   }
   reload() {
     this.writes = this.writes.then(async () => this.publish(await this.read())).catch(() => this.failure());
@@ -149,25 +146,16 @@ export class Personal {
     this.failed = true;
     this.publish({ ...this.data });
   }
-  change(action: "save" | "saveLater" | "resume" | "last" | "follow" | "done" | "later" | "now" | "clear", key: string) {
+  change(action: "save" | "saveLater" | "done" | "later" | "now", key: string) {
     const write = async () => {
       if (this.failed) return;
       // Other windows can write between actions. Merge inside their shared lock.
       const current = this.storage.exclusive ? await this.read() : this.data;
       const d = { ...current, pins: { ...current.pins }, until: { ...current.until } };
-      if (action === "follow" || action === "last") {
-        if (d.last === key) return;
-        // Wait for persisted state before deciding whether opening Main can replace it.
-        const main = "#session-" + mainSessionId + "/";
-        if (action === "follow" && key.startsWith(main) && d.last && !d.last.startsWith(main)) return;
-        d.last = key;
-      }
       if (action === "save" || action === "saveLater") {
         d.pins[key] = Date.now();
         delete d.until[key];
       }
-      if (action === "resume") d.resume = key;
-      if (action === "clear" && (!key || d.resume === key)) delete d.resume;
       if (action === "done") {
         if (d.pins[key]) {
           delete d.pins[key];
@@ -293,13 +281,6 @@ export function isText(row: DisplayItem) {
     ["user_message", "steering_message", "assistant_message"].includes(row.type) &&
     !!excerpt(row)
   );
-}
-export function lastPoint(session: string, items: DisplayItem[]): Source | undefined {
-  const row = items
-    .slice()
-    .reverse()
-    .find((i) => isText(i) && !mainReport(session, i));
-  if (row) return { session, sequence: row.sequence };
 }
 export function incoming(items: DisplayItem[], after: number) {
   return items.filter((v) => v.sequence > after && mainReport(mainSessionId, v)).length;

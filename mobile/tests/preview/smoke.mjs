@@ -355,14 +355,9 @@ try {
   assert.equal(await evaluate(`document.body.innerText.includes("Main Agent")`), false,
     'the active main conversation stays out of Activity');
   checks.push('Activity omits the dedicated Main Agent session even with all channels shown');
-  await bodyIncludes("Pick up where you left off");
+  assert.equal(await evaluate("document.body.innerText.includes('Pick up where you left off')"), false);
   await shot('01-activity');
-  await evaluate(`${visibleButtons}.find(e => e.textContent.includes('Pick up where you left off')).click()`);
-  await bodyIncludes('The selected conversation and draft survived both rotations.');
-  await click('Close sheet'); await delay(400);
-  await click('Clear position');
-  await wait(`!document.querySelector('[aria-label="Clear position"]')`);
-  checks.push('Recent opens a saved reading position and lets the user clear it');
+  checks.push('Legacy reading positions stay out of Recent');
   await click('Channel sessions in activity view'); await click('Pinned only');
   await bodyIncludes('Implement persistent drafts');
   await click('Implement persistent drafts');

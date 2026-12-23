@@ -1,27 +1,18 @@
-.main-navigation {
-  display: flex; align-items: center; gap: 3px; min-width: 0; flex: 1;
-  container-type: inline-size;
+.main-chat-title {
+  margin: 0; font-size: 14px; font-weight: 600; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.main-navigation button {
+.main-report-back {
   -webkit-app-region: no-drag;
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 32px; padding: 4px 10px; font: inherit; font-size: 13px; white-space: nowrap;
-  color: var(--text-muted); background: transparent; border: 0; border-radius: 8px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
+  min-height: 32px; background: transparent; color: var(--text);
+  border: 0; border-radius: 8px; font: inherit; cursor: pointer;
 }
-.main-navigation button:hover { background: var(--surface-row); color: var(--text); }
-.main-navigation button[aria-current] { background: rgb(255 255 255 / .10); color: var(--text); }
+.main-report-back:hover { background: var(--surface-row); }
+.workspace-panel-actions > .main-task-button:has(.task-alerts) {
+  display: flex; gap: 4px; width: auto; padding-inline: 6px; border-radius: 8px;
+}
 .task-alerts { color: #eaa750; background: rgb(234 167 80 / 12%); padding: 1px 6px; font-size: 12px; border-radius: 12px; }
-@container (max-width: 345px) {
-  .main-navigation .main-tab-label { display: none; }
-  .main-navigation button { padding-inline: 8px; }
-}
-@container (max-width: 172px) {
-  .main-navigation .task-alerts { display: none; }
-}
-/* Keep the two destinations reachable next to the conversation tools. */
-@container (max-width: 137px) {
-  .has-composer .main-navigation button[aria-current] { display: none; }
-}
 .main-report .conversation-titlebar { justify-content: flex-start; }
 .main-report-scroll { overflow: auto; min-height: 0; height: 100%; container-type: inline-size; }
 .main-report-scroll .settings-content, .main-board {
@@ -158,7 +149,7 @@
   .main-columns, .main-days { padding-top: 18px; margin-top: 16px; }
 }
 @media (pointer: coarse) {
-  .main-navigation button { min-height: 44px; min-width: 44px; }
+  .main-report-back { min-height: 44px; min-width: 44px; }
   .main-board { --board-hit: 44px; font-size: 14px; }
   .main-date, .main-date button, .main-date input, button.main-today, .main-day-picker .usage-icon-button, .task-receipt summary { min-height: 44px; }
   .main-date button, .main-day-picker .usage-icon-button { width: 44px; flex-shrink: 0; }

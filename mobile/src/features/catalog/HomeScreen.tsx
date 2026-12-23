@@ -504,9 +504,6 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           ) : null}
           ListHeaderComponent={activity ? (
             <>
-              {tab === "recent" && desk.resume && (
-                <EntryRow desk={desk} row={desk.resume} show={show} />
-              )}
               {filtered?.supported === false && <Notice text={t("activity.upgradeRequired")} />}
               <Notice text={load.error || channel.error} error />
             </>

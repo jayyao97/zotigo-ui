@@ -10,7 +10,7 @@ import {
   useEffect,
   useContext,
 } from "react";
-import { Bookmark, X, Check, Clock, BookmarkCheck, Undo2 } from "lucide-react";
+import { Bookmark, Check, Clock, BookmarkCheck, Undo2 } from "lucide-react";
 import {
   isText,
   Personal,
@@ -112,10 +112,9 @@ function BookmarkMenu({ id, desk }: { id: string; desk: Desk }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const saved = !!desk.marks.pins[id];
-  const point = desk.marks.resume === id;
   const later = desk.marks.until[id] > Date.now();
-  const Icon = saved || point ? BookmarkCheck : Bookmark;
-  const label = t(saved ? "desk.bookmarkSaved" : point ? "desk.bookmarkResume" : "desk.bookmark");
+  const Icon = saved ? BookmarkCheck : Bookmark;
+  const label = t(saved ? "desk.bookmarkSaved" : "desk.bookmark");
   function close() {
     set(false);
     trigger.current?.focus({ preventScroll: true });
@@ -200,10 +199,6 @@ function BookmarkMenu({ id, desk }: { id: string; desk: Desk }) {
             >
               {later ? <Undo2 size={16} /> : <Clock size={16} />} {t(later ? "desk.now" : "desk.saveLater")}
             </button>
-            <hr />
-            <button type="button" onClick={() => choose(point ? "clear" : "resume")}>
-              <BookmarkCheck size={16} /> {t(point ? "desk.clear" : "desk.point")}
-            </button>
           </div>,
           document.body,
         )}
@@ -213,50 +208,32 @@ function BookmarkMenu({ id, desk }: { id: string; desk: Desk }) {
 type Show = (link: WorkLink) => void;
 function Line({ e, desk, show }: { e: Entry; desk: Desk; show: Show }) {
   const later = !!dueTime(e);
-  const resume = e.kind === "resume";
-  const title = e.title;
   return (
     <div className="desk-line">
-      <button className="desk-title" title={title} onClick={() => show(e.to)}>
-        {resume ? (
-          <span><small>{caption(e)}</small> · {shortMentionTitle(title)}</span>
-        ) : (
-          <>
-            <small>{caption(e)} {dueTime(e)}</small>
-            <span>{title}</span>
-          </>
-        )}
+      <button className="desk-title" title={e.title} onClick={() => show(e.to)}>
+        <small>{caption(e)} {dueTime(e)}</small>
+        <span>{e.title}</span>
       </button>
-      {resume
-        ? desk.marks.resume && (
+      {e.kind !== "change" && (
+        <>
+          <button
+            aria-label={t(later ? "desk.now" : "desk.hour")}
+            title={t(later ? "desk.now" : "desk.hour")}
+            onClick={() => void desk.personal.change(later ? "now" : "later", e.key)}
+          >
+            {later ? <Undo2 size={15} /> : <Clock size={15} />}
+          </button>
+          {(e.kind === "saved" || e.kind === "decision") && (
             <button
-              aria-label={t("desk.clear")}
-              title={t("desk.clear")}
-              onClick={() => void desk.personal.change("clear", e.key)}
+              aria-label={t("desk.done")}
+              title={t("desk.done")}
+              onClick={() => void desk.personal.change("done", e.key)}
             >
-              <X size={15} />
+              <Check size={15} />
             </button>
-          )
-        : e.kind !== "change" && (
-            <>
-              <button
-                aria-label={t(later ? "desk.now" : "desk.hour")}
-                title={t(later ? "desk.now" : "desk.hour")}
-                onClick={() => void desk.personal.change(later ? "now" : "later", e.key)}
-              >
-                {later ? <Undo2 size={15} /> : <Clock size={15} />}
-              </button>
-              {(e.kind === "saved" || e.kind === "decision") && (
-                <button
-                  aria-label={t("desk.done")}
-                  title={t("desk.done")}
-                  onClick={() => void desk.personal.change("done", e.key)}
-                >
-                  <Check size={15} />
-                </button>
-              )}
-            </>
           )}
+        </>
+      )}
     </div>
   );
 }
@@ -282,7 +259,6 @@ export function ActivityDesk({
           </button>
         ))}
       </div>
-      {filter === "recent" && desk.resume && <Line e={desk.resume} desk={desk} show={show} />}
       {(filter === "due" || filter === "later") && (
         <>
           <small>

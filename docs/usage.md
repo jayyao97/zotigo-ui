@@ -212,8 +212,8 @@ needing attention across all dates. Expand a task to see its result and open
 its session. Expand a usage stage to see token details.
 
 On Desktop and Web, select the first icon in the left toolbar to open
-**Main Agent**. Use the title bar to switch between chat, **Task board**
-and **Usage**. Select a session directly in the project tree to continue
+**Main Agent**. Select **Tasks** at the top right to open the task list alongside chat.
+Its toolbar opens the full **Task board** or **Usage**. Select **Main Agent** to return. Select a session directly in the project tree to continue
 working there. On narrow Web screens, open the sidebar from the title bar.
 The following report controls apply to Desktop and Web.
 
@@ -531,12 +531,10 @@ On an iPad with a hardware keyboard, the mobile composer follows the same rules:
 
 The Feishu Channel connection settings on Desktop, Web and mobile accept a trusted COT hostname. Clear the field to use the default, `fsopen.bytedance.net`.
 
-## Pick up where you left off
+## Saved messages and activity
 
-**Activity → Recent** shows the session title for **Pick up where you left off**. On a phone, go back to the project list and tap the bell. Tap it for the original exchange. Opening the full conversation changes your reply destination. Opening a preview keeps your draft and read state in place.
-
-* The bookmark beside a message lets you **Save for later**, **In one hour** or **Set reading position**. In one hour saves directly to Later and moves the message back to To do on this device when due, without sending a notification. An explicit position takes precedence over the automatically remembered one. Clear it to resume automatic tracking.
-* Activity has Recent, Unread, To do and Later. To do includes live approvals, blocking questions, explicitly saved messages and delivered task decisions. Approvals and questions must be answered in their original session. Handling a saved message or decision leaves its task and read state unchanged. The clock moves an item to Later for one hour. Bring it back at any time. These marks and positions are local to this client and host.
+* The bookmark beside a message lets you **Save for later** or **In one hour**. In one hour saves directly to Later and moves the message back to To do on this device when due, without sending a notification.
+* Activity has Recent, Unread, To do and Later. To do includes live approvals, blocking questions, explicitly saved messages and delivered task decisions. Approvals and questions must be answered in their original session. Handling a saved message or decision leaves its task and read state unchanged. The clock moves an item to Later for one hour. Bring it back at any time. These marks are local to this client and host.
 * Type @ at the start of a word in an existing conversation. Pick a session or task. On Desktop and Web, filter by type to see more matches. Type keywords to include closed tasks. Type @ again to add another reference. On Desktop and Web use the arrow keys and press Enter or Tab to insert the selected reference. Press Escape to dismiss the menu. Desktop and Web show a compact label. Hover for the full draft label or delete the reference as one unit. On the Main Agent board, choose **Reference** on multiple task cards to append them to the draft without leaving the board or sending a message. The label and identifier become part of the prompt when sent.
 * Describe several assignments together or use **Multiple assignments** to start a list. Find it in the **+** menu beside the Main Agent message field. Give each item its own destination, constraints and desired report. The model decides how to split them and can ask for clarification. Use **Open session** on a receipt to visit its destination and **View task** to check its details. An uncertain submission requires verification before retrying. The retry control prepares an editable request for just that failed call. It never resubmits the batch.
 * While reading earlier messages or drafting a reply, tap the new updates count to return to the latest reports. Open **Activity → Unread** for unread conversations.
