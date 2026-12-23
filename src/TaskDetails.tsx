@@ -4,18 +4,12 @@ import type { ClientApi } from "../shared/clientTypes";
 import { getLocale, t } from "../shared/i18n";
 import { mainUsageRows, taskStatusKey, taskLabelKey, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
 import { useTaskOverview } from "./useTaskOverview";
+import { Disclosure, PreviewText, TaskRequirements, TaskSummary } from "./TaskContent";
 import { WorkButton } from "./conversation/WorkLinks";
 import { completeCard, targetLabels, taskTitle, type TaskNavigation } from "./TaskActions";
 
 type BoardClient = Pick<ClientApi, "mainOverview">;
 type Open = TaskNavigation["onOpen"];
-
-function Disclosure({ label, children, meta }: { label: string; children: React.ReactNode; meta?: React.ReactNode }) {
-  return <details className="task-disclosure">
-    <summary><ChevronDown size={14} aria-hidden/>{label}{meta}</summary>
-    <div>{children}</div>
-  </details>;
-}
 
 function Receipt({ item, onOpen, title, session, status, single }: {
   item: MainEvent; onOpen: Open; title?: string; session?: string; status?: string; single?: boolean;
@@ -37,7 +31,7 @@ function Receipt({ item, onOpen, title, session, status, single }: {
     {item.title !== title && item.title !== name && !(single && item.handoff) && <strong>{item.title}</strong>}
     {(single || (!link && !preview)) && outcome}
     {!item.conversation && item.verdict && label !== t(`main.verdict.${item.verdict}`) && <small>{t(`main.verdict.${item.verdict}`)}</small>}
-    {item.summary && <p>{item.summary}</p>}
+    {item.summary && <TaskSummary text={item.summary} />}
     {item.state === "recorded" && item.error === "policy" ? <p>{t("main.policyRecorded")}</p>
       : item.error && <p role="alert">{t("main.failure", { code: item.error })}</p>}
     {single && (preview || link) && <div className="task-sources">{preview}{link}</div>}
@@ -47,9 +41,9 @@ function Receipt({ item, onOpen, title, session, status, single }: {
       </time>
     }>
       <small>{reviewed}</small>
-      <p>{followup.evidence}</p>
+      <PreviewText task text={followup.evidence} />
     </Disclosure>}
-    {!single && item.handoff && <Disclosure label={t("main.handoff")}><p>{item.handoff}</p></Disclosure>}
+    {!single && item.handoff && <TaskRequirements handoff={item.handoff} />}
   </div>;
 }
 
@@ -96,11 +90,6 @@ export function TaskDetails({ card, client, partial, onOpen, sessionTitle }: Tas
   const single = visible.events.length === 1 ? visible.events[0] : undefined;
   const goal = v?.title && v.title !== v.goal ? v.goal : undefined;
   const handoff = single?.handoff;
-  const acceptance = v?.acceptance;
-  const requirements = !!(goal || handoff);
-  const section = acceptance
-    ? (requirements ? "panel.requirements" : "main.criteria")
-    : (handoff ? "main.handoff" : "panel.goal");
   return <div className="task-inline">
     {partial && v && !full && !error && <p role="status">{t(data ? "work.unavailable" : "usage.loading")}</p>}
     {visible.events.map(event => <Receipt key={event.id} item={event} onOpen={onOpen}
@@ -111,12 +100,8 @@ export function TaskDetails({ card, client, partial, onOpen, sessionTitle }: Tas
         {label}<ArrowUpRight size={14} aria-hidden/>
       </button>)}
     </div>}
-    {(requirements || acceptance) && <Disclosure label={t(section)}>
-      {handoff && single.title !== taskTitle(card) && single.title !== goal && <b>{single.title}</b>}
-      {goal && goal !== handoff && <p>{goal}</p>}
-      {handoff && <p>{handoff}</p>}
-      {acceptance && <p>{requirements && <b>{t("main.criteria")} · </b>}{acceptance}</p>}
-    </Disclosure>}
+    <TaskRequirements goal={goal !== handoff ? goal : undefined} handoff={handoff} acceptance={v?.acceptance}
+      title={handoff && single.title !== taskTitle(card) && single.title !== goal ? single.title : undefined} />
     {v && <>
       <button type="button" className="task-history-toggle" aria-expanded={history} onClick={() => setHistory(!history)}>
         <ChevronDown size={14} aria-hidden/>{t("main.history")}

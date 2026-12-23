@@ -2107,6 +2107,7 @@ test("session details scopes the task tab to historical assignments and restores
     await press(".related-row");
     assert.equal(document.querySelector(".work-preview"), null);
     assert.match(document.querySelector(".related-detail")!.textContent!, /A much longer goal/);
+    assert.equal(document.querySelector<HTMLDetailsElement>(".related-detail .task-disclosure")?.open, false);
     assert.equal(document.querySelector(".related-detail .task-more"), null);
     await press(".related-row");
     assert.equal(document.querySelector(".related-detail"), null);
@@ -2235,5 +2236,76 @@ test("Add to chat appends a sidebar session to the current draft without Main Ag
     await add();
     assert.equal(document.querySelector(".new-chat-composer .inline-mention")?.textContent, "Other");
     assert.equal(sent.length, 1);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("task previews show the requested revision, with independent summary and requirement disclosures", async () => {
+  const restore = installDom();
+  const root = createRoot(document.getElementById("root")!);
+  const {api} = hostClient();
+  const created = new Date().toISOString();
+  const first = {
+    id: "task_sample", version: 1, title: "Review", goal: "Review the **changes**", state: "active" as const,
+    created, source: "turn", instruction: "Read [notes](https://example.org/doc)  \nNext\n\n- one\ntwo", acceptance: "Check `draft`",
+  };
+  let reads = 0;
+  api.mainOverview = async query => {
+    reads++;
+    assert.deepEqual(query, {view: "task", task: first.id});
+    return {
+      turns: [], tasks: {task_sample: [{ ...first, version: 2, title: "Revised" }, first]},
+      events: [1, 2].map(version => ({
+        id: "e" + version, version, task: first.id, title: "Source " + version, target: "sess_" + version,
+        summary: version === 1 ? "**Ready**\n\nOne caveat" : "New evidence", targetSequence: 21,
+        created, state: "reviewed" as const, review: {}, retries: 0,
+      })),
+    };
+  };
+  try {
+    await act(async () => root.render(<WorkPreview client={api} to={{task: first.id, version: 1}} close={() => {}} open={() => {}} />));
+    const preview = document.querySelector(".work-preview")!;
+    assert.equal(preview.querySelector("header strong")!.textContent, first.title);
+    assert.match(preview.querySelector(".task-meta")!.textContent!, /Historical assignment.*Version 1/);
+    assert.equal(preview.querySelector(".task-meta .work-button")!.getAttribute("title"), "Source 1");
+    assert.doesNotMatch(preview.textContent!, /Revised|New evidence/);
+    assert.equal(preview.querySelector(".task-summary strong")!.textContent, "Ready");
+    const requirements = preview.querySelector<HTMLDetailsElement>(".task-disclosure")!;
+    const toggle = preview.querySelector<HTMLButtonElement>(".summary-toggle")!;
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(requirements.open, false);
+    await act(async () => toggle.click());
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    assert.equal(requirements.open, false);
+    await act(async () => requirements.querySelector("summary")!.click());
+    assert.ok(requirements.open);
+    assert.match(requirements.textContent!, /Source 1/);
+    assert.equal(requirements.querySelector("strong")!.textContent, "changes");
+    assert.equal(requirements.querySelector("a")!.href, "https://example.org/doc");
+    assert.equal(requirements.querySelector("code")!.textContent, "draft");
+    assert.equal(requirements.querySelectorAll("p br").length, 1);
+    assert.equal(requirements.querySelectorAll("li br").length, 1);
+    assert.equal(reads, 1);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("a legacy task with an unbroken goal keeps its full text in the scrollable details", async () => {
+  const restore = installDom();
+  const root = createRoot(document.getElementById("root")!);
+  const {api} = hostClient();
+  const goal = "执行检查".repeat(500);
+  api.mainOverview = async () => ({
+    turns: [], events: [], tasks: {task_old: [{
+      id: "task_old", version: 1, goal, instruction: "[状态]: 未通过\n[原因]: 超时", state: "active", created: new Date().toISOString(), source: "turn",
+    }]},
+  });
+  try {
+    await act(async () => root.render(<WorkPreview client={api} to={{task: "task_old"}} close={() => {}} open={() => {}} />));
+    const header = document.querySelector(".work-preview header strong")!;
+    assert.equal(header.textContent, goal.slice(0, 48) + "…");
+    assert.equal(header.getAttribute("title"), goal);
+    assert.equal(document.querySelector(".work-preview section .task-field p")?.textContent, goal);
+    const instructions = document.querySelector(".task-field:last-child p")!;
+    assert.match(instructions.textContent!, /未通过\s*\[原因\]: 超时/);
+    assert.ok(instructions.querySelector("br"));
   } finally { await act(async () => root.unmount()); restore(); }
 });

@@ -48,6 +48,8 @@ test("task evidence separates the latest review, the original review and manual 
   assert.ok(active.textContent?.includes(t("main.verdict.partial")));
   assert.ok(active.textContent?.includes("Phone logs verified."));
   const [evidence, requirements] = active.querySelectorAll<HTMLDetailsElement>(".task-disclosure");
+  assert.equal(active.querySelector(".task-summary .work-markdown")?.textContent, "Pending a tablet check");
+  assert.ok(requirements.querySelector(".task-field .work-markdown"));
   assert.equal(evidence.open, false);
   assert.equal(requirements.open, false);
   assert.ok(evidence.textContent?.includes("Phone logs verified."));

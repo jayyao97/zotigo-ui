@@ -264,6 +264,8 @@ can limit coverage. The page does not estimate currency amounts.
 
 On Desktop and Web, click a report heading with a chevron to expand or collapse its text. Reports with question marks, tables and session reminders stay visible in full. Use the conversation icon to preview the original message or nearby conversation. If there are several sources, choose one first. The checklist opens the task. A checkmark on a dispatch receipt means submitted. Queued and unconfirmed submissions retain their text labels.
 
+On Desktop and Web, task previews and **Related tasks** show the status, version and progress together. Choose **Expand** for a longer update or open the requirements to check the full goal, instructions and acceptance criteria. When you open an earlier assignment, its progress and sources belong to that version.
+
 Previews render Markdown tables, code and web links. Expand the previous or next message for context, or choose **Open session** for images and local files. Previewing saved text leaves the conversation’s unread status unchanged.
 
 On mobile, tap **Open session** on a report to continue working. Tap the document icon to preview the source or the checklist to see task details. The preview keeps **Open session** in the upper right while you scroll.

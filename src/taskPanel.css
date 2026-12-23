@@ -212,8 +212,29 @@
 .task-more[aria-disabled=true] { cursor: wait; opacity: .5; }
 .task-panel .task-rail { color-scheme: dark; scroll-padding-top: 58px; }
 .task-entry .task-inline.related-detail { padding-inline: 8px; }
-.task-entry .related-detail .work-button { display: flex; max-width: 100%; }
+.task-inline .task-meta {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 0 8px; font-size: 12px; color: var(--text-muted); line-height: 1.5;
+}
+.task-inline .task-meta .work-button { gap: 5px; padding-inline: 0; color: var(--blue); font-size: 12px; }
+.task-inline .task-meta .work-button:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+.task-inline .task-summary { margin: 6px 0; }
+.task-inline .work-markdown p { white-space: normal; margin: 0; }
+.task-inline .task-field + .task-field { margin-top: 10px; }
+.task-inline .task-field > b { display: block; margin-bottom: 2px; font-size: 12px; }
+.task-inline .task-field { color: var(--text-muted); }
+.task-inline .task-summary .summary-toggle {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 28px; cursor: pointer;
+  background: transparent; border: none; border-radius: var(--radius-sm); padding: 0;
+  font-size: 12px; color: var(--board-link, var(--blue));
+}
+.task-inline .summary-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.task-inline .summary-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
+.task-inline .task-sources .work-button { justify-content: flex-start; padding-inline: 0; max-width: 100%; }
+.task-inline .task-sources .work-button > span { overflow-wrap: anywhere; }
+.task-inline > .task-summary + .task-disclosure { padding-top: 6px; border-top: 1px solid var(--border); }
 @media (hover:none), (pointer:coarse), (any-pointer:coarse) {
+  .task-inline .task-summary .summary-toggle, .task-inline .task-disclosure > summary { min-height: 44px; min-width: 44px; }
   @container (min-width: 350px) {
     .task-panel-row .task-row-actions { position: absolute; bottom: 2px; right: 4px; }
     .task-panel-row .task-go { padding-right: 140px; }

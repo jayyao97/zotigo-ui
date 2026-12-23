@@ -18,10 +18,10 @@ button.report-title:hover svg { color: var(--text); }
 .report-tools { flex: none; gap: 2px; }
 .report-body .message-bubble.assistant { font-size: 14px; line-height: 1.55; }
 .report-body[data-folded=true] .markdown-copy { color: var(--text-muted); }
-.report-body[data-folded=true] .markdown-copy > p:first-child {
+.foldable-prose[data-folded=true] .markdown-copy > p:first-child {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.report-body[data-folded=true] .markdown-copy > p ~ * { display: none; }
+.foldable-prose[data-folded=true] .markdown-copy > p ~ * { display: none; }
 .work-actions { margin: 4px 0; flex-wrap: wrap; font-size: 13px; }
 .work-actions > button, .work-preview > header button, .work-preview .work-button, .report-tools .work-button,
 .report-tools .desk-mark > button {
@@ -45,6 +45,7 @@ button.report-title:hover svg { color: var(--text); }
 .work-preview::backdrop { background: rgb(0 0 0 / 40%); }
 .work-preview > header, .work-preview > footer { flex-wrap: wrap; padding: 8px 14px; gap: 10px; font-size: 14px; }
 .work-preview > header strong { color: var(--text); font-weight: 600; }
+.work-preview > header .task-name { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .work-preview > header button:last-child { margin-inline-start: auto; border-radius: 50%; }
 .work-preview > footer { justify-content: flex-end; }
 .work-preview > footer .work-button { background: var(--surface-row); color: var(--text); padding-inline: 10px; }
@@ -53,13 +54,14 @@ button.report-title:hover svg { color: var(--text); }
   padding: 16px 22px; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6;
   overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border);
 }
+.work-preview > section:has(.related-detail) { padding-block: 8px 12px; }
 .work-preview > section > * + * { margin-top: 12px; }
-.work-preview .markdown-copy :is(h1,h2,h3,h4,h5,h6) { margin: 6px 0 0; font-size: 1.08em; font-weight: 600; }
-.work-preview .markdown-copy pre { overflow: auto; background: var(--surface-row); padding: 10px; border-radius: 8px; }
-.work-preview .markdown-copy pre code { padding: 0; background: transparent; white-space: pre; }
-.work-preview .preview-table { overflow: auto; }
-.work-preview .markdown-copy th { background: var(--surface-row); font-weight: 500; }
-.work-preview .markdown-copy td { min-width: 7em; overflow-wrap: break-word; }
+.work-markdown :is(h1,h2,h3,h4,h5,h6) { margin: 6px 0 0; font-size: 1.08em; font-weight: 600; }
+.work-markdown pre { overflow: auto; background: var(--surface-row); padding: 10px; border-radius: 8px; }
+.work-markdown pre code { padding: 0; background: transparent; white-space: pre; }
+.work-markdown .preview-table { overflow: auto; }
+.work-markdown th { background: var(--surface-row); font-weight: 500; }
+.work-markdown td { min-width: 7em; overflow-wrap: break-word; }
 .work-adjacent { font-size: 13px; color: var(--text-muted); }
 .work-adjacent summary { cursor: pointer; list-style: none; min-height: 26px; width: fit-content; }
 .work-adjacent summary::-webkit-details-marker { display: none; }

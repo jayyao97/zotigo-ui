@@ -1,5 +1,4 @@
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { PreviewText, TaskRequirements, TaskSummary, useFoldableProse } from "../TaskContent";
 import { messageTimestamp } from "./messageTimestamp";
 import { useTaskOverview } from "../useTaskOverview";
 import { useExpandedTasks } from "../TaskActions";
@@ -7,7 +6,7 @@ import { TaskLabel, taskListTitle } from "../TaskLabel";
 import { Mark, Marker } from "./Attention";
 import { dispatchIssues } from "../../shared/attention";
 import { ArrowUpRight, Bell, Check, ChevronDown, ChevronRight, Clock, CircleAlert, ListChecks, MessageSquareText, X } from "lucide-react";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientApi } from "../../shared/clientTypes";
 import { t } from "../../shared/i18n/index";
 import {
@@ -20,7 +19,6 @@ import {
   relatedSubtitle,
   type RelatedFilter,
   type Report,
-  workLink,
   taskDetail,
   workDetail,
   type WorkDetail,
@@ -30,7 +28,7 @@ import type { DisplayItem } from "../../shared/zotigod";
 
 export const WorkNavigation = createContext<(link: WorkLink) => void>(() => {});
 
-export function WorkButton({ to, label, compact }: { to: WorkLink; label?: string; compact?: boolean }) {
+export function WorkButton({ to, label, compact, hint }: { to: WorkLink; label?: string; compact?: boolean; hint?: string }) {
   const show = useContext(WorkNavigation);
   const task = "task" in to;
   const preview = task || !!(to.sequence || to.through);
@@ -40,7 +38,7 @@ export function WorkButton({ to, label, compact }: { to: WorkLink; label?: strin
     <button
       type="button"
       className="work-button"
-      title={compact ? label || t(action) : undefined}
+      title={hint || (compact ? label || t(action) : undefined)}
       aria-haspopup={preview ? "dialog" : undefined}
       onClick={() => show(to)}
     >
@@ -53,38 +51,14 @@ export function WorkButton({ to, label, compact }: { to: WorkLink; label?: strin
 function ReportMessage({ report, item, session, latest, children }: {
   report: Report; item: DisplayItem; session: string; latest?: boolean; children: ReactNode;
 }) {
-  const body = useRef<HTMLDivElement>(null);
-  const [foldable, setFoldable] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const { foldable, expanded, toggle, bodyProps } = useFoldableProse(
+    item, report.kind === "task" && item.content?.length === 1,
+  );
   const [showSources, setShowSources] = useState(false);
   const kind = t(report.kind === "task" ? "work.report" : "work.inbox");
   const time = messageTimestamp(item.created_at);
   const sources = report.sources ?? [];
 
-  // Only condense prose. Keep questions, reminders and structured results visible.
-  useLayoutEffect(() => {
-    const copy = body.current?.querySelector(".markdown-copy");
-    const first = copy?.firstElementChild;
-    if (report.kind !== "task" || item.content?.length !== 1 || !copy || !first ||
-        copy.querySelector(":scope > :not(p), img, .markdown-image-status") || /[?？]/.test(copy.textContent ?? "")) {
-      setFoldable(false);
-      return;
-    }
-    if (copy.childElementCount > 1) {
-      setFoldable(true);
-      return;
-    }
-    const measure = () => {
-      const line = parseFloat(window.getComputedStyle(first).lineHeight);
-      setFoldable(first.scrollHeight > line * 2 + 1);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(first);
-    return () => observer.disconnect();
-  }, [item, report.kind]);
-
-  const folded = foldable && !expanded;
   const label = report.title ? taskListTitle(report.title) : kind;
   const description = report.title ? kind + " · " + report.title : kind;
   const heading = <>
@@ -98,7 +72,7 @@ function ReportMessage({ report, item, session, latest, children }: {
         {foldable ? (
           <button type="button" className="report-title" aria-expanded={expanded}
             aria-label={description} title={description}
-            onClick={() => setExpanded(!expanded)}>{heading}</button>
+            onClick={toggle}>{heading}</button>
         ) : <div className="report-title" title={description}>{report.title && <span className="sr-only">{kind}</span>}{heading}</div>}
         {time && <time dateTime={item.created_at} title={time.full}>{time.label}</time>}
         <div className="report-tools">
@@ -122,7 +96,7 @@ function ReportMessage({ report, item, session, latest, children }: {
           ))}
         </div>
       )}
-      <div ref={body} className="report-body" data-folded={folded} onFocusCapture={() => folded && setExpanded(true)}>
+      <div className="report-body foldable-prose" {...bodyProps}>
         {children}
       </div>
     </div>
@@ -191,13 +165,31 @@ function RelatedAssignment({client, row}: Pick<RelatedProps, "client"> & {row: R
   if (error || !data) return <p role="status">{t(error ? "work.unavailable" : "usage.loading")}</p>;
   if (!data.tasks?.[row.id]?.some(version => version.version === row.version)) return <p role="status">{t("work.unavailable")}</p>;
   const detail = taskDetail({task: row.id, version: row.version}, data);
+  return <TaskSnapshot detail={detail} title={row.title || row.goal} />;
+}
+
+// A snapshot has already been resolved to a specific version. Reuse the
+// board's presentation without fetching the current card or its actions.
+function TaskSnapshot({ detail, title }: { detail: WorkDetail; title: string }) {
+  const task = detail.task;
+  if (!task) return null;
+  const single = detail.links.length === 1 ? detail.links[0] : undefined;
+  const names = [task.title, single?.title].filter(name => name && name !== title && name !== detail.heading);
   return <div className="task-inline related-detail">
-    {detail.heading !== row.title && row.title && <p>{detail.heading}</p>}
-    {detail.paragraphs.map((line, i) => <p key={i}>{line}</p>)}
-    {detail.links.map((link, i) => {
-      const duplicate = detail.links.some(other => other.title === link.title && other.to.session !== link.to.session);
-      return <WorkButton key={i} to={link.to} label={duplicate ? link.title + " · " + link.to.session : link.title}/>;
-    })}
+    <div className="task-meta">
+      <span>{task.status} · {task.version}</span>
+      {single && <WorkButton to={single.to} hint={single.title} />}
+    </div>
+    {task.summaries.map(text => <TaskSummary key={text} text={text} />)}
+    {detail.links.length > 1 && <div className="task-sources">
+      {detail.links.map((link, i) => {
+        const duplicate = detail.links.some(other => other.title === link.title && other.to.session !== link.to.session);
+        const name = duplicate ? link.title + " · " + link.to.session : link.title;
+        return <WorkButton key={i} to={link.to} hint={name} label={name || t("work.source", { number: i + 1 })} />;
+      })}
+    </div>}
+    <TaskRequirements title={[...new Set(names)].join(" · ")} goal={detail.heading !== title ? detail.heading : undefined}
+      instruction={task.instruction} acceptance={task.acceptance} />
   </div>;
 }
 
@@ -322,23 +314,6 @@ export function RelatedTasks({client, id, revision, active = true, ...view}: Rel
   );
 }
 
-// Previewed messages belong to another session. Never resolve its files or
-// images against the current workspace. Route web and work links via the app.
-const previewComponents: Components = {
-  table: ({ children }) => <div className="preview-table"><table>{children}</table></div>,
-  img: ({ alt }) => <em>{alt || t("markdownImage.image")}</em>,
-  a: ({ href, children }) => href && (/^(https?:\/\/|mailto:)/i.test(href) || workLink(href))
-    ? <a href={href}>{children}</a> : <>{children}{href && <code> ({href})</code>}</>,
-};
-
-function PreviewText({ text }: { text: string }) {
-  return (
-    <div className="markdown-copy">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={previewComponents}>{text}</ReactMarkdown>
-    </div>
-  );
-}
-
 function AdjacentMessage({ label, text }: { label: string; text: string }) {
   return (
     <details className="work-adjacent">
@@ -387,28 +362,32 @@ export function WorkPreview({
     };
   }, [to, client]);
   const title = t("task" in to ? "work.task" : to.sequence ? "work.originalTitle" : "work.contextTitle");
+  const fullName = detail?.task && (detail.task.title || detail.heading);
+  // Older assignments may only have a long, unpunctuated goal. Keep the
+  // header bounded and let TaskSnapshot show the complete text on demand.
+  const name = fullName && taskListTitle(fullName);
+  const taskName = name && Array.from(name).length > 48 ? Array.from(name).slice(0, 48).join("") + "…" : name;
   return (
     <dialog className="work-preview" ref={ref} onCancel={close} aria-label={title}>
       <header>
         {back && <button onClick={back}>{t("work.back")}</button>}
-        <strong>{title}</strong>
+        {detail?.task && <ListChecks size={16} aria-hidden />}
+        <strong className={detail?.task ? "task-name" : undefined} title={fullName}>{taskName || title}</strong>
         {"session" in to && <time>{detail?.heading}</time>}
         <button aria-label={t("work.close")} title={t("work.close")} onClick={close}>
           <X size={16} />
         </button>
       </header>
       <section>
-        {detail ? (
+        {detail?.task ? (
+          <TaskSnapshot detail={detail} title={taskName || title} />
+        ) : detail ? (
           <>
-            {"task" in to && <strong>{detail.heading}</strong>}
             {detail.before && <AdjacentMessage label={t("work.previous")} text={detail.before} />}
             {detail.paragraphs.map((p, i) => (
               <PreviewText key={i} text={p} />
             ))}
             {detail.after && <AdjacentMessage label={t("work.next")} text={detail.after} />}
-            {detail.links.map((l, i) => (
-              <WorkButton key={i} to={l.to} label={l.title} />
-            ))}
           </>
         ) : (
           <p role="status">{t(failed ? "work.unavailable" : "usage.loading")}</p>

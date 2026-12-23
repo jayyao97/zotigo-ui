@@ -192,7 +192,7 @@ type Reader = {
 };
 export interface WorkDetail {
   heading: string;
-  task?: { version: string; status: string; instruction?: string; acceptance?: string; summaries: string[] };
+  task?: { title?: string; version: string; status: string; instruction?: string; acceptance?: string; summaries: string[] };
   paragraphs: string[];
   links: { title: string; to: Source }[];
   before?: string;
@@ -222,6 +222,7 @@ export function taskDetail(to: { task: string; version?: number }, data: MainOve
     : latest?.state === "cancelled" ? t("main.state.cancelled") : t("main.awaiting");
   const matches = data.events.filter((e) => e.task === to.task && e.version === version.version);
   const task = {
+    title: version.title,
     version: t("main.version", { version: version.version }),
     status: latest && latest.version !== version.version ? t("work.newer", { version: latest.version }) : status,
     instruction: version.instruction,
@@ -231,13 +232,7 @@ export function taskDetail(to: { task: string; version?: number }, data: MainOve
   return {
     heading: version.goal,
     task,
-    paragraphs: [
-      task.version,
-      task.status,
-      task.instruction && t("main.instruction") + "\n" + task.instruction,
-      task.acceptance && t("main.criteria") + "\n" + task.acceptance,
-      ...task.summaries,
-    ].filter((p): p is string => !!p),
+    paragraphs: task.summaries,
     links: matches.flatMap((e) =>
       e.target && sessionID.test(e.target)
         ? [
