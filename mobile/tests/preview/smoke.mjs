@@ -537,8 +537,18 @@ try {
   await evaluate(`window.releaseCheck(); true`);
   await wait(`!!${updateButton} && ${updateButton}.getAttribute('aria-disabled') !== 'true'`, 'Update is available once the check answered');
   await shot('02f-daemon-update');
-  await click('Update channel'); await tapSheet('Git branch'); await bodyIncludes('feature/desktop');
-  await shot('02f-branches'); await tapSheet('Update channel'); await tapSheet('Close sheet'); await delay(400);
+  await evaluate(`__ZOTIGO_PREVIEW__.updateCalls('home')`);
+  await click('Update channel'); await tapSheet('Git branch');
+  await input('Branch name', '../bad'); await bodyIncludes('Enter a valid branch name');
+  await input('Branch name', ' feature/direct-entry ');
+  await shot('02f-branches');
+  assert.deepEqual(await evaluate(`__ZOTIGO_PREVIEW__.updateCalls('home').filter(c=>c!=='status')`), []);
+  await tapSheet('Save and check'); await bodyIncludes('feature/direct-entry'); await delay(400);
+  assert.deepEqual(await evaluate(`__ZOTIGO_PREVIEW__.updateCalls('home').filter(c=>c!=='status')`), ['channel','check']);
+  await click('Update channel'); await tapSheet('Git branch');
+  await wait(`document.querySelector('[aria-label="Branch name"]')?.value === 'feature/direct-entry'`);
+  await tapSheet('Update channel'); await tapSheet('Development'); await delay(400);
+  checks.push('Git branch entry validates locally, skips listings and saves only on explicit confirmation');
   // Cancel while it waits: one request, however often it is tapped; the
   // update stays prepared. As the daemon, an accepted cancel answers
   // "waiting" and its worker returns to "ready" afterwards: the button stays

@@ -5354,7 +5354,9 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
 .settings-row.update-source small, .settings-row.update-branch small { overflow-wrap: anywhere; }
 .settings-row.update-branch { flex-wrap: wrap; gap: 12px; }
 .settings-row.update-branch > span { flex: 1 1 270px; }
-.settings-row.update-branch select { max-width: min(260px, 100%); text-overflow: ellipsis; }
+.settings-row.update-branch .update-actions { flex: 2 1 410px; min-width: 0; }
+.settings-row.update-branch .update-branch-name { flex: 1 1 218px; min-width: 0; min-height: 34px; padding: 0 10px; }
+.settings-row.update-branch small.error { width: 100%; color: var(--red); }
 .update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-row.update-branch label { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
 .settings-row .runtime-settings-wrap { min-width: 0; max-width: 100%; }
@@ -5366,6 +5368,7 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
 
 .settings-favorite-fields select,
 .settings-row select,
+.update-branch-name,
 .settings-page-header-select,
 .settings-secondary-button {
   flex: 0 0 auto;
@@ -5559,8 +5562,9 @@ html[data-platform="web"] .settings-sidebar-chrome { height: 12px; }
   .settings-content h1 { margin-bottom: 28px; }
   .settings-page-header { flex-wrap: wrap; gap: 12px; margin-bottom: 28px; }
   .settings-row { align-items: flex-start; flex-direction: column; gap: 12px; }
-  .settings-row.update-branch > span { flex: none; width: 100%; }
-  .settings-row.update-branch :is(select, button) { min-height: 44px; }
+  .settings-row.update-branch > span, .settings-row.update-branch .update-actions { flex: none; width: 100%; }
+  .settings-row.update-branch .update-branch-name { flex-basis: 100%; }
+  .settings-row.update-branch :is(.update-branch-name, button) { min-height: 44px; }
   .channels-detail > header { min-height: 58px; padding-inline: 16px; }
   .channels-detail-scroll { padding: 10px 16px 56px; }
 }

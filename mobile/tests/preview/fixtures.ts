@@ -694,7 +694,10 @@ function answerUpdate(host: HostState, method: string, body: Record<string, unkn
     return envelope({ ...status });
   }
   if (body.action === "branches") return envelope({ ...status, branches: ["feature/desktop", "master"] });
-  if (body.action === "channel") status.channel = body.channel as "stable" | "development";
+  if (body.action === "channel") {
+    status.channel = body.channel as typeof status.channel;
+    status.target = status.channel.startsWith("branch:") ? { ...target, commit: "a".repeat(40) } : target;
+  }
   if (body.action === "check") status.checked_at = new Date().toISOString();
   if (body.action === "prepare") status.phase = "ready";
   if (body.action === "apply") status.phase = "waiting";

@@ -312,7 +312,7 @@ for (const changed of [false, true]) test("single-card prepare handles 409 and "
   }
 });
 
-test("the client branch picker checks a pinned local daemon without installing or changing remote hosts", async () => {
+test("a typed client branch checks a pinned local daemon without installing or changing remote hosts", async () => {
   const dom = new JSDOM('<div id="root"></div>', {url:"https://zotigo.test"});
   const globals = {window:dom.window, document:dom.window.document, Event:dom.window.Event, IS_REACT_ACT_ENVIRONMENT:true};
   const saved = Object.keys(globals).map(key => [key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
@@ -327,7 +327,7 @@ test("the client branch picker checks a pinned local daemon without installing o
     calls.push(action);
     const key = hostId ?? target;
     const item: UpdateStatus = states.get(key) ?? {...status, branch_updates:true, component:target==="client"?"desktop":"daemon"};
-    if (action === "branches") return {...item,branches:["topic/ui"]};
+
     if (action === "channel" && channel) {
       sources.push(key + ":" + channel);
       if (key === "local" && refusePair) throw new Error("busy local daemon");
@@ -345,23 +345,45 @@ test("the client branch picker checks a pinned local daemon without installing o
     const picker = document.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!;
     await act(async()=>{ picker.value=value; picker.dispatchEvent(new Event("change",{bubbles:true})); });
   }
+  // React DOM was loaded before this test installed its document.
+  Object.assign(dom.window.HTMLInputElement.prototype, { attachEvent() {}, detachEvent() {} });
+  const field = () => document.querySelector<HTMLInputElement>(".update-branch-name")!;
+  const submit = () => document.querySelector<HTMLButtonElement>(".update-branch button[type=submit]")!;
+  async function typeBranch(name: string) {
+    await act(async () => {
+      field().value = name;
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
   try {
     await act(async()=>root.render(<ClientContext.Provider value={{api,kind:"desktop"}}><UpdateSettings hosts={hosts} api={api}/></ClientContext.Provider>));
     await select("Desktop · this computer · Update channel","git");
-    await select("Branch","topic/ui");
+    assert.equal(submit().disabled, true);
+    await typeBranch("https://example.org/sample");
+    assert.equal(field().getAttribute("aria-invalid"), "true");
+    assert.equal(submit().disabled, true);
+    await typeBranch("  topic/ui  ");
+    assert.equal(submit().disabled, false);
+    assert.ok(!calls.includes("branches"));
     assert.deepEqual(sources,[]);
-    await act(async()=>[...document.querySelectorAll("button")].find(button=>button.textContent==="Check branch")!.click());
+    await act(async()=>submit().click());
     assert.deepEqual(sources,["client:branch:topic/ui","local:paired:topic/ui"]);
     assert.ok(!calls.some(action=>action==="prepare" || action==="apply"));
     assert.match(document.body.textContent!,/aaaaaaaaaaaa/);
     assert.match(document.body.textContent!,/bbbbbbbbbbbb/);
     assert.match(document.body.textContent!,/Use Update all/);
+    await select("Desktop · this computer · Update channel","change");
+    assert.equal(field().value, "topic/ui");
+    await typeBranch("fix/new-name");
+    await act(async()=>field().dispatchEvent(new dom.window.KeyboardEvent("keydown", {key: "Escape", bubbles: true})));
+    assert.equal(field(), null);
+    assert.equal(sources.length, 2);
     await select("Desktop · this computer · Update channel","development");
     assert.deepEqual(sources.slice(-2),["client:development","local:development"]);
     refusePair = true;
     await select("Desktop · this computer · Update channel","git");
-    await select("Branch","topic/ui");
-    await act(async()=>[...document.querySelectorAll("button")].find(button=>button.textContent==="Check branch")!.click());
+    await typeBranch("topic/ui");
+    await act(async()=>submit().click());
     assert.match(document.body.textContent!, /busy local daemon/);
   } finally {
     await act(async()=>root.unmount());
