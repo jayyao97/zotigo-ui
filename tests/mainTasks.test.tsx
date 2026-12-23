@@ -31,11 +31,11 @@ test("task evidence separates the latest review, the original review and manual 
   const created = new Date().toISOString();
   const client: Pick<ClientApi, "mainOverview"> = {
     async mainOverview(query) {
-      const task = { created, source: "turn", version: 1, goal: "Verify release" };
+      const task = { created, source: "turn", version: 1, goal: "Verify release", acceptance: "Check phone and tablet" };
       return {
         tasks: { t: [{ ...task, id: "t", state: "active" }], done: [{ ...task, id: "done", version: 2, state: "closed" }] },
         turns: [],
-        events: ["t", "done"].map(id => ({ id, task: id, version: 1, created, title: "Check build", review: {}, retries: 0,
+        events: ["t", "done"].map(id => ({ id, task: id, version: 1, created, title: "Check build", target: "sess_mobile", handoff: "Test the release", review: {}, retries: 0,
           state: "reviewed", verdict: "partial", summary: "Pending a tablet check", outcome: "turn_failed",
           followup: { turn: "continued", through: 52, sequence: 50, batch: "batch2", finished: created, evidence: "Phone logs verified.",
             previousVerdict: "needs_user", previousSummary: query?.view === "task" ? "Which device?" : undefined } })),
@@ -47,6 +47,19 @@ test("task evidence separates the latest review, the original review and manual 
   await act(async () => active.querySelector<HTMLElement>("summary")!.click());
   assert.ok(active.textContent?.includes(t("main.verdict.partial")));
   assert.ok(active.textContent?.includes("Phone logs verified."));
+  const [evidence, requirements] = active.querySelectorAll<HTMLDetailsElement>(".task-disclosure");
+  assert.equal(evidence.open, false);
+  assert.equal(requirements.open, false);
+  assert.ok(evidence.textContent?.includes("Phone logs verified."));
+  assert.equal(evidence.querySelector("small")?.textContent, evidence.querySelector("time")?.title);
+  assert.equal(requirements.querySelector("summary")?.textContent, t("panel.requirements"));
+  assert.match(requirements.textContent!, /Test the release.*Check phone and tablet/);
+  assert.equal(active.querySelectorAll(".task-sources button").length, 2);
+  assert.equal(active.querySelector(".task-sources .work-button")?.getAttribute("aria-haspopup"), "dialog");
+  await act(async () => requirements.querySelector("summary")!.click());
+  assert.ok(requirements.open);
+  assert.equal(evidence.open, false);
+  assert.equal(active.querySelector("details.task-content")?.hasAttribute("open"), true);
   assert.ok(!active.textContent?.includes(t("main.executionFailed")));
   assert.equal(active.querySelector(".task-receipt time")?.getAttribute("datetime"), created);
   const closed = document.querySelector('.main-review[data-column="closed"]')!;
@@ -262,7 +275,7 @@ test("alert-only tasks resolve all matching sessions and disambiguate repeated n
       return {
         turns: [],
         tasks: {task_test: [{id: "task_test", created, source: "turn", version: 2, goal: "Check", state: "active"}]},
-        events: targets.map((target, index) => ({id: "event" + index, target, task: "task_test",
+        events: targets.map((target, index) => ({id: "event" + index, target, targetSequence: 10, task: "task_test",
           version: 2, created, title: "Check", state: "reviewed" as const, retries: 0, review: {},
           verdict: index ? "verified" as const : "blocked" as const, summary: "Result " + index})),
       };
@@ -280,6 +293,7 @@ test("alert-only tasks resolve all matching sessions and disambiguate repeated n
   assert.deepEqual(opened, ["sess_b"]);
   assert.equal(document.querySelector(".task-inline"), null);
   await act(async () => document.querySelector<HTMLButtonElement>(".task-go")!.click());
+  assert.equal(document.querySelectorAll(".task-receipt")[1].querySelectorAll(".task-sources button").length, 2);
   assert.match(document.querySelectorAll(".task-receipt")[1].textContent!, /sess_b.*Result 1/);
 });
 

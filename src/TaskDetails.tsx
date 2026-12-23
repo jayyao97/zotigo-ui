@@ -10,28 +10,46 @@ import { completeCard, targetLabels, taskTitle, type TaskNavigation } from "./Ta
 type BoardClient = Pick<ClientApi, "mainOverview">;
 type Open = TaskNavigation["onOpen"];
 
-function Receipt({ item, onOpen, title, session, status }: {
-  item: MainEvent; onOpen: Open; title?: string; session?: string; status?: string;
+function Disclosure({ label, children, meta }: { label: string; children: React.ReactNode; meta?: React.ReactNode }) {
+  return <details className="task-disclosure">
+    <summary><ChevronDown size={14} aria-hidden/>{label}{meta}</summary>
+    <div>{children}</div>
+  </details>;
+}
+
+function Receipt({ item, onOpen, title, session, status, single }: {
+  item: MainEvent; onOpen: Open; title?: string; session?: string; status?: string; single?: boolean;
 }) {
-  const target = item.target;
+  const {target, followup} = item;
   const label = t(taskStatusKey(item));
   const name = session || (target && !title ? item.title : undefined);
+  const preview = target && (followup || item.targetSequence) ? (
+    <WorkButton to={{ session: target, sequence: followup?.sequence, through: item.targetSequence }} />
+  ) : null;
+  const link = target && name && <button type="button" onClick={() => onOpen(target)}>
+    {name}<ArrowUpRight size={14} aria-hidden/>
+  </button>;
+  const finished = followup && new Date(followup.finished);
+  const reviewed = finished && t("main.followup", { time: finished.toLocaleString(getLocale()) });
+  const outcome = label !== status && <small>{label}</small>;
   return <div className="task-receipt">
-    {target && name && <button type="button" onClick={() => onOpen(target)}>{name}<ArrowUpRight size={14} aria-hidden /></button>}
-    {item.title !== title && item.title !== name && <strong>{item.title}</strong>}
-    {label !== status && <small>{label}</small>}
-    {item.followup && <small><time dateTime={item.followup.finished}>
-      {t("main.followup", { time: new Date(item.followup.finished).toLocaleString(getLocale()) })}
-    </time></small>}
+    {!single && (link || preview) && <div className="task-sources">{link}{preview}{outcome}</div>}
+    {item.title !== title && item.title !== name && !(single && item.handoff) && <strong>{item.title}</strong>}
+    {(single || (!link && !preview)) && outcome}
     {!item.conversation && item.verdict && label !== t(`main.verdict.${item.verdict}`) && <small>{t(`main.verdict.${item.verdict}`)}</small>}
     {item.summary && <p>{item.summary}</p>}
-    {item.followup && <><small>{t("main.followupEvidence")}</small><p>{item.followup.evidence}</p></>}
     {item.state === "recorded" && item.error === "policy" ? <p>{t("main.policyRecorded")}</p>
       : item.error && <p role="alert">{t("main.failure", { code: item.error })}</p>}
-    {target && !!(item.followup || item.targetSequence) && (
-      <WorkButton to={{ session: target, sequence: item.followup?.sequence, through: item.targetSequence }} />
-    )}
-    {item.handoff && <details><summary>{t("main.handoff")}</summary><p>{item.handoff}</p></details>}
+    {single && (preview || link) && <div className="task-sources">{preview}{link}</div>}
+    {followup && finished && <Disclosure label={t("main.followupEvidence")} meta={
+      <time dateTime={followup.finished} title={reviewed}>
+        {finished.toLocaleString(getLocale(), {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"})}
+      </time>
+    }>
+      <small>{reviewed}</small>
+      <p>{followup.evidence}</p>
+    </Disclosure>}
+    {!single && item.handoff && <Disclosure label={t("main.handoff")}><p>{item.handoff}</p></Disclosure>}
   </div>;
 }
 
@@ -75,26 +93,33 @@ export function TaskDetails({ card, client, partial, onOpen, sessionTitle }: Tas
   const full = partial && data && !error ? completeCard(card, data) : undefined;
   const visible = full ?? card;
   const targets = targetLabels(visible, sessionTitle);
-  const multi = targets.length > 1;
+  const single = visible.events.length === 1 ? visible.events[0] : undefined;
+  const goal = v?.title && v.title !== v.goal ? v.goal : undefined;
+  const handoff = single?.handoff;
+  const acceptance = v?.acceptance;
+  const requirements = !!(goal || handoff);
+  const section = acceptance
+    ? (requirements ? "panel.requirements" : "main.criteria")
+    : (handoff ? "main.handoff" : "panel.goal");
   return <div className="task-inline">
     {partial && v && !full && !error && <p role="status">{t(data ? "work.unavailable" : "usage.loading")}</p>}
     {visible.events.map(event => <Receipt key={event.id} item={event} onOpen={onOpen}
-      title={taskTitle(card)} status={visible.events.length === 1 ? t(taskLabelKey(card)) : undefined}
-      session={multi ? targets.find(target => target.id === event.target)?.label : undefined}/>)}
-    {v?.acceptance && <p><b>{t("main.criteria")}</b> · {v.acceptance}</p>}
-    {targets.length > 0 && (!multi || !visible.events.some(event => event.target)) && <div className="task-targets">
-      <b>{t("panel.allTargets")}</b>
+      title={taskTitle(card)} single={!!single} status={single ? t(taskLabelKey(card)) : undefined}
+      session={targets.find(target => target.id === event.target)?.label}/>)}
+    {targets.length > 0 && !visible.events.some(event => event.target) && <div className="task-sources">
       {targets.map(({id, label}) => <button type="button" key={id} onClick={() => onOpen(id)}>
-        {label}<ArrowUpRight size={13} aria-hidden/>
+        {label}<ArrowUpRight size={14} aria-hidden/>
       </button>)}
     </div>}
+    {(requirements || acceptance) && <Disclosure label={t(section)}>
+      {handoff && single.title !== taskTitle(card) && single.title !== goal && <b>{single.title}</b>}
+      {goal && goal !== handoff && <p>{goal}</p>}
+      {handoff && <p>{handoff}</p>}
+      {acceptance && <p>{requirements && <b>{t("main.criteria")} · </b>}{acceptance}</p>}
+    </Disclosure>}
     {v && <>
-      {v.title && v.title !== v.goal && <details className="task-instruction">
-        <summary><ChevronDown size={13} aria-hidden/>{t("panel.goal")}</summary>
-        <p>{v.goal}</p>
-      </details>}
       <button type="button" className="task-history-toggle" aria-expanded={history} onClick={() => setHistory(!history)}>
-        <ChevronDown size={13} aria-hidden/>{t("main.history")}
+        <ChevronDown size={14} aria-hidden/>{t("main.history")}
       </button>
       {error && (history || partial) && <p role="alert">{error}</p>}
       {history && !error && <div className="task-history">

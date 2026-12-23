@@ -8,7 +8,7 @@
   cursor: pointer; font-size: 13px; overflow-wrap: anywhere; text-align: start;
 }
 .work-preview header button:hover { color: var(--text); background: var(--surface-row); }
-.work-actions > button, .work-preview .work-button, .task-receipt .work-button {
+.work-actions > button, .work-preview .work-button {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
@@ -27,7 +27,7 @@
 }
 .work-button svg { flex: none; }
 .work-actions .desk-mark > button { min-width: 32px; }
-.work-preview section .work-button, .task-receipt .work-button { margin: 8px 6px 0 0; }
+.work-preview section .work-button { margin: 8px 6px 0 0; }
 .work-preview { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .work-preview { margin: auto; padding: 0; width: min(520px,92vw); max-height: 82dvh; }
 .work-preview::backdrop { background: rgb(0 0 0 / 48%); }
@@ -37,8 +37,7 @@
 .work-preview section p { white-space: pre-wrap; margin: 8px 0; }
 .work-adjacent { max-height: 6em; overflow: auto; }
 @media (pointer: coarse) {
-  .work-actions > button, .work-actions .desk-mark > button, .work-preview .work-button, .work-preview header button,
-  .task-receipt .work-button { min-height: 44px; min-width: 44px; }
+  .work-actions > button, .work-actions .desk-mark > button, .work-preview .work-button, .work-preview header button { min-height: 44px; min-width: 44px; }
 }
 .work-report > .report-title { min-width: 0; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .work-report > time { flex-shrink: 0; }

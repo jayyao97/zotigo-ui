@@ -12,6 +12,7 @@ export const zhCN: Record<MessageKey, Message> = {
   "panel.close": "关闭任务",
   "panel.reopen": "重新打开",
   "panel.filter": "筛选任务",
+  "panel.requirements": "任务要求与验收",
   "panel.goal": "任务目标",
   "panel.more": "{title} 的操作",
   "panel.manage": "仅改变跟踪状态，正在执行的会话会继续。重新打开会创建新版本，不会重新派发。",

@@ -12,6 +12,7 @@ export const en = {
   "panel.close": "Close task",
   "panel.reopen": "Reopen task",
   "panel.filter": "Filter tasks",
+  "panel.requirements": "Requirements and acceptance criteria",
   "panel.goal": "Task goal",
   "panel.more": "Actions for {title}",
   "panel.manage": "Changes affect tracking only. Existing sessions continue. Reopening starts a new revision without rerunning work.",

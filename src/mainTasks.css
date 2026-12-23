@@ -127,7 +127,7 @@
 .main-review button:hover, .main-review summary:hover { color: var(--board-link); }
 .task-receipt { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 .main-review p { white-space: pre-wrap; margin: 6px 0 0; color: var(--text-muted); line-height: 1.55; }
-.main-review small, .task-receipt details { display: block; margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+.main-review small { display: block; margin-top: 6px; font-size: 12px; color: var(--text-muted); }
 .task-history { font-size: 12px; }
 .main-board [role="alert"] { color: var(--red); }
 @container (max-width: 1040px) {
