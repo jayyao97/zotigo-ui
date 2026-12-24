@@ -1,7 +1,8 @@
-import { matchingSession, taskRows } from "../shared/taskSessions";
+import { taskRows } from "../shared/taskSessions";
 import { useEffect, useState } from "react";
 import { ChartColumn, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, CircleMinus, FileCheck2, Inbox, ListChecks, Search } from "lucide-react";
-import type { ClientApi } from "../shared/clientTypes";
+import type { ClientApi, DesktopWorkspace } from "../shared/clientTypes";
+import { useTaskSessions } from "./useTaskSessions";
 import { anchor, mentionTokens } from "../shared/attention";
 import { TaskLabel } from "./TaskLabel";
 import { t } from "../shared/i18n";
@@ -10,15 +11,17 @@ import { useMainDate } from "./MainDate";
 import { TaskActions, taskTitle, useDecisions, useExpandedTasks } from "./TaskActions";
 import { TaskDetails } from "./TaskDetails";
 
-type Client = Pick<ClientApi, "mainOverview" | "decideTask">;
+type Client = Pick<ClientApi, "mainOverview" | "decideTask" | "querySessions">;
 
 const groups = ["attention","progress","results","closed"] as const;
 
-export function TaskPanel({client, active, selected, main, draft, onReference, onOpen, onReport, sessionTitle}: {
+export function TaskPanel({client, active, selected, main, draft, onReference, onOpen, onReport, sessionTitle: localTitle, workspaceTitle, pagedWorkspaces}: {
+  pagedWorkspaces?: DesktopWorkspace[];
   client: Client; active: boolean; selected?: string; main: boolean; draft: string;
   onReference: (id: string, title: string, remove: boolean) => void;
   onOpen: (session: string) => void; onReport: (page: "board" | "usage") => void;
   sessionTitle: (id: string) => string | undefined;
+  workspaceTitle?: (id: string) => string | undefined;
 }) {
   const {today} = useMainDate();
   const [data, setData] = useState<{cards: TaskCard[]; partial: Set<string>; editable: boolean}>();
@@ -61,7 +64,8 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
 
   const filter = query.trim().toLowerCase();
   const terms = filter.split(/\s+/);
-  const cards = data && taskRows(data.cards, sessionTitle, filter);
+  const {title: sessionTitle, workspace} = useTaskSessions(client, active, data?.cards, localTitle, pagedWorkspaces);
+  const cards = data && taskRows(data.cards, sessionTitle, filter, id => workspaceTitle?.(id) ?? workspace(id));
   const mentioned = new Set(mentionTokens(draft).map(token => token.href));
   const changed = data?.cards.find(c => c.id === decisions.changed);
   return <section className="task-panel" aria-label={t("panel.tasks")}>
@@ -89,7 +93,7 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
             onClick={() => setCollapsed(open ? [...collapsed, group] : collapsed.filter(g => g !== group))}>
             <ChevronDown size={13}/>{t(`main.group.${group}`)}<span>{rows.length}</span>
           </button>
-          {open && rows.map(({card: c, ids, names}) => {
+          {open && rows.map(({card: c, ids, names, context}) => {
             const label = taskTitle(c);
             const statusKey = taskLabelKey(c);
             const status = t(statusKey);
@@ -103,9 +107,6 @@ export function TaskPanel({client, active, selected, main, draft, onReference, o
               : label;
             const open = expanded.ids.includes(c.id);
             const partial = data?.partial.has(c.id);
-            const session = matchingSession(names, display, terms);
-            const context = !open && session && (session !== display || ids.length > 1)
-              ? { name: session, more: ids.length - 1 } : undefined;
             return <div key={c.id} className="task-entry" data-expanded={open}>
               <div className="task-panel-row" data-current={selected && ids.includes(selected)}>
                 <span className="task-status"><Icon size={15} aria-hidden /></span>

@@ -116,9 +116,8 @@ function TaskDetail({ detail, show, single }: {
   const task = detail.task!;
   const links = detail.links.filter(({ to }) => !single || to.sequence || to.through);
   const title = task.title || detail.heading;
-  const short = !task.title && Array.from(title).length > 56 ? Array.from(title).slice(0,56).join("") + "…" : title;
   return <View style={{gap: space.md}}>
-    <Text selectable style={styles.title}>{short}</Text>
+    <Text selectable style={styles.title}>{title}</Text>
     <Text style={styles.muted}>{task.status} · {task.version}</Text>
     {task.summaries.map(text => <TaskSummary key={text} text={text} />)}
     {links.map(({ title, to }, index) => {
@@ -136,7 +135,7 @@ function TaskDetail({ detail, show, single }: {
         </View>
       </View>;
     })}
-    <TaskRequirements goal={short !== detail.heading ? detail.heading : undefined}
+    <TaskRequirements goal={title !== detail.heading ? detail.heading : undefined}
       instruction={task.instruction} acceptance={task.acceptance} />
   </View>;
 }

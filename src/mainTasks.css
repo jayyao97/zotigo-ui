@@ -68,6 +68,11 @@
   box-shadow: inset 0 0 0 1px var(--border), 0 1px 4px #0003;
 }
 .main-board-filters { margin-top: 18px; }
+.main-board-filters input[type=search] {
+  min-width: 0; flex: 1 1 160px; max-width: 320px; min-height: var(--board-hit);
+  font: inherit; color: var(--text); padding-inline: 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
+}
 .board-menu { position: relative; display: inline-flex; align-items: center; }
 .board-menu svg { position: absolute; pointer-events: none; color: var(--text-muted); }
 .board-menu svg:first-child { left: 12px; }
@@ -110,6 +115,8 @@
 .task-content > summary::-webkit-details-marker { display: none; }
 .task-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; margin-top: 10px; }
 .task-count { grid-column: 1; margin-top: 4px; color: var(--text-muted); font-size: 12px; }
+.task-origin { grid-column: 1; display: flex; gap: 6px; margin-top: 4px; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.task-origin > span + span { flex: none; }
 .task-title strong { min-width: 0; font-size: 15px; line-height: 1.4; font-weight: 600; }
 .task-preview { display: block; margin-top: 6px; color: var(--text-muted); line-height: 1.55; }
 .task-content:not([open]) > summary :is(strong, .task-preview) {

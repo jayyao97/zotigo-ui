@@ -17,6 +17,7 @@ import {
   relatedSubtitle,
   type RelatedFilter,
   type Dispatch,
+  type Report,
   type WorkLink,
 } from "@zotigo/shared/workLinks";
 import type { DisplayItem } from "@zotigo/shared/zotigod";
@@ -27,9 +28,27 @@ import { useCatalogLoad } from "../catalog/hooks";
 
 type Show = (target: WorkLink) => void;
 
-export function ReportHeading({ item, id }: { item: DisplayItem; id: string }) {
+type ReportProps = { item: DisplayItem; id: string };
+
+export function ReportRow({ item, id, show, onToggle, children }: ReportProps & {
+  show: Show; onToggle: () => void; children: ReactNode;
+}) {
   const report = mainReport(id, item);
-  if (!report) return null;
+  if (!report) return children;
+  const part = item.content?.length === 1 && item.content[0];
+  const summary = report.kind === "task" && part && part.type === "text" && part.text;
+  // An inverted FlatList reverses the direct children of each native cell.
+  // Keep the heading, body and controls together in a single normal column.
+  return (
+    <View collapsable={false}>
+      <ReportHeading item={item} id={id} report={report} />
+      {summary ? <TaskSummary text={summary} onToggle={onToggle}>{children}</TaskSummary> : children}
+      <ReportLinks item={item} id={id} report={report} show={show} />
+    </View>
+  );
+}
+
+function ReportHeading({ item, id, report }: ReportProps & { report: Report }) {
   return (
     <View
       style={{
@@ -56,16 +75,9 @@ export function ReportHeading({ item, id }: { item: DisplayItem; id: string }) {
   );
 }
 
-export function ReportBody({item, id, children, onToggle}: {item:DisplayItem; id:string; children:ReactNode; onToggle: () => void}) {
-  const part = item.content?.length === 1 && item.content[0];
-  if (!part || part.type !== "text" || !part.text || mainReport(id,item)?.kind !== "task") return children;
-  return <TaskSummary text={part.text} onToggle={onToggle}>{children}</TaskSummary>;
-}
-
-export function ReportLinks({ item, id, show }: { item: DisplayItem; id: string; show: Show }) {
-  const report = mainReport(id, item);
-  const sources = report?.sources ?? [];
-  if (!report || (!report.task_id && !sources.length)) return null;
+function ReportLinks({ item, id, report, show }: ReportProps & { report: Report; show: Show }) {
+  const sources = report.sources ?? [];
+  if (!report.task_id && !sources.length) return null;
   const context = report.title || reportTime(item);
   const describe = (label: string) => context ? label + " · " + context : label;
   const single = sources.length === 1 ? sources[0] : undefined;

@@ -287,7 +287,7 @@ export function ListRow({
 }: {
   title: string;
   titleLines?: number;
-  subtitle?: string;
+  subtitle?: ReactNode;
   subtitleLines?: number;
   caption?: string;
   value?: string;
@@ -339,11 +339,11 @@ export function ListRow({
         >
           {title}
         </Text>
-        {!!subtitle && (
+        {typeof subtitle === "string" ? !!subtitle && (
           <Text numberOfLines={large ? 0 : subtitleLines} style={styles.muted}>
             {subtitle}
           </Text>
-        )}
+        ) : subtitle}
         {large && !!value && <Text style={[styles.muted, type.callout]}>{value}</Text>}
         {!!caption && <Text numberOfLines={1} ellipsizeMode="middle" style={styles.muted}>{caption}</Text>}
       </View>

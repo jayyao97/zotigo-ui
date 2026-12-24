@@ -7,7 +7,7 @@ import { Mentions } from "../features/conversation/Attention";
 import { mainReport, taskRefreshSequence } from "@zotigo/shared/workLinks";
 import { incoming, retryDraft } from "@zotigo/shared/attention";
 import type { WorkLink } from "@zotigo/shared/workLinks";
-import { DispatchLinks, ReportBody, ReportHeading, ReportLinks, RelatedTasks } from "../features/conversation/WorkLinks";
+import { DispatchLinks, ReportRow, RelatedTasks } from "../features/conversation/WorkLinks";
 import { mainSessionId, runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
 import { interactionState } from "@zotigo/shared/interactionState";
 import { t } from "@zotigo/shared/i18n/index";
@@ -533,30 +533,26 @@ function ConversationContent() {
           />
         );
       return (
-        <>
-        <ReportHeading item={item} id={id}/>
-        <ReportBody item={item} id={id} onToggle={leaveLatest}>
-        <MessageCard
-          onWork={showWork}
-          sessionId={id}
-          interactionPending={item.interaction ? interactionState(item, state.items, state.status === "connected", pending.interactions) : undefined}
-          item={item}
-          openFile={openFile}
-          live={previewIds.has(item.id)}
-          turnAction={turnActions.get(item.id)}
-          onFork={forkFrom}
-          forkDisabled={busy || switching || !!turn}
-          projection={projection}
-          onSubagent={setOptionPane}
-          subagentDisabled={busy}
-          revealReasoning={row.revealReasoning}
-          onSelectText={selectText}
-          onLocateMessage={(target) => setHistory({ target })}
-          onSelecting={leaveLatest}
-        />
-        </ReportBody>
-        <ReportLinks item={item} id={id} show={showWork}/>
-        </>
+        <ReportRow item={item} id={id} show={showWork} onToggle={leaveLatest}>
+          <MessageCard
+            onWork={showWork}
+            sessionId={id}
+            interactionPending={item.interaction ? interactionState(item, state.items, state.status === "connected", pending.interactions) : undefined}
+            item={item}
+            openFile={openFile}
+            live={previewIds.has(item.id)}
+            turnAction={turnActions.get(item.id)}
+            onFork={forkFrom}
+            forkDisabled={busy || switching || !!turn}
+            projection={projection}
+            onSubagent={setOptionPane}
+            subagentDisabled={busy}
+            revealReasoning={row.revealReasoning}
+            onSelectText={selectText}
+            onLocateMessage={(target) => setHistory({ target })}
+            onSelecting={leaveLatest}
+          />
+        </ReportRow>
       );
     },
     [

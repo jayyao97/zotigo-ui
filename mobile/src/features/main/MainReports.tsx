@@ -1,4 +1,4 @@
-import { completeCard, matchingSession, targetLabels, taskRows } from "@zotigo/shared/taskSessions";
+import { completeCard, targetLabels, taskRows, type TaskRow } from "@zotigo/shared/taskSessions";
 import { mainSessionId } from "@zotigo/shared/runtimeSwitches";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
 import { sessionId, sessionTitle } from "../../core/catalog";
@@ -7,7 +7,7 @@ import { Disclosure, PreviewText, SessionAction, TaskRequirements, TaskSummary }
 import { WorkPreview } from "../conversation/WorkPreview";
 import type { Source } from "@zotigo/shared/workLinks";
 import { useCallback, useMemo, useState } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
@@ -60,21 +60,30 @@ function useReport(view: MainQuery["view"], period = "day") {
 
 const taskIcons = { attention: CircleAlert, progress: Clock, results: ClipboardList, closed: Archive };
 
-type Row = ReturnType<typeof taskRows>[number];
-
-function Task({ row, expanded, toggle, filter, manage, titles, partial }: {
-  row: Row; partial: boolean; expanded: boolean; toggle: () => void; filter: string;
+function Task({ row, expanded, toggle, manage, titles, partial }: {
+  row: TaskRow; partial: boolean; expanded: boolean; toggle: () => void;
   manage?: () => void; titles?: Map<string, string>;
 }) {
-  const {card, ids, names} = row;
+  const {card, context} = row;
+  const {fontScale} = useWindowDimensions();
   const current = card.current;
   const title = current?.title || current?.goal || taskHighlight(card)?.title || t("main.details");
-  const name = matchingSession(names, title, filter.split(/\s+/));
-  const caption = name && (name !== title || ids.length > 1) ? name + (ids.length > 1 ? " +" + (ids.length-1) : "") : undefined;
   const status = t(taskLabelKey(card));
+  const showFull = expanded || fontScale > 1.2;
   return <ListGroup>
     <ListRow icon={taskIcons[card.column]} title={title} titleLines={expanded ? 0 : 2}
-      subtitle={caption ? status + " · " + caption : status} subtitleLines={expanded ? 0 : 1} expanded={expanded} onPress={toggle}
+      subtitle={context ? <View style={{flexDirection: showFull ? "column" : "row", gap: space.xs}}>
+        {showFull ? <Text style={styles.muted}>{context.name}{context.more > 0 ? " +" + context.more : ""}</Text>
+          : <View style={{flex: 1, minWidth: 0, flexDirection: "row"}}>
+            {context.parts.length > 1 && <>
+              <Text style={[styles.muted, {maxWidth: "42%"}]} numberOfLines={1}>{context.parts[0]}</Text>
+              <Text style={styles.muted}> / </Text>
+            </>}
+            <Text style={[styles.muted, {flex: 1}]} numberOfLines={1}>{context.parts.at(-1)}</Text>
+          </View>}
+        {!showFull && context.more > 0 && <Text style={styles.muted}>+{context.more}</Text>}
+        <Text style={[styles.muted, !showFull && {maxWidth: "55%", textAlign: "right"}]}>{status}</Text>
+      </View> : status} expanded={expanded} onPress={toggle}
       accessory={manage && <IconButton icon={Ellipsis} label={t("panel.more",{title})} onPress={manage}/>} />
     {expanded && <TaskBody receipt={card} title={title} titles={titles} partial={partial && !!current} />}
   </ListGroup>;
@@ -174,12 +183,18 @@ export function MainTasksScreen() {
   const filter = query.trim().toLowerCase();
   const { header, report, range, load } = useReport("board", period);
   const client = useDaemon();
-  const catalog = useCatalogLoad(useCallback(async () => new Map((await client.catalog()).map(item =>
-    [sessionId(item), sessionTitle(item)])), [client]), false, client);
+  const catalog = useCatalogLoad(useCallback(async (signal: AbortSignal) => {
+    const { sessions, workspaces } = await client.taskCatalog(signal);
+    const names = new Map(workspaces.map(w => [w.id, w.title]));
+    return {
+      titles: new Map(sessions.map(item => [sessionId(item), sessionTitle(item)])),
+      workspaces: new Map(sessions.map(item => [sessionId(item), names.get(item.organization?.workspace_id ?? "")])),
+    };
+  }, [client]), false, client);
   const [selection, select] = useState<TaskVersion>();
   const all = useMemo(() => report ? taskCards(report, range) : [], [report, range]);
   const items = useMemo(() => {
-    const cards = taskRows(all, id => catalog.data?.get(id), filter);
+    const cards = taskRows(all, id => catalog.data?.titles.get(id), filter, id => catalog.data?.workspaces.get(id));
     return ["attention", "progress", "results", "closed"].flatMap(column => {
       if (!range && column !== "attention") return [];
       return cards.filter(row => row.card.column === column).map((row, i) => ({ ...row, first: !i }));
@@ -209,7 +224,7 @@ export function MainTasksScreen() {
           (version?.state === "active" || version?.state === "closed");
         return <View style={{gap:space.sm,marginTop:first ? space.sm : 0}}>
           {first && <Text accessibilityRole="header" style={styles.sectionTitle}>{t(`main.group.${card.column}`)}</Text>}
-          <Task key={version?.version} row={item} partial={!range} titles={catalog.data} filter={filter}
+          <Task key={version?.version} row={item} partial={!range} titles={catalog.data?.titles}
             manage={canManage ? () => select(version) : undefined} expanded={expanded.includes(card.id)}
             toggle={() => expand(prev => prev.includes(card.id) ? prev.filter(id => id !== card.id) : [...prev,card.id])} />
         </View>;

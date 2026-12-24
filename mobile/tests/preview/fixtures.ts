@@ -1043,7 +1043,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
     if (body.pinned) host.pins.push(item);
     return envelope({});
   }
-  if (path === "/catalog/sessions") {
+  if (path === "/catalog/sessions" || path === "/catalog/snapshot") {
     if (host.fault === "catalog")
       return failure(
         "Fixture: catalog is temporarily unavailable. Pull to retry.",
@@ -1051,6 +1051,7 @@ export const fixtureFetch: Fetch = async (input, init = {}) => {
       );
     return envelope({
       sessions: [...host.sessions.keys()].map((id) => projection(host, id)),
+      workspaces: path === "/catalog/snapshot" ? host.workspaces : undefined,
     });
   }
   if (path === "/repositories") {

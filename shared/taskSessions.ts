@@ -27,22 +27,40 @@ export function matchingSession(names: string[], label: string, terms: string[])
   return best;
 }
 
-export function taskRows(cards: TaskCard[], sessionTitle: (id: string) => string | undefined, filter: string) {
-  const terms = filter.split(/\s+/);
-  return cards.map(card => {
+type Lookup = (id: string) => string | undefined;
+
+export function taskRows(cards: TaskCard[], sessionTitle: Lookup | undefined, filter: string, workspaceTitle?: Lookup) {
+  const terms = filter.trim().toLowerCase().split(/\s+/);
+  return cards.flatMap(card => {
     const ids = destinations(card, "row");
-    // Only catalog titles identify conversations. A receipt title describes the work.
-    const names = ids.flatMap(id => {
-      const name = sessionTitle(id)?.trim();
-      return name && name !== id ? [name] : [];
+    const highlight = taskHighlight(card);
+    const label = card.current?.title || card.current?.goal || highlight?.title || "";
+    // Resolve only execution targets. A receipt title describes the work, not the session.
+    const origins = ids.flatMap(id => {
+      const title = sessionTitle?.(id)?.trim();
+      const session = title && title !== id ? title : undefined;
+      const workspace = workspaceTitle?.(id)?.trim();
+      const parts = workspace ? [workspace] : [];
+      if (session && session !== workspace && (!workspace || session !== label)) parts.push(session);
+      return parts.length ? [{ id, parts, name: parts.join(" / ") }] : [];
     });
-    return { card, ids, names };
-  }).filter(({card, names}) => {
-    if (!filter) return true;
-    const text = [card.current?.title, card.current?.goal, taskHighlight(card)?.title, ...names].join(" ").toLowerCase();
-    return terms.every(term => text.includes(term));
+    // Keep the displayed source aligned with the status and summary. Search
+    // can still select a better match without reordering the navigation menu.
+    const primary = origins.findIndex(origin => origin.id === highlight?.target);
+    if (primary > 0) origins.unshift(...origins.splice(primary, 1));
+    const names = origins.map(origin => origin.name);
+    if (filter) {
+      const text = [label, card.current?.goal, highlight?.title, ...names].join(" ").toLowerCase();
+      if (!terms.every(term => text.includes(term))) return [];
+    }
+    const name = matchingSession(names, label, terms);
+    const context = name && (name !== label || ids.length > 1)
+      ? { ...origins[names.indexOf(name)], more: ids.length - 1 } : undefined;
+    return [{ card, ids, names, context }];
   });
 }
+
+export type TaskRow = ReturnType<typeof taskRows>[number];
 
 export function targetLabels(card: TaskCard, sessionTitle?: (id: string) => string | undefined) {
   const labels = destinations(card).map(id => ({

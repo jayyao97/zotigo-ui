@@ -185,9 +185,11 @@ test("board appends several references without opening a session and reflects ed
   };
   let draft = "prior [$skill]";
   const render = () => act(async () => root.render(<MainTasks active client={client} draft={draft}
+    sessionTitle={() => "Release"} workspaceTitle={() => "Client"}
     onOpen={async () => assert.fail("must stay on the board")}
     onReference={(id, title) => { draft = appendTaskMention(draft, id, title); }} />));
   await render();
+  assert.equal(document.querySelector(".task-origin")?.textContent, "Client / Release");
   const buttons = () => [...document.querySelectorAll<HTMLButtonElement>(".task-links button")].filter(b => b.title === t("desk.referenceTask"));
   assert.equal(buttons().length, 2);
   for (const button of buttons()) {
@@ -356,8 +358,9 @@ test("collapsed task rows surface catalog titles and prefer the matching session
     },
     async decideTask() { assert.fail("read-only host"); },
   };
-  const render = async (names: Record<string, string>) => act(async () => root.render(
+  const render = async (names: Record<string, string>, workspaces?: Record<string, string>) => act(async () => root.render(
     <TaskPanel active client={client} main draft="" onReport={() => {}} sessionTitle={id => names[id]}
+      workspaceTitle={id => workspaces?.[id]}
       onOpen={() => assert.fail("unexpected navigation")} onReference={() => {}} />));
   await render({sess_ios: "sess_ios"});
   assert.equal(document.querySelector(".task-context"), null);
@@ -377,7 +380,59 @@ test("collapsed task rows surface catalog titles and prefer the matching session
   await render({sess_ios: "Mobile iOS", sess_android: "Mobile Android"});
   await search("release mobile android");
   assert.equal(document.querySelector(".task-session")?.textContent, "Mobile Android");
+  await render({sess_ios: "Build", sess_android: "Build"}, {sess_ios: "Phone", sess_android: "Tablet"});
+  await search("release tablet build");
+  assert.equal(document.querySelector(".task-session")?.textContent, "Tablet / Build");
+  await act(async () => document.querySelector<HTMLButtonElement>(".task-go")!.click());
+  assert.equal(document.querySelector(".task-session")?.textContent, "Tablet / Build");
   assert.deepEqual(queries, ["board", "attention"]);
+});
+
+test("task views retry only failed batches of off-page targets on refresh", async context => {
+  const {dom, root} = boardDOM(context);
+  let poll!: () => void;
+  dom.window.setTimeout = ((fn: () => void, delay: number) => {
+    if (delay === 10000 || delay === 15000) poll = fn;
+    return 1;
+  }) as typeof dom.window.setTimeout;
+  const created = new Date().toISOString();
+  const pagedWorkspaces = [{id: "ws", project_id: "p", title: "Client", root_path: "/ws", status: "ready" as const, created_at: created, updated_at: created}];
+  const requests: string[][] = [];
+  const client: Pick<ClientApi, "mainOverview" | "querySessions" | "decideTask"> = {
+    async mainOverview() {
+      return {turns: [], events: Array.from({length: 202}, (_, i) => ({
+        id: "event" + i, task: "task" + i, target: "sess_" + i, title: "Verify", created,
+        state: "waiting" as const, retries: 0, review: {},
+      }))};
+    },
+    async querySessions({ids = [], limit}) {
+      requests.push(ids);
+      assert.equal(limit, ids.length);
+      if (requests.length === 2) throw new Error("offline");
+      return {
+        sessions: [],
+        bindings: ids.map(id => ({conversation_id: "c" + id, daemon_session_id: id, created_at: created})),
+        conversations: ids.map(id => ({id: "c" + id, title: "Build " + id, workspace_id: "ws", project_id: "p", created_at: created, updated_at: created})),
+      };
+    },
+    async decideTask() { assert.fail("unexpected action"); },
+  };
+  const props = {active: true, client, pagedWorkspaces, sessionTitle: (id: string) => id === "sess_0" ? "Local" : undefined,
+    onOpen: async () => { assert.fail("unexpected navigation"); }};
+  for (const view of [<TaskPanel {...props} main draft="" onReport={() => {}} onReference={() => {}}/>, <MainTasks {...props}/>]) {
+    requests.length = 0;
+    await act(async () => root.render(view));
+    assert.deepEqual(requests.map(ids => ids.length), [200, 1]);
+    assert.ok(!requests.flat().includes("sess_0"));
+    assert.match(document.body.textContent!, /Client \/ Build sess_1/);
+    assert.doesNotMatch(document.body.textContent!, /Client \/ Build sess_99/);
+    await act(async () => poll());
+    await act(async () => poll());
+    assert.deepEqual(requests.map(ids => ids.length), [200, 1, 1]);
+    assert.match(document.body.textContent!, /Client \/ Build sess_1/);
+    assert.match(document.body.textContent!, /Client \/ Build sess_99/);
+    assert.match(document.body.textContent!, /Local/);
+  }
 });
 
 test("awaiting revisions keep older sessions available for navigation only", async context => {

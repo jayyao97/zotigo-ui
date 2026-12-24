@@ -392,6 +392,18 @@ test("alert details resolve the same revision, distinguish duplicate sessions an
   const [row] = taskRows([card], id => id === "tablet" ? "iPad testing" : "Phone testing", "release ipad");
   assert.equal(matchingSession(row.names, task.goal, ["release", "ipad"]), "iPad testing");
   assert.equal(taskRows([card], () => "Check", "missing").length, 0);
+  const workspace = (id: string) => id === "tablet" ? "Client" : "Store";
+  const [match] = taskRows([card], () => "Check", "release CLIENT check", workspace);
+  assert.deepEqual(match.context?.parts, ["Client", "Check"]);
+  assert.equal(match.context?.more, 1);
+  const reversed = {...card, events: [...card.events].reverse()};
+  const [blocked] = taskRows([reversed], () => "Check", "Release", workspace);
+  assert.equal(blocked.context?.name, "Store / Check");
+  assert.deepEqual(blocked.ids, ["tablet", "phone"]);
+  assert.equal(taskRows([reversed], () => "Check", "Client", workspace)[0].context?.id, "tablet");
+  assert.deepEqual(taskRows([partial], () => "Check", "client", workspace), []);
+  assert.equal(taskRows([partial], workspace, "", workspace)[0].context?.name, "Store");
+  assert.equal(taskRows([partial], id => id, "", workspace)[0].context?.name, "Store");
   const revised = parseMainOverview({ tasks: { task_x: [{ ...task, version: 2 }] }, events: [alert, success] });
   assert.equal(completeCard(partial, revised), undefined);
 });

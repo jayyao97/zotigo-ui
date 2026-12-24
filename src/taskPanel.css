@@ -98,6 +98,16 @@
   color: var(--text-muted); min-width: 0;
 }
 .task-go .task-context > span { font-size: 12px; font-weight: 400; }
+.task-go .task-session > span { font: inherit; }
+:is(.task-content:not([open]), .task-go[aria-expanded=false]) .task-session {
+  display: flex; gap: 4px; min-width: 0;
+}
+:is(.task-content:not([open]), .task-go[aria-expanded=false]) .task-session > span {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+:is(.task-content:not([open]), .task-go[aria-expanded=false]) .task-session > span:first-child:not(:only-child) {
+  flex-shrink: 0; max-width: 45%;
+}
 .task-context > :not(.task-session) { flex: none; }
 .task-context small { margin-left: auto; max-width: 48%; }
 .task-row-actions { display: flex; align-items: center; }
@@ -138,13 +148,16 @@
   grid-template-columns: minmax(0,1fr) auto;
   row-gap: 3px;
 }
-.task-panel .task-go[aria-expanded=true] span {
+.task-panel .task-go[aria-expanded=true] > span:first-child {
   grid-column: 1 / -1;
   white-space: normal;
   overflow-wrap: anywhere;
   font-weight: 550;
   line-height: 20px;
 }
+.task-go[aria-expanded=true]:has(.task-context) time { grid-column: 2; grid-row: 2; }
+.task-go[aria-expanded=true] .task-context { grid-column: 1; grid-row: 2; }
+.task-go[aria-expanded=true] .task-session, .task-go[aria-expanded=true] .task-session span { white-space: normal; overflow-wrap: anywhere; }
 .task-go[aria-expanded=true] small { text-align: left; }
 .task-entry .task-inline { padding: 0 14px 9px 36px; overflow-wrap: anywhere; }
 .task-entry .task-receipt { margin-top: 6px; padding-top: 6px; }
@@ -208,7 +221,7 @@
     & time { opacity: 0; }
     & .task-row-actions { pointer-events: auto; opacity: 1; }
   }
-  .task-panel-row .task-go[aria-expanded=true] span { padding-right: var(--time-width); }
+  .task-panel-row .task-go[aria-expanded=true] > span:first-child { padding-right: var(--time-width); }
   .task-row-actions button:hover { background: var(--border); }
   @container (width < 540px) {
     .task-entry[data-expanded=false] .task-panel-row:has(.task-go > small) .task-row-actions { top: auto; bottom: 0; }
@@ -249,9 +262,12 @@
     .task-panel-row .task-go:has(> small) span { grid-column: 1 / -1; margin-right: -134px; }
     .task-panel-row .task-go:has(> small) { grid-template-rows: auto 44px; padding-bottom: 0; }
     .task-panel-row .task-go small { text-align: left; }
-    .task-panel-row .task-go:has(.task-context) {
-      grid-template-rows: auto 44px; padding: 5px 6px 0;
-    }
-    .task-panel-row .task-context { margin-right: 134px; }
+    .task-panel-row:has(.task-context) .task-row-actions { position: static; }
+    .task-panel-row .task-go:has(.task-context) { padding-right: 6px; }
+  }
+  @container (min-width: 480px) {
+    .task-panel-row:has(.task-go[aria-expanded=false] .task-context) .task-row-actions { position: absolute; }
+    .task-panel-row .task-go[aria-expanded=false]:has(.task-context) { grid-template-rows: auto 44px; padding-bottom: 0; }
+    .task-panel-row .task-go[aria-expanded=false] .task-context { margin-right: 134px; }
   }
 }

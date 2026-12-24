@@ -13,6 +13,7 @@ import { readSessionHistoryTail } from "../shared/sessionHistoryTail";
 import { useVisibleWorkspaces } from "./useVisibleWorkspaces";
 import { applySidebarOrder, sidebarTree } from "../shared/sidebarOrdering";
 import { useSessionPages } from "./useSessionPages";
+import { sessionIndex } from "./useTaskSessions";
 import type { ChannelActivityMode } from "./activitySettings";
 import { loadSessionIntoState, mergeSessionPage, mergeCatalogStructure } from "../shared/sessionPages";
 import { discardUsageCache } from "./usage/useUsageData";
@@ -879,15 +880,14 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   }, [client, surfaceActive, mainConfigurable, activeMainAgent, switchingMain]);
   const forkSourceBinding = desktopState.bindings.find((binding) => binding.daemon_session_id === selectedSession?.forked_from?.session_id);
   // Task lists resolve many session names per render, including while filtering.
-  const watchedSessionTitle = useMemo(() => {
-    const titles = new Map(desktopState.conversations.map(c => [c.id, c.title]));
-    const sessions = new Map<string, string | undefined>();
-    for (const binding of desktopState.bindings) {
-      const id = binding.daemon_session_id;
-      if (id && !sessions.has(id)) sessions.set(id, titles.get(binding.conversation_id));
-    }
-    return (id: string) => sessions.get(id);
-  }, [desktopState.bindings, desktopState.conversations]);
+  const { watchedSessionTitle, taskWorkspaceTitle } = useMemo(() => {
+    const sessions = sessionIndex(desktopState);
+    const workspaces = new Map(desktopState.workspaces.map(w => [w.id, w.title]));
+    return {
+      watchedSessionTitle: (id: string) => sessions.get(id)?.title,
+      taskWorkspaceTitle: (id: string) => workspaces.get(sessions.get(id)?.workspace_id ?? ""),
+    };
+  }, [desktopState.bindings, desktopState.conversations, desktopState.workspaces]);
   const forkSourceConversation = forkSourceBinding
     ? desktopState.conversations.find((conversation) => conversation.id === forkSourceBinding.conversation_id)
     : undefined;
@@ -4125,7 +4125,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
           </header>
           <Activity mode={mainPage === "board" ? "visible" : "hidden"}>
             <div className="main-report-scroll">
-              <MainTasks key={clientScope} client={client} active={surfaceActive} onOpen={openScheduledSession} sessionTitle={watchedSessionTitle}
+              <MainTasks key={clientScope} client={client} active={surfaceActive} onOpen={openScheduledSession} sessionTitle={watchedSessionTitle} workspaceTitle={taskWorkspaceTitle}
+                pagedWorkspaces={desktopState.sessionQueryVersion === 1 ? desktopState.workspaces : undefined}
                 draft={mainReport ? activePrompt : ""} onReference={addTaskToDraft} />
             </div>
           </Activity>
@@ -4648,7 +4649,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
               }}/>}
             <Activity mode={relatedSession ? "hidden" : "visible"}>
               <WorkNavigation.Provider value={showWork}>
-                <TaskPanel key={clientScope} client={client} selected={selectedBinding?.daemon_session_id} sessionTitle={watchedSessionTitle}
+                <TaskPanel key={clientScope} client={client} selected={selectedBinding?.daemon_session_id} sessionTitle={watchedSessionTitle} workspaceTitle={taskWorkspaceTitle}
+                  pagedWorkspaces={desktopState.sessionQueryVersion === 1 ? desktopState.workspaces : undefined}
                   active={surfaceActive && tasksShown && sidePanelOpen && sidePanelSurface} main={mainMode} draft={mainMode ? activePrompt : ""}
                   onOpen={id => { selectTasks(); openPanelSession(id); }} onReport={openPanelReport}
                   onReference={(id, title, remove) => referenceMainTask({task: id}, title, remove)}/>

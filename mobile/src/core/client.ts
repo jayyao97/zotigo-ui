@@ -639,10 +639,21 @@ export class DaemonClient {
       item: { kind: "workspace", id },
       pinned,
     });
-  catalog = async (sync = false) =>
+  async taskCatalog(signal: AbortSignal) {
+    try {
+      return await this.request<{ sessions: D.CatalogSessionProjection[]; workspaces: D.CatalogWorkspace[] }>(
+        "/catalog/snapshot", "GET", undefined, signal,
+      );
+    } catch (error) {
+      if (!(error instanceof ApiError) || ![404, 405].includes(error.status)) throw error;
+      return { sessions: await this.catalog(false, signal), workspaces: [] };
+    }
+  }
+
+  catalog = async (sync = false, signal?: AbortSignal) =>
     (
       await this.request<{ sessions: D.CatalogSessionProjection[] }>(
-        "/catalog/sessions" + (sync ? "?sync_codex=true" : ""),
+        "/catalog/sessions" + (sync ? "?sync_codex=true" : ""), "GET", undefined, signal,
       )
     ).sessions.map((entry) => ({
       ...entry,

@@ -6,6 +6,22 @@ import { DaemonClient } from "../src/core/client";
 const connection = { id: "a", name: "Home", baseUrl: "https://home.test", token: "t" };
 const ok = (data: unknown) => Response.json({ code: "ok", data });
 
+test("task context uses one snapshot and falls back to session titles only on older hosts", async () => {
+  for (const status of [200, 404, 405, 403]) {
+    const paths: string[] = [];
+    const client = new DaemonClient(connection, async address => {
+      const path = new URL(address).pathname;
+      paths.push(path);
+      if (path === "/catalog/sessions") return ok({sessions: []});
+      return status === 200 ? ok({sessions: [], workspaces: [{id: "w", title: "Client"}]}) : new Response("", {status});
+    });
+    const result = client.taskCatalog(new AbortController().signal);
+    if (status === 403) await assert.rejects(result);
+    else assert.equal((await result).workspaces.length, status === 200 ? 1 : 0);
+    assert.deepEqual(paths, status === 404 || status === 405 ? ["/catalog/snapshot", "/catalog/sessions"] : ["/catalog/snapshot"]);
+  }
+});
+
 test("reading settings and reports never provisions a conversation", async () => {
   const requests: string[] = [];
   const client = new DaemonClient(connection, async (address, init) => {

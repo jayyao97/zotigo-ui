@@ -1,5 +1,6 @@
 import { shortMentionTitle } from "../shared/attention";
 import { getLocale } from "../shared/i18n";
+import type { TaskRow } from "../shared/taskSessions";
 
 // Older assignments can have only a multi-sentence goal. Keep enough context
 // to distinguish similar tasks, including matches in later clauses.
@@ -15,8 +16,19 @@ export function taskListTitle(label: string, query = "") {
   return text;
 }
 
+export function TaskOrigin({context}: Pick<TaskRow, "context">) {
+  if (!context) return null;
+  return <>
+    <span className="task-session">
+      {context.parts.length > 1 && <><span>{context.parts[0]}</span>{" / "}</>}
+      <span>{context.parts.at(-1)}</span>
+    </span>
+    {context.more > 0 && <span>+{context.more}</span>}
+  </>;
+}
+
 export function TaskLabel({label, query, status, created, expanded, compactStatus, context}: {
-  context?: { name: string; more: number };
+  context?: TaskRow["context"];
   label: string; query?: string; status: string; created: string; expanded?: boolean; compactStatus?: boolean;
 }) {
   const time = new Date(created);
@@ -27,8 +39,7 @@ export function TaskLabel({label, query, status, created, expanded, compactStatu
     <time dateTime={created}>{time.toLocaleString(getLocale(), time.toDateString() === new Date().toDateString()
       ? {hour: "2-digit", minute: "2-digit"} : {month: "short", day: "numeric"})}</time>
     {context && <span className="task-context">
-      <span className="task-session">{context.name}</span>
-      {context.more > 0 && <span>+{context.more}</span>}
+      <TaskOrigin context={context} />
       {state}
     </span>}
   </>;

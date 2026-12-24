@@ -145,6 +145,30 @@ try {
   // The remembered host advertises Main Agent. Compact screens keep Home under chat.
   await bodyIncludes('The iPad split view needs one more check');
   await bodyIncludes('The iPad split view passed the navigation checks.'); await shot('main-start-phone');
+  // Native inverted FlatList applies column-reverse to each cell. Exercise
+  // that layout on adjacent reports, even though the web list isn't inverted.
+  const order = await evaluate(`(() => {
+    const findText = text => [...document.querySelectorAll('div,span')].find(e => e.textContent === text);
+    const reports = [
+      ['Verify release build', 'The release build is ready.'],
+      ['Check iPad navigation', 'The iPad split view passed the navigation checks.'],
+    ].map(([title, body]) => [findText(title), findText(body), document.querySelector('[aria-label="View task · ' + title + '"]')]);
+    return reports.map(([title, body, action], i) => {
+      let cell = title;
+      while (!cell.parentElement.contains(reports[1-i][0])) cell = cell.parentElement;
+      const previous = cell.style.flexDirection;
+      cell.style.flexDirection = 'column-reverse';
+      try {
+        return cell.contains(body) && cell.contains(action) &&
+          title.getBoundingClientRect().bottom <= body.getBoundingClientRect().top &&
+          body.getBoundingClientRect().bottom <= action.getBoundingClientRect().top;
+      } finally {
+        cell.style.flexDirection = previous;
+      }
+    });
+  })()`);
+  assert.deepEqual(order, [true, true], 'Each inverted cell keeps its heading, report and actions in order');
+  checks.push('Adjacent reports stay grouped under native reversed cell layout');
   await wait(`!!document.querySelector('[aria-label="Submitted"]')`, 'accessible submission status');
   assert.equal(await evaluate("document.body.innerText.includes('Long assignment instruction')"), false);
   checks.push('Dispatch links keep submission status and omit long instructions');
@@ -274,7 +298,10 @@ try {
   checks.push('Phone opens Main Agent once, links to tasks and returns to Home');
   await bodyIncludes('Home: Multi-host mobile architecture'); await shot('01-home');
   checks.push('Last-used device connects on launch and Home renders populated data');
-  await click('Task board'); await bodyIncludes('Execution failed'); await click('Check release evidence');
+  await click('Task board'); await bodyIncludes('Execution failed');
+  await wait(`document.body.textContent.includes('iOS client · feature/mobile / Review daemon API contracts')`, 'task workspace and session');
+  await shot('task-workspaces');
+  await click('Check release evidence');
   await bodyIncludes('The iPad test log is missing'); await bodyIncludes('Partially complete');
   await click('Evidence from the follow-up'); await bodyIncludes('The phone log confirms'); await bodyIncludes('Initial assessment');
   checks.push('The task board shows a follow-up review with evidence and its initial verdict');
@@ -283,10 +310,10 @@ try {
   await bodyIncludes('The iPad test log is missing');
   await click('Export diagnostics'); await bodyIncludes('Collect the device log');
   await bodyIncludes('The iPad test log is missing');
-  await input('Filter tasks','API contracts evidence');
+  await input('Filter tasks','feature/mobile API contracts evidence');
   await wait(`!document.body.innerText.includes('Export diagnostics') && document.body.innerText.includes('The iPad test log is missing')`);
   await input('Filter tasks',''); await bodyIncludes('Collect the device log');
-  checks.push('Multiple expanded tasks survive a combined task and conversation title filter');
+  checks.push('Multiple expanded tasks survive a combined workspace, task and conversation title filter');
   await click('Actions for Check release evidence'); await tapSheet('Close task');
   await bodyIncludes('Wrong revision'); await click('Close sheet'); await delay(400);
   await click('Actions for Check release evidence'); await shot('task-actions'); await tapSheet('Mark complete');
