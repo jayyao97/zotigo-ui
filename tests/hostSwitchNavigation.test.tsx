@@ -1917,6 +1917,48 @@ test("Cmd+K opening a title supersedes an in-flight jump to a message in that se
   } finally { await act(async () => root.unmount()); restore(); }
 });
 
+test("Tasks and Background notifications share the right panel split in both directions", async () => {
+  const restore = installDom();
+  sessionStorage.setItem("zotigo:panel-ratio", "0.45");
+  sessionStorage.setItem("zotigo:task-width", "400");
+  const bounds = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.matches(".app-frame")) return new window.DOMRect(0, 0, 1500, 900);
+    if (this.matches(".sidebar")) return new window.DOMRect(0, 0, 300, 900);
+    if (this.matches(".subagent-side-panel")) {
+      const width = this.closest<HTMLElement>(".app-frame")!.style.getPropertyValue("--side-panel-width");
+      return new window.DOMRect(0, 0, parseFloat(width), 900);
+    }
+    return bounds.call(this);
+  };
+  const root = await mountHostShell(mainStartFixture().api);
+  try {
+    const width = () => document.querySelector<HTMLElement>(".app-frame")!.style.getPropertyValue("--side-panel-width");
+    const press = async (selector: string) => {
+      await act(async () => click(document.querySelector(selector)!));
+      await flush();
+    };
+    const resize = async (key: string) => {
+      await act(async () => {
+        document.querySelector(".side-panel-resize-handle")!.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+    };
+    await press(".main-task-button");
+    assert.equal(width(), "540px");
+    await resize("ArrowLeft");
+    assert.equal(width(), "564px");
+    assert.equal(Number(sessionStorage.getItem("zotigo:panel-ratio")), 564 / 1200);
+    await press(".panel-new-tab");
+    await press(".workspace-tool-grid button:last-child");
+    assert.equal(document.querySelector(".subagent-panel-tab.active")?.textContent, "Background notifications");
+    assert.equal(width(), "564px");
+    await resize("ArrowRight");
+    await press(".subagent-panel-tab-select");
+    assert.equal(document.querySelector(".subagent-panel-tab.active")?.textContent, "Tasks");
+    assert.equal(width(), "540px");
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
 test("task tab follows navigation, references Main only and never sends a draft", async () => {
   const restore = installDom();
   const { api } = mainStartFixture();

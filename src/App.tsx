@@ -790,13 +790,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const { sidePanelOpen, taskTab, tasksShown, selectLocal, selectTasks, closeTasks, setHidden: hidePanel } =
     usePanelNavigation(clientScope, panelKey, tasksAvailable, hasLocalTabs);
   const [taskExpanded, expandTasks] = useState(false);
-  const [taskWidth, setTaskWidth] = useState(() => {
-    try {
-      const saved = Number(sessionStorage.getItem("zotigo:task-width"));
-      if (Number.isFinite(saved) && saved > 0) return saved;
-    } catch { /* Storage is optional. */ }
-    return 400;
-  });
   const [taskScope, setTaskScope] = useState<string>();
   const relatedSession = taskScope && taskScope === selectedBinding?.daemon_session_id ? taskScope : undefined;
   useEffect(() => {
@@ -3771,11 +3764,6 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     if (!frame || !sidebar) return;
     const availableWidth = frame.getBoundingClientRect().width - sidebar.getBoundingClientRect().width;
     const nextWidth = clampSidePanelWidth(requestedWidth, availableWidth);
-    if (tasksShown) {
-      setTaskWidth(nextWidth);
-      try { sessionStorage.setItem("zotigo:task-width", String(nextWidth)); } catch { /* in-memory only */ }
-      return;
-    }
     sidePanelRatioRef.current = nextWidth / availableWidth;
     try { sessionStorage.setItem("zotigo:panel-ratio", String(sidePanelRatioRef.current)); } catch { /* in-memory only */ }
     setSidePanelWidth(nextWidth);
@@ -3883,7 +3871,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
     <main
       ref={appFrameRef}
       className={`app-frame ${mainMode ? "main-mode" : ""} ${isSidebarResizing ? "resizing-sidebar" : ""} ${channelsOpen ? "channels-mode" : ""} ${repositoriesOpen ? "repositories-mode" : ""} ${scheduledOpen ? "scheduled-mode" : ""} ${webNavigationOpen ? "web-navigation-open" : ""} ${sidePanelSurface && sidePanelOpen ? "has-subagent-panel" : ""} ${sidePanelSurface && sidePanelExpanded ? "side-panel-expanded" : ""} ${sidePanelSurface && isSidePanelResizing ? "resizing-side-panel" : ""}`}
-      style={{ "--preferred-sidebar-width": `${sidebarWidth}px`, "--side-panel-width": `${tasksShown ? taskWidth : sidePanelWidth}px` } as React.CSSProperties}
+      style={{ "--preferred-sidebar-width": `${sidebarWidth}px`, "--side-panel-width": `${sidePanelWidth}px` } as React.CSSProperties}
       onClickCapture={(event) => void handleMarkdownLinkClick(event)}
       onContextMenu={(event) => {
         const target = markdownLinkMenuTarget(event);
