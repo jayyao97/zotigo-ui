@@ -1,4 +1,4 @@
-import { parseSessionItemsResponse } from "../backend/daemon/displayParsers";
+import { parseInteractionResponse, parseSessionItemsResponse } from "../backend/daemon/displayParsers";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, test } from "node:test";
@@ -200,6 +200,25 @@ test("activity frames carry an optional catalog_revision", () => {
   assert.deepEqual(parse({ revision: 3, catalog_revision: 12, active: {} }), { type: "activity", revision: 3, catalog_revision: 12, active: {} });
   assert.throws(() => parse({ revision: 3, catalog_revision: -1, active: {} }), /catalog_revision/);
   assert.throws(() => parse({ revision: 3, catalog_revision: "1", active: {} }), /catalog_revision/);
+});
+
+test("history, live events and replies accept legacy null answers without weakening other validation", () => {
+  const interaction = { id: "i", kind: "user_input", status: "resolved", turn_id: "t",
+    answers: { q1: null, q2: ["yes"], q3: [] } };
+  const item = { id: "answer", sequence: 2, type: "interaction_response", created_at: "now", interaction };
+  const page = parseSessionItemsResponse({
+    items: [displayItem("before", 1, "before"), item, displayItem("after", 3, "after")],
+    next_cursor: "", prev_cursor: "", has_more: false,
+  }, "test");
+  assert.equal(page.items.length, 3);
+  const event = parseSessionEventFrame({ event: "item", id: "2", data: [JSON.stringify(item)] });
+  assert.ok(event?.type === "item");
+  const reply = { ...interaction, session_id: "s" };
+  for (const value of [page.items[1].interaction, event.item.interaction, parseInteractionResponse(reply, "test")]) {
+    assert.deepEqual(value?.answers, { q1: [], q2: ["yes"], q3: [] });
+  }
+  assert.throws(() => parseInteractionResponse({ ...reply, answers: { q1: "yes" } }, "test"), /must be an array/);
+  assert.throws(() => parseInteractionResponse({ ...reply, answers: { q1: [null] } }, "test"), /must be a string/);
 });
 
 test("HTTP history and SSE retain managed round identity and interruption", () => {

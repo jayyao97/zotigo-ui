@@ -1,6 +1,6 @@
 import { parseReport } from "../../shared/workLinks";
 import type { ApprovalDecisionResponse, InteractionResponse, DisplayContentPart, DisplayCommand, DisplayItem, DisplayItemType, DisplayApproval, DisplayInteraction, DisplayInteractionQuestion, DisplaySubagent, DisplayToolResult, DisplayToolResultContentPart, DisplayTurn, SessionItemsResponse } from "../../shared/zotigod";
-import { expectRecord, expectArray, expectNumber, expectBoolean, expectString, expectOptionalNumber, expectOptionalString, expectOptionalBoolean, parseOptionalArray } from "./validation";
+import { expectRecord, expectStringArray, expectNumber, expectBoolean, expectString, expectOptionalNumber, expectOptionalString, expectOptionalBoolean, parseOptionalArray } from "./validation";
 import { parseOptionalContextUsage, parseCommandImageMetadata, parseOptionalApprovalPolicy } from "./sessionParsers";
 
 const displayItemTypes = new Set<DisplayItemType>([
@@ -291,7 +291,11 @@ function parseDisplayInteraction(value: unknown, context: string): DisplayIntera
     : expectRecord(record.answers, `${context} answers`);
   const answers = answersRecord === undefined
     ? undefined
-    : Object.fromEntries(Object.entries(answersRecord).map(([id, answer]) => [id, expectArray(answer, `${context} answers.${id}`).map((entry, index) => expectString(entry, `${context} answers.${id}[${index}]`))]));
+    : Object.fromEntries(Object.entries(answersRecord).map(([id, answer]) => [
+        id,
+        // Older daemons serialize skipped questions as null.
+        answer === null ? [] : expectStringArray(answer, `${context} answers.${id}`),
+      ]));
   return {
     id: expectString(record.id, `${context} id`),
     kind,
