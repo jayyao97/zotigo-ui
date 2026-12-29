@@ -21,6 +21,7 @@ test("an empty workspace can be found by name and disambiguated by project", () 
       { id: "c", project_id: "q", title: "Linux" }], conversations: [] } as unknown as DesktopState;
   const search = (query: string) => searchWorkspaces(state.projects, state.workspaces, query).map(row => row.workspace.id);
   assert.deepEqual(search(""), []);
+  assert.deepEqual(search("Tools"), []);
   assert.deepEqual(search("LINUX"), ["b", "c", "a"]);
   assert.deepEqual(search("linux tools"), ["c"]);
 });

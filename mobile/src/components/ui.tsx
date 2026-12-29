@@ -136,6 +136,7 @@ export function TextField({
  */
 export function Action({
   label,
+  accessibilityLabel,
   onPress,
   disabled,
   danger,
@@ -145,6 +146,7 @@ export function Action({
   icon: Icon,
 }: {
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   disabled?: boolean;
   danger?: boolean;
@@ -165,6 +167,7 @@ export function Action({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled }}
       onPress={onPress}
       disabled={disabled}
@@ -284,7 +287,7 @@ export function ListRow({
 }: {
   title: string;
   titleLines?: number;
-  subtitle?: string;
+  subtitle?: ReactNode;
   subtitleLines?: number;
   caption?: string;
   value?: string;
@@ -336,11 +339,11 @@ export function ListRow({
         >
           {title}
         </Text>
-        {!!subtitle && (
+        {typeof subtitle === "string" ? !!subtitle && (
           <Text numberOfLines={large ? 0 : subtitleLines} style={styles.muted}>
             {subtitle}
           </Text>
-        )}
+        ) : subtitle}
         {large && !!value && <Text style={[styles.muted, type.callout]}>{value}</Text>}
         {!!caption && <Text numberOfLines={1} ellipsizeMode="middle" style={styles.muted}>{caption}</Text>}
       </View>

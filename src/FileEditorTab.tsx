@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { useLocale } from "./i18n";
 import { t } from "../shared/i18n/index";
 import { MarkdownImage, MarkdownImageContext } from "./MarkdownImage";
@@ -14,7 +15,11 @@ import { useCopyText } from "./clipboard";
 export type FileEditorMode = "preview" | "source";
 export type FileSaveStatus = "clean" | "dirty" | "saving" | "error";
 
+// Tab objects are scoped to a session. Closing a tab releases its reading position.
+const previewScroll = new WeakMap<object, number>();
+
 export function FileEditorTab({
+  tab,
   sessionId,
   file,
   draft,
@@ -35,6 +40,7 @@ export function FileEditorTab({
   refreshError?: string;
   diskChanged?: boolean;
   sessionId?: string;
+  tab?: object;
   file: TextFileSnapshot;
   draft: string;
   mode: FileEditorMode;
@@ -51,6 +57,15 @@ export function FileEditorTab({
   const copy = useCopyText();
   const markdown = /\.(?:md|markdown|mdown|mkd)$/i.test(file.path);
   const preview = markdown && mode === "preview";
+  const previewRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = previewRef.current;
+    if (!element || !tab) return;
+    element.scrollTop = previewScroll.get(tab) ?? 0;
+    const remember = () => previewScroll.set(tab, element.scrollTop);
+    element.addEventListener("scroll", remember);
+    return () => element.removeEventListener("scroll", remember);
+  }, [preview, tab]);
   return (
     <div className="file-editor-tab-content">
       <header className="file-editor-header">
@@ -97,7 +112,7 @@ export function FileEditorTab({
       {saveError && <div className="file-editor-banner error">{saveError}</div>}
       {preview ? (
         <MarkdownImageContext.Provider value={{ sessionId, basePath: file.path, baseKind: "file" }}>
-        <div className="file-markdown-preview markdown-copy" data-markdown-file={file.path}>
+        <div ref={previewRef} className="file-markdown-preview markdown-copy" data-markdown-file={file.path}>
           <ReactMarkdown
             components={{ pre: MarkdownCodeBlock, img: MarkdownImage }}
             remarkPlugins={[remarkGfm]}
@@ -109,6 +124,7 @@ export function FileEditorTab({
         </MarkdownImageContext.Provider>
       ) : (
         <CodeEditor
+          tab={tab}
           value={draft}
           filePath={file.path}
           line={line}

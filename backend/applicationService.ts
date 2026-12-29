@@ -1,5 +1,5 @@
 import { readArchives, restorePath, type ArchivePage } from "../shared/archives";
-import { attention, openMainAgent, mainOverview, mainSettings } from "./daemon/mainAgent";
+import { attention, openMainAgent, decideTask, mainOverview, mainSettings } from "./daemon/mainAgent";
 import { requestJSON } from "./daemon/http";
 import { setCatalogSelection } from "./preferencesStore";
 import { queryCatalogSessions, getUsageActivity } from "./zotigod";
@@ -34,6 +34,7 @@ import {
   pauseSession,
   listSkills,
   listSessionItems,
+  searchPalette,
   searchSession,
   getSessionItemWindow,
   listSessions,
@@ -209,6 +210,7 @@ addWorkspaceSourceToCatalog,
   handle("daemon:get-config", () => getDaemonConfig());
   handle("main-agent:settings", mainSettings);
   handle("main-agent:open", openMainAgent);
+  handle("main-agent:decision", decideTask);
   handle("main-agent:overview", mainOverview);
   handle("sessions:attention", attention);
   handle("daemon:get-features", () => daemonFeatures().then((features) => [...features]));
@@ -318,6 +320,12 @@ addWorkspaceSourceToCatalog,
       model: assertNonEmptyString(value.model, "model"),
       reasoningEffort: assertNonEmptyString(value.reasoningEffort, "reasoningEffort"),
     });
+  });
+  handle("catalog:search", (query, scope, cursor) => {
+    const text = assertNonEmptyString(query, "query").trim();
+    if ([...text].length > 256) throw new Error("Search supports up to 256 characters");
+    if (scope !== "all" && scope !== "sessions" && scope !== "messages" && scope !== "locations") throw new Error("Invalid search scope");
+    return searchPalette(text, scope, cursor == null ? undefined : assertString(cursor, "cursor"));
   });
   handle("sessions:search", (id, query) => {
     const text = assertString(query, "query");

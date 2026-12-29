@@ -472,6 +472,8 @@ export class DaemonClient {
     return expectString(data.session_id, "main session");
   };
   attention = async (query?: string, signal?: AbortSignal) => parseIndex(await this.request("/attention" + (query === undefined ? "" : "?q=" + enc(query)), "GET", undefined, signal));
+  decideTask = (task_id: string, task_version: number, action: import("@zotigo/shared/mainAgent").TaskDecision) =>
+    this.request("/main-agent/task", "POST", { task_id, task_version, action });
   mainOverview = async (query: import("@zotigo/shared/workLinks").WorkQuery | MainQuery | { view: "attention" }, signal?: AbortSignal) => {
     const params = new URLSearchParams({ ...query });
     const data = expectRecord(await this.request("/main-agent?" + params.toString(), "GET", undefined, signal), "main agent");
@@ -637,10 +639,21 @@ export class DaemonClient {
       item: { kind: "workspace", id },
       pinned,
     });
-  catalog = async (sync = false) =>
+  async taskCatalog(signal: AbortSignal) {
+    try {
+      return await this.request<{ sessions: D.CatalogSessionProjection[]; workspaces: D.CatalogWorkspace[] }>(
+        "/catalog/snapshot", "GET", undefined, signal,
+      );
+    } catch (error) {
+      if (!(error instanceof ApiError) || ![404, 405].includes(error.status)) throw error;
+      return { sessions: await this.catalog(false, signal), workspaces: [] };
+    }
+  }
+
+  catalog = async (sync = false, signal?: AbortSignal) =>
     (
       await this.request<{ sessions: D.CatalogSessionProjection[] }>(
-        "/catalog/sessions" + (sync ? "?sync_codex=true" : ""),
+        "/catalog/sessions" + (sync ? "?sync_codex=true" : ""), "GET", undefined, signal,
       )
     ).sessions.map((entry) => ({
       ...entry,

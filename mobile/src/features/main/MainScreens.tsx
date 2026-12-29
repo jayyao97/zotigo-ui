@@ -128,7 +128,7 @@ export function MainSettingsScreen() {
     void save(option.change);
   };
   const inbox = mainInboxControl(data);
-  const toggle = (key: "enabled" | "review_enabled" | "context_enabled" | "inbox_enabled", label: string, disabled = key !== "enabled" && !data.enabled) =>
+  const toggle = (key: "enabled" | "review_enabled" | "context_enabled" | "inbox_enabled" | "tracking_enabled", label: string, disabled = key !== "enabled" && !data.enabled) =>
     <ListRow title={label} titleLines={0} accessory={<Switch accessibilityLabel={label} value={!!data[key]}
       disabled={action.busy || switching || disabled}
       onValueChange={value => {
@@ -171,6 +171,9 @@ export function MainSettingsScreen() {
       </Section>}
       {data.context_enabled !== undefined && <Section footer={t("main.contextHelp") + " " + t("main.contextProfileHelp")}>
         <ListGroup>{toggle("context_enabled", t("main.contextEnable"))}{profile("context")}</ListGroup>
+      </Section>}
+      {data.context_enabled !== undefined && data.tracking_enabled !== undefined && <Section footer={t("main.trackingHelp")}>
+        <ListGroup>{toggle("tracking_enabled", t("main.trackingEnable"), !data.enabled || !data.context_enabled)}</ListGroup>
       </Section>}
       {inbox && <Section footer={inbox.help}>
         <ListGroup>{toggle("inbox_enabled", t("main.inboxEnable"), inbox.disabled)}</ListGroup>

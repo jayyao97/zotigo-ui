@@ -69,7 +69,9 @@ const Code = memo(function Code({
   language,
   highlight,
   live = false,
+  allowDiagram = true,
 }: {
+  allowDiagram?: boolean;
   text: string;
   language?: string;
   highlight?: string;
@@ -148,7 +150,7 @@ const Code = memo(function Code({
           />
         </View>
       </View>
-      {mermaid && (
+      {mermaid && allowDiagram && (
         <Action
           label={t("mobile.viewDiagram")}
           disabled={text.length > 50000 || !openDiagram}
@@ -179,6 +181,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   filePath,
   live = false,
   user = false,
+  preview = false,
   highlight,
   onLink,
   onSelection,
@@ -190,6 +193,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   /** A streaming preview whose text still grows; not cached across renders. */
   live?: boolean;
   user?: boolean;
+  preview?: boolean;
   highlight?: string;
   onLink: (url: string, menu?: boolean) => boolean;
   onSelection?: (action: SelectionAction) => void;
@@ -197,8 +201,9 @@ export const MessageMarkdown = memo(function MessageMarkdown({
 }) {
   useLocale();
   // File snapshots, like live drafts, do not belong in the conversation cache.
-  const uncached = live || !!filePath;
+  const uncached = live || preview || !!filePath;
   const ast = useMemo(() => (uncached ? parseMarkdownNow(text) : parseMarkdown(text)), [text, uncached]);
+  if (preview && !ast.length) return <Text selectable style={styles.text}>{text}</Text>;
   return (
     <Markdown
       // Without this the library builds a new MarkdownIt as a default prop on
@@ -296,7 +301,9 @@ export const MessageMarkdown = memo(function MessageMarkdown({
               onSelecting={onSelecting}
             />
           ),
-        image: (node) => (
+        image: (node) => preview ? (
+          <Text key={node.key} style={styles.muted}>{node.content || t("markdownImage.image")}</Text>
+        ) : (
           <MessageImage
             key={node.key}
             url={filePath ? fileMarkdownHref(String(node.attributes.src)) : String(node.attributes.src)}
@@ -308,6 +315,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({
           <Code
             highlight={highlight}
             live={uncached}
+            allowDiagram={!preview}
             key={node.key}
             text={node.content}
             language={

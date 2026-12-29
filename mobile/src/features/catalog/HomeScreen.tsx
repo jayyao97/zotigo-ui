@@ -1,3 +1,4 @@
+import { useSessionReference } from "../conversation/AddToChat";
 import {Tabs,EntryRow,useAgenda} from "../conversation/Attention";
 import { WorkPreview } from "../conversation/WorkPreview";
 import {mainSessionId} from "@zotigo/shared/runtimeSwitches";
@@ -146,14 +147,17 @@ export function SessionRow({
       {compactAge(sessionActivity(item), Date.now(), locale)}
     </Text>
   );
+  const reference = useSessionReference(sessionId(item), sessionTitle(item));
   return (
+    <View style={{flexDirection:"row",alignItems:"center"}}>
     <Pressable
+      onLongPress={reference?.add}
       accessibilityRole="button"
       onPress={() =>
         nav.navigate("Conversation", { id: sessionId(item), title: sessionTitle(item) })
       }
       style={({ pressed }) => [
-        css.line,
+        css.line, {flex:1},
         {
           paddingLeft: space.md + depth * indent,
           paddingRight: space.md,
@@ -177,6 +181,8 @@ export function SessionRow({
       </View>
       <View style={{ minWidth: 28, alignItems: "flex-end" }}>{status}</View>
     </Pressable>
+    {reference?.button}
+    </View>
   );
 }
 
@@ -188,7 +194,6 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
   const [query, setQuery] = useState("");
   const [activity, setActivity] = useState(false);
   const [tab,setTab]=useState<Filter>("recent");
-  const desk=useAgenda(activity);
   const [stack,push]=useState<WorkLink[]>([]);
   const current=stack.at(-1);
   const sidebar = useAlwaysVisible();
@@ -249,6 +254,10 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
     true,
     daemon,
   );
+  const desk = useAgenda(activity, id => {
+    const item = load.data?.sessions.find(entry => sessionId(entry) === id);
+    return item && sessionTitle(item);
+  });
   const filtered = load.data?.mode === mode ? load.data?.filtered : undefined;
   const displayedMode = filtered?.supported === false ? "all" : channel.mode;
   const rows = useMemo(
@@ -458,7 +467,7 @@ export function HomeScreen({ hostPicker }: { hostPicker?: ReactNode }) {
           onPress={() => switchView(!activity)} />
       </View>
       {!activity && !query && <MainEntry />}
-      {current&&<WorkPreview to={current} show={show} close={()=>push([])} back={stack.length>1?()=>push(s=>s.slice(0,-1)):undefined}/>}
+      {current&&<WorkPreview pages={stack} show={show} close={()=>push([])} back={stack.length>1?()=>push(s=>s.slice(0,-1)):undefined}/>}
       {activity && (
         <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, gap: space.sm }}>
           <Text accessibilityRole="header" style={{ ...type.title, color: colors.text, flex: 1 }}>{t("recentSessions.title")}</Text>

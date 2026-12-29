@@ -361,6 +361,7 @@ export interface ClientApi {
   mainSettings(change?: import("./mainAgent").MainSettingsChange): Promise<import("./mainAgent").MainSettings>;
   openMainAgent(): Promise<string>;
   attention(query?: string): Promise<import("./attention").Index>;
+  decideTask(input: {task_id: string; task_version: number; action: import("./mainAgent").TaskDecision}): Promise<void>;
   mainOverview(query?: import("./mainAgent").MainQuery | { view: "task"; task: string } | import("./workLinks").RelatedQuery | { view: "attention" }): Promise<import("./mainAgent").MainOverview>;
   getDaemonFeatures?(): Promise<string[]>;
   getProfiles(workingDirectory?: string, scope?: "global", hostId?: string): Promise<ProfilesResponse>;
@@ -385,6 +386,7 @@ export interface ClientApi {
   cancelSessionRuntime(id: string, operationId: string): Promise<void>;
   switchSessionRuntime(id: string, target: import("./mainAgent").MainRuntime): Promise<ZotigoSession>;
   changeSessionCodexSettings(id: string, input: CodexSettingsInput): Promise<ZotigoSession>;
+  searchPalette?(query: string, scope: import("./zotigod").PaletteScope, cursor?: string): Promise<import("./zotigod").PaletteSearchResult>;
   searchSession(id: string, query: string): Promise<import("./zotigod").SessionSearchResponse>;
   getSessionItemWindow(id: string, target: number | string): Promise<SessionItemsResponse>;
   listSessionItems(id: string, query?: SessionItemsQuery): Promise<SessionItemsResponse>;

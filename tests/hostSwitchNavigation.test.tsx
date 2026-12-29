@@ -5,6 +5,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorView } from "@codemirror/view";
 
+import { WorkMessage, WorkPreview } from "../src/conversation/WorkLinks";
+import { expandMessage } from "../src/conversation/selectionText";
 import { installDialogMethods } from "./support/dialog";
 import { createClientApi } from "../shared/clientApi";
 import type { DesktopState, NavigationItem, SessionEventEnvelope, SessionQuery } from "../shared/clientTypes";
@@ -1338,16 +1340,16 @@ test("a short transcript can load deferred history without scrolling", async () 
   } finally { await act(async () => root.unmount()); restore(); }
 });
 
-function mainStartFixture() {
+function mainStartFixture(work = "work") {
   const created_at = "2026-01-01T00:00:00Z";
-  const ids = ["work", "sess_main_agent"];
-  const client = hostClient(false, { ...emptyState, selectedConversationId: "work",
+  const ids = [work, "sess_main_agent"];
+  const client = hostClient(false, { ...emptyState, selectedConversationId: work,
     projects: ["home", "personal"].map(id => ({ id, name: "Main Agent", created_at, updated_at: created_at })),
     workspaces: ["home", "personal"].map(id => ({ id: "ws-" + id, project_id: id, title: id, root_path: "/" + id,
       status: "ready" as const, created_at, updated_at: created_at })),
     pinnedItems: [{ kind: "workspace", id: "ws-home" }],
-    conversations: ids.map(id => ({ id, title: id, project_id: id === "work" ? null : "home",
-      workspace_id: id === "work" ? null : "ws-home", created_at, updated_at: created_at })),
+    conversations: ids.map(id => ({ id, title: id, project_id: id === work ? null : "home",
+      workspace_id: id === work ? null : "ws-home", created_at, updated_at: created_at })),
     bindings: ids.map(id => ({ conversation_id: id, daemon_session_id: id, state: "running" as const, created_at })),
   });
   let opened = 0;
@@ -1373,7 +1375,11 @@ test("Main Agent starts in the existing workbench and Home restores the prior co
     assert.equal(document.querySelector(".workspace-row-shell")?.textContent?.includes("personal"), true);
     assert.equal(document.querySelector(".display-log")?.textContent, "", "an empty conversation has no technical placeholder");
     assert.ok(document.querySelector(".sidebar-lower-stack"));
-    await act(async () => click(document.querySelector('.main-navigation button[aria-label="Task board"]')!));
+    assert.equal(document.querySelector(".main-navigation"), null);
+    await act(async () => click(document.querySelector(".main-task-button")!));
+    assert.ok(document.querySelector(".has-subagent-panel .task-panel"));
+    assert.equal(document.querySelector(".conversation.has-composer")?.hasAttribute("hidden"), false);
+    await act(async () => click(document.querySelector('.task-panel-tools button[aria-label="Open task board"]')!));
     assert.ok(document.querySelector(".main-board"));
     assert.ok(document.querySelector(".sidebar-new-session"));
     await act(async () => click(document.querySelector('.utility-nav [aria-label="Home"]')!));
@@ -1684,3 +1690,666 @@ for (const agent of ["zotigo", "codex"] as const) {
     }
   });
 }
+
+test("Main Agent card references join the original draft and reach only explicit submission", async () => {
+  const restore = installDom();
+  const client = mainStartFixture();
+  const created = new Date().toISOString();
+  const sent: string[] = [];
+  client.api.sendConversationMessage = async input => { sent.push(input.conversationId + " " + input.text); return {}; };
+  client.api.mainOverview = async () => ({
+    tasks: { task_demo: [{ id: "task_demo", created, source: "turn", version: 1, goal: "Check design", state: "active" }] },
+    events: [{ id: "watch", task: "task_demo", version: 1, created, title: "Check design", review: {}, retries: 0, state: "waiting" }],
+    turns: [],
+  });
+  const root = await mountHostShell(client.api);
+  try {
+    const editor = () => EditorView.findFromDOM(document.querySelector("form.composer .cm-content")!)!;
+    const prior = "Check @[review](#session-sess_demo) and @[reply](#session-sess_demo/12)";
+    await act(async () => editor().dispatch({ changes: { from: 0, insert: prior } }));
+    assert.equal(document.querySelector(".main-navigation"), null);
+    await act(async () => click(document.querySelector(".main-task-button")!));
+    assert.ok(document.querySelector(".has-subagent-panel .task-panel"));
+    assert.equal(document.querySelector(".conversation.has-composer")?.hasAttribute("hidden"), false);
+    await act(async () => click(document.querySelector('.task-panel-tools button[aria-label="Open task board"]')!));
+    await act(async () => click(document.querySelector('.task-links button[title="Add to the Main Agent draft"]')!));
+    assert.ok(document.querySelector('.task-links button[disabled]'));
+    assert.match(document.body.textContent!, /Added to the Main Agent draft/);
+    assert.equal(sent.length, 0);
+    await act(async () => click(document.querySelector('.main-report-back')!));
+    const draft = prior + " @[Check design](#task-task_demo)";
+    assert.equal(editor().state.doc.toString(), draft + " ");
+    assert.equal(editor().contentDOM.querySelectorAll(".inline-mention").length, 3);
+    assert.doesNotMatch(editor().contentDOM.textContent!, /#session|#task|@\[/);
+    await act(async () => document.querySelector("form.composer")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    assert.deepEqual(sent, ["sess_main_agent " + draft]);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("Cmd+K highlights separated search terms and keeps a single open action", async () => {
+  const restore = installDom();
+  const { api } = hostClient();
+  api.getDaemonFeatures = async () => ["unified_search"];
+  const searches: string[] = [];
+  api.searchPalette = async query => {
+    searches.push(query);
+    return {projects:[],workspaces:[],partial:false, hits:[{session:"sess_other",sequence:45,title:"生服变更已合入",snippet:"已合入本次生服变更，生服装"}]};
+  };
+  const root = await mountHostShell(api);
+  try {
+    await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key:"k",metaKey:true })));
+    const input = document.querySelector<HTMLInputElement>(".search-palette input")!;
+    const key = (value:string) => input.dispatchEvent(new window.KeyboardEvent("keydown",{key:value,bubbles:true,cancelable:true}));
+    assert.equal(document.querySelector(".search-message-mode"), null);
+    assert.deepEqual(searches, []);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, "生服 合入 服装");
+      key("a");
+    });
+    await act(async () => { await new Promise(resolve=>setTimeout(resolve,300)); });
+    assert.deepEqual(searches, ["生服 合入 服装"]);
+    const marks = (selector:string) => Array.from(document.querySelectorAll(selector + " mark"), m => m.textContent);
+    assert.deepEqual(marks(".search-result-line"), ["生服","合入"]);
+    assert.deepEqual(marks(".search-message-content"), ["合入","生服","生服装"]);
+    assert.equal(document.querySelector(".search-palette-hints")?.children.length,1);
+    assert.equal(document.querySelector(".search-message-content")?.hasAttribute("title"),false);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("Cmd+K switches scopes without losing text, ignores stale pages and pages individual messages", async () => {
+  const restore = installDom();
+  const {api} = hostClient(false, {...emptyState,
+    projects: [{ id:"p", name:"budget roadmap", created_at:"", updated_at:"" }]});
+  api.getDaemonFeatures = async () => ["unified_search"];
+  const calls: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const hit = {session:"sess_one", title:"budget", snippet:"budget text", sender:"user" as const, createdAt:"2025-12-01T05:00:00Z"};
+  const base = {projects:[], workspaces:[], partial:false};
+  api.searchPalette = async (query,scope,cursor) => {
+    calls.push([query,scope,cursor].join("/"));
+    if (scope === "sessions") {
+      await gate;
+      return {...base, hits:[{session:"sess_old",title:"late response"}]};
+    }
+    if (scope === "locations") return {...base,hits:[]};
+    if (scope === "all") return {...base, projects:["p"], nextCursor:cursor ? undefined : "second",
+      hits: (cursor ? [4,5] : [1,2,3]).map(n => ({session:"sess_"+n, title:"budget "+n}))};
+    return {...base, nextCursor:cursor ? undefined : "more",
+      hits:(cursor ? [13,12] : [15,14]).map(sequence=>({...hit,sequence,snippet:"budget "+sequence}))};
+  };
+  const root = await mountHostShell(api);
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+  const tab = async (id:string) => {
+    await act(async () => click(document.querySelector("#scope-"+id)!));
+    await settle();
+  };
+  try {
+    await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "k", metaKey: true })));
+    const input = document.querySelector<HTMLInputElement>(".search-palette input")!;
+    assert.equal(document.querySelector('[role="tab"][aria-selected="true"]')?.id,"scope-all");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, "budget");
+      input.dispatchEvent(new window.KeyboardEvent("keydown",{key:"a",bubbles:true}));
+    });
+    await settle();
+    assert.equal(document.querySelectorAll(".search-palette-row").length,4);
+    for (const n of [2,3,4,5]) {
+      await act(async () => input.dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowDown",bubbles:true})));
+      assert.match(document.querySelector('[role="option"][aria-selected="true"]')!.textContent!,new RegExp("budget "+n));
+    }
+    await tab("sessions");
+    await tab("messages");
+    await act(async () => release());
+    assert.equal(input.value,"budget");
+    assert.equal(document.activeElement,input);
+    assert.equal(document.querySelectorAll(".search-palette-row").length,2);
+    assert.match(document.querySelector(".search-author")!.textContent!,/You/);
+    assert.equal(document.querySelector(".search-author time")?.getAttribute("datetime"),hit.createdAt);
+    const list = document.querySelector(".search-palette-results")!;
+    Object.defineProperties(list, {clientHeight:{value:320},scrollHeight:{value:780},scrollTop:{value:450,writable:true}});
+    await act(async () => {
+      list.dispatchEvent(new window.Event("scroll"));
+      list.dispatchEvent(new window.Event("scroll"));
+    });
+    assert.equal(document.querySelectorAll(".search-palette-row").length,4);
+    assert.match(document.querySelector('[role="option"][aria-selected="true"]')!.textContent!,/budget 15/);
+    await tab("locations");
+    assert.equal(document.querySelectorAll(".search-palette-row").length,0);
+    assert.deepEqual(calls,["budget/all/","budget/all/second","budget/sessions/","budget/messages/","budget/messages/more","budget/locations/"]);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("Cmd+K Enter and clicking the excerpt both go directly to the original message", async () => {
+  const restore = installDom();
+  const now = new Date().toISOString();
+  const computed = window.getComputedStyle.bind(window);
+  window.getComputedStyle = (element, pseudo) => {
+    const style = computed(element, pseudo);
+    if (element.classList.contains("user-message-content")) style.lineHeight = "20px";
+    return style;
+  };
+  Object.defineProperty(window.HTMLElement.prototype, "scrollHeight", {
+    configurable: true, get() { return this.classList.contains("user-message-content") ? 620 : 0; },
+  });
+  const ids = ["sess_history", "sess_another"];
+  let id = ids[0];
+  const {api} = hostClient(false, {...emptyState,
+    conversations: ids.map(id => ({ id, title: id, project_id: null, workspace_id: null, created_at: now, updated_at: now })),
+    bindings: ids.map(id => ({ conversation_id: id, daemon_session_id: id, created_at: now }))});
+  api.getDaemonFeatures = async () => ["unified_search"];
+  api.searchPalette = async () => ({projects:[],workspaces:[],partial:false, hits:[{session:id, sequence:19, title:id,snippet:"budget message"}]});
+  api.getSession = async id => ({ id, state: "ended", live: false, working: false, created_at: now });
+  api.listSessionItems = async () => ({ items:[], next_cursor:"", prev_cursor:"", has_more:false });
+  api.getSessionItemWindow = async (session, sequence) => {
+    assert.deepEqual([session, sequence], [id, 19]);
+    return {items: [{type:"user_message", id:"original_"+session, sequence:19, created_at:now, content:[{type:"text",text:"line\n".repeat(30)+"budget message"}]}],
+      next_cursor:"", prev_cursor:"", has_more:false};
+  };
+  const root = await mountHostShell(api);
+  try {
+    for (id of ids) {
+      await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", {key:"k", metaKey:true})));
+      const input = document.querySelector<HTMLInputElement>(".search-palette input")!;
+      const key = (key: string) => input.dispatchEvent(new window.KeyboardEvent("keydown", {key, bubbles:true, cancelable:true}));
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input,"budget");
+        key("a");
+      });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve,300)); });
+      if (id === ids[0]) await act(async () => { key("Enter"); });
+      else {
+        await act(async () => click(document.querySelector(".search-message-content")!));
+        assert.equal(document.querySelector(".work-preview"), null);
+      }
+      await flush();
+      for (let frame = 0; frame < 3; frame++) {
+        await act(async () => { await new Promise(requestAnimationFrame); });
+      }
+      const row = document.querySelector('[data-message-id="original_' + id + '"].palette-hit');
+      assert.ok(row);
+      assert.equal(row.querySelector(".user-message-toggle")?.getAttribute("aria-expanded"), "true");
+      assert.match(row.textContent!, /budget message/);
+      assert.equal(document.querySelector(".work-preview"), null);
+    }
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("Cmd+K opening a title supersedes an in-flight jump to a message in that session", async () => {
+  const restore = installDom();
+  const now = new Date().toISOString();
+  const id = "sess_delayed";
+  const {api} = hostClient(false, {...emptyState,
+    conversations: [{id, title:"History", project_id:null, workspace_id:null, created_at:now, updated_at:now}],
+    bindings: [{conversation_id:id, daemon_session_id:id, created_at:now}]});
+  api.getDaemonFeatures = async () => ["unified_search"];
+  api.getSession = async () => ({id, state:"ended", live:false, working:false, created_at:now});
+  api.listSessionItems = async () => ({items:[], next_cursor:"", prev_cursor:"", has_more:false});
+  api.searchPalette = async query => ({projects:[],workspaces:[],partial:false,hits:[
+    {session:id,title:"History", ...(query==="budget" ? {sequence:19,snippet:"budget"} : {})}
+  ]});
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let requested = false;
+  api.getSessionItemWindow = async () => {
+    requested = true;
+    await gate;
+    return {items:[{type:"assistant_message",id:"late",sequence:19,created_at:now,content:[{type:"text",text:"budget"}]}],
+      next_cursor:"",prev_cursor:"",has_more:false};
+  };
+  const root = await mountHostShell(api);
+  try {
+    for (const query of ["budget","history"]) {
+      await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", {key:"k",metaKey:true})));
+      const input = document.querySelector<HTMLInputElement>(".search-palette input")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input,query);
+        input.dispatchEvent(new window.KeyboardEvent("keydown", {key:"a",bubbles:true}));
+      });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve,300)); });
+      await act(async () => click(document.querySelector(".search-palette-row")!));
+      await flush();
+      assert.ok(requested);
+    }
+    await act(async () => release());
+    await flush();
+    assert.equal(document.querySelector(".search-history-notice"), null);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("Tasks and Background notifications share the right panel split in both directions", async () => {
+  const restore = installDom();
+  sessionStorage.setItem("zotigo:panel-ratio", "0.45");
+  sessionStorage.setItem("zotigo:task-width", "400");
+  const bounds = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.matches(".app-frame")) return new window.DOMRect(0, 0, 1500, 900);
+    if (this.matches(".sidebar")) return new window.DOMRect(0, 0, 300, 900);
+    if (this.matches(".subagent-side-panel")) {
+      const width = this.closest<HTMLElement>(".app-frame")!.style.getPropertyValue("--side-panel-width");
+      return new window.DOMRect(0, 0, parseFloat(width), 900);
+    }
+    return bounds.call(this);
+  };
+  const root = await mountHostShell(mainStartFixture().api);
+  try {
+    const width = () => document.querySelector<HTMLElement>(".app-frame")!.style.getPropertyValue("--side-panel-width");
+    const press = async (selector: string) => {
+      await act(async () => click(document.querySelector(selector)!));
+      await flush();
+    };
+    const resize = async (key: string) => {
+      await act(async () => {
+        document.querySelector(".side-panel-resize-handle")!.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+    };
+    await press(".main-task-button");
+    assert.equal(width(), "540px");
+    await resize("ArrowLeft");
+    assert.equal(width(), "564px");
+    assert.equal(Number(sessionStorage.getItem("zotigo:panel-ratio")), 564 / 1200);
+    await press(".panel-new-tab");
+    await press(".workspace-tool-grid button:last-child");
+    assert.equal(document.querySelector(".subagent-panel-tab.active")?.textContent, "Background notifications");
+    assert.equal(width(), "564px");
+    await resize("ArrowRight");
+    await press(".subagent-panel-tab-select");
+    assert.equal(document.querySelector(".subagent-panel-tab.active")?.textContent, "Tasks");
+    assert.equal(width(), "540px");
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("task tab follows navigation, references Main only and never sends a draft", async () => {
+  const restore = installDom();
+  const { api } = mainStartFixture();
+  const created = new Date().toISOString();
+  const sent: string[] = [];
+  api.sendConversationMessage = async input => { sent.push(input.text); return {}; };
+  api.mainOverview = async () => ({
+    tasks: { task_demo: [{ id:"task_demo", created, source:"turn", version:1, goal:"Check layout", state:"active" }] },
+    events: [{ id:"watch", task:"task_demo", target:"work", version:1, created, title:"Check layout", review:{}, retries:0, state:"waiting" }],
+    turns: [],
+  });
+  const root = await mountHostShell(api);
+  try {
+    const editor = () => EditorView.findFromDOM(document.querySelector("form.composer .cm-content")!)!;
+    const press = async (selector: string) => {
+      const element = document.querySelector(selector);
+      assert.ok(element,selector);
+      await act(async () => click(element));
+      await flush();
+    };
+    await act(async () => editor().dispatch({ changes: { from: 0, insert: "main draft" } }));
+    await press('button[aria-label="Toggle side panel"]');
+    const tabLabels = () => [...document.querySelectorAll(".subagent-panel-tab-select")].map(b => b.textContent);
+    assert.deepEqual(tabLabels(), ["New tab"]);
+    await press(".workspace-tool-grid button");
+    assert.deepEqual(tabLabels(), ["Tasks"]);
+    await press(".panel-new-tab");
+    await press(".workspace-tool-grid button");
+    assert.deepEqual(tabLabels(), ["Tasks"]);
+    await press(".panel-expand-button");
+    assert.ok(document.querySelector(".side-panel-expanded"));
+    await press(".panel-close-button");
+    await press(".main-task-button");
+    assert.ok(document.querySelector(".has-subagent-panel:not(.side-panel-expanded) .task-panel"));
+    await press('.task-panel-tools button[aria-label="Usage"]');
+    await press(".main-report-back");
+    await press(".panel-expand-button");
+    await press('button[aria-label="Open task board"]');
+    await press(".main-board .task-jump");
+    assert.equal(document.querySelector(".side-panel-expanded"), null);
+    assert.ok(document.querySelector(".has-subagent-panel:not(.main-mode)"));
+    await act(async () => editor().dispatch({ changes: { from: 0, insert: "work draft" } }));
+    await press(".task-go");
+    assert.ok(document.querySelector(".task-entry .task-inline"));
+    assert.equal(editor().state.doc.toString(), "work draft");
+    await press(".task-row-actions .task-panel-ref");
+    assert.ok(document.querySelector(".has-subagent-panel.main-mode"));
+    assert.ok(document.querySelector(".task-entry .task-inline"));
+    assert.equal(editor().state.doc.toString(),"main draft @[Check layout](#task-task_demo) ");
+    await press(".task-row-actions .task-panel-ref");
+    assert.equal(editor().state.doc.toString().trim(),"main draft");
+    await press(".task-row-actions .task-jump");
+    assert.equal(editor().state.doc.toString(),"work draft");
+    await press(".panel-new-tab");
+    await press(".workspace-tool-grid button:nth-child(3)");
+    assert.equal(tabLabels().length, 2);
+    await press(".subagent-panel-tab-select");
+    await press(".task-row-actions .task-panel-ref");
+    assert.deepEqual(tabLabels(), ["Tasks"], "local tools stay with the execution session");
+    await press(".task-row-actions .task-jump");
+    assert.equal(tabLabels().length, 2);
+    assert.equal(document.querySelector(".subagent-panel-tab.active")?.textContent, "Tasks");
+    await press(".subagent-panel-tab.active .subagent-panel-tab-close");
+    assert.equal(tabLabels().length, 1);
+    await press(".subagent-panel-tab-close");
+    assert.equal(document.querySelector(".has-subagent-panel"), null);
+    await press('button[aria-label="Toggle side panel"]');
+    assert.deepEqual(tabLabels(), ["New tab"]);
+    assert.deepEqual(sent, []);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("dispatch receipts and Back leave the user's current Activity filter and sidebar choice alone", async () => {
+  const restore = installDom();
+  localStorage.setItem("zotigo:sidebar-recent", "true");
+  const { api } = mainStartFixture("sess_child");
+  api.getDaemonFeatures = async () => ["main_agent", "main_agent_settings", "attention"];
+  api.attention = async () => ({ pending: [], changes: [], links: [] });
+  api.listSessionItems = async id => ({
+    next_cursor: "", prev_cursor: "", has_more: false,
+    items: id === "sess_main_agent" ? [{
+      id: "receipt", sequence: 1, type: "assistant_message", created_at: "2026-01-01T00:00:00Z",
+      content: [
+        { type: "tool_result", tool_result: { tool_name: "send_session_message", json: {
+          session_id: "sess_child", title: "Inspect logs".repeat(50), task_id: "task_logs", task_version: 2, command_id: "dispatch", status: "accepted",
+        } } },
+        { type: "text", text: "Dispatched." },
+      ],
+    }] : [],
+  });
+  const root = await mountHostShell(api);
+  try {
+    const press = async (selector: string) => {
+      const element = document.querySelector(selector);
+      assert.ok(element, selector);
+      await act(async () => click(element));
+      await flush();
+    };
+    const bell = ".recent-sessions-toggle";
+    const back = '.conversation button[aria-label="Back"]';
+    const receipt = ".work-actions .work-button";
+    assert.equal(document.querySelector(".conversation .overview"), null);
+    assert.deepEqual([...document.querySelectorAll(receipt)].map(e => e.textContent), ["Open session", "View task"]);
+    assert.doesNotMatch(document.querySelector(".work-actions")!.textContent!, /Inspect logs/);
+    assert.equal(document.querySelector(".dispatch-receipt > .sr-only")?.textContent, "Submitted");
+    assert.equal(document.querySelector(".dispatch-receipt > span svg"), null);
+    await press("form.composer .composer-add-wrap > button");
+    const batch = Array.from(document.querySelectorAll(".attachment-menu button")).find(e => e.textContent === "Multiple assignments");
+    assert.ok(batch);
+    await act(async () => click(batch));
+    await flush();
+    const editor = EditorView.findFromDOM(document.querySelector("form.composer .cm-content")!)!;
+    assert.match(editor.state.doc.toString(), /independent items.*\n1\. \n2\. /);
+    assert.equal(document.querySelector(".attachment-menu"), null);
+    const assertActivity = () => {
+      assert.equal(document.querySelector(bell)?.getAttribute("aria-pressed"), "true");
+      assert.equal(document.querySelector('.desk-tabs [aria-pressed="true"]')?.textContent, "Unread");
+      assert.equal(localStorage.getItem("zotigo:sidebar-recent"), "true");
+    };
+    await press(".desk-tabs button:nth-child(2)");
+    assertActivity();
+    await press(receipt);
+    assert.equal((await api.getDesktopState()).selectedConversationId, "sess_child");
+    assertActivity();
+    await press(back);
+    assert.ok(document.querySelector(".main-mode"));
+    assertActivity();
+    await press(receipt);
+    await press(bell);
+    await press(back);
+    assert.ok(document.querySelector(".main-mode"));
+    assert.equal(document.querySelector(bell)?.getAttribute("aria-pressed"), "false");
+    assert.equal(localStorage.getItem("zotigo:sidebar-recent"), "false");
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("session details scopes the task tab to historical assignments and restores the list", async () => {
+  const restore = installDom();
+  const { api } = mainStartFixture("sess_worker");
+  api.getDaemonFeatures = async () => ["main_agent", "main_agent_settings", "main_agent_links"];
+  const created = new Date().toISOString();
+  const assignment = {id:"task_old", created:"2025-01-01", source:"turn", version:2, title:"Previous work", goal:"A much longer goal", state:"active" as const};
+  api.mainOverview = async query => {
+    if (query?.view === "task") {
+      return {
+        tasks:{task_old:[assignment]}, turns:[],
+        events:["sess_worker", "sess_main_agent"].map(target => ({
+          id:target, target, task:"task_old", version:2, title:target, created, state:"reviewed" as const, review:{}, retries:0,
+        })),
+      };
+    }
+    if (query?.view === "related") {
+      assert.equal(query.session_id, "sess_worker");
+      const row = {...assignment, relatedStatus: "attention" as const};
+      return {tasks:{task_old:[row]}, events:[], turns:[], relatedTotal:query.filter === "open" ? 6 : 1};
+    }
+    return {
+      events:[{id:"event", task:"task_example", title:"Review", version:1, created, target:"sess_worker",
+        state:"reviewed", verdict:"verified", review:{}, retries:0}],
+      turns:[],
+    };
+  };
+  const root = await mountHostShell(api);
+  const press = async (selector: string) => {
+    const target = document.querySelector(selector);
+    assert.ok(target, selector);
+    await act(async () => click(target));
+    await flush();
+  };
+  try {
+    await press(".main-task-button");
+    assert.equal(document.querySelector(".task-go"), null);
+    await press('[data-status="results"] .task-group');
+    assert.equal(document.querySelector(".task-go small"), null);
+    assert.match(document.querySelector(".task-go .sr-only")!.textContent!, /verified/i);
+    assert.ok(!document.querySelector(".task-go")?.hasAttribute("aria-label"), "read the actual title, status and time");
+    await press(".task-row-actions .task-jump");
+    await press('button[aria-label="Session details"]');
+    assert.equal(document.querySelector(".related-heading small")?.textContent, "6 open");
+    await press(".related-heading");
+    assert.equal(document.querySelector(".inspector"), null);
+    assert.match(document.querySelector(".related-scope")!.textContent!, /sess_worker/);
+    assert.equal(document.querySelector(".related-row span")?.textContent, "Previous work");
+    assert.match(document.querySelector(".related-row")!.getAttribute("title")!, /A much longer goal/);
+    await press(".related-pages button:last-child");
+    assert.match(document.querySelector(".related-pages span")!.textContent!, /2/);
+    await press(".related-filters button:last-child");
+    assert.equal(document.querySelector(".related-pages"), null);
+    await press(".panel-expand-button");
+    await press(".related-row");
+    assert.equal(document.querySelector(".work-preview"), null);
+    assert.match(document.querySelector(".related-detail")!.textContent!, /A much longer goal/);
+    assert.equal(document.querySelector<HTMLDetailsElement>(".related-detail .task-disclosure")?.open, false);
+    assert.equal(document.querySelector(".related-detail .task-more"), null);
+    await press(".related-row");
+    assert.equal(document.querySelector(".related-detail"), null);
+    assert.ok(document.querySelector(".side-panel-expanded .related-scope"), "cancel preserves the expanded panel");
+    await press(".related-row");
+    await press(".related-detail .work-button");
+    assert.ok(!document.querySelector(".side-panel-expanded"), "the current conversation must be visible");
+    assert.ok(document.querySelector(".related-scope"));
+    await press(".related-scope");
+    assert.equal(document.querySelector(".related-row"), null);
+    assert.equal(document.querySelector(".task-go span")?.textContent, "Review");
+    document.documentElement.dataset.platform = "web";
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    await press(".panel-close-button");
+    await press('button[aria-label="Session details"]');
+    await press(".related-heading");
+    await press(".related-row");
+    await press(".related-detail .work-button:last-child");
+    assert.ok(document.querySelector(".main-mode"));
+    assert.ok(!document.querySelector(".has-subagent-panel"), "the destination must be visible on narrow Web");
+    assert.equal(document.querySelector(".related-scope"), null);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("task reports disclose prose in place and keep questions, reminders and navigation visible", async () => {
+  const restore = installDom();
+  const root = createRoot(document.getElementById("root")!);
+  try {
+    const item: DisplayItem = {
+      id: "main_report_1", type: "assistant_message", sequence: 1, created_at: new Date().toISOString(),
+      content: [{ type: "text", text: "One\n\nTwo" }],
+      report: { kind: "task", title: "Release", task_id: "task_demo", sources: [{session: "sess_dev", sequence: 1}] },
+    };
+    const render = (row: DisplayItem, last: React.ReactNode) => act(async () => root.render(
+      <WorkMessage items={[row]} session="sess_main_agent">
+        <div data-message-id={row.id} className="markdown-copy"><p>One</p><p>{last}</p></div>
+      </WorkMessage>
+    ));
+    await render(item, "Two");
+    const body = document.querySelector<HTMLElement>(".report-body")!;
+    assert.equal(body.dataset.folded, "true");
+    assert.deepEqual([...document.querySelectorAll<HTMLButtonElement>(".report-tools button")].map(b => b.title), ["View original", "View task"]);
+    await act(async () => { assert.ok(expandMessage(body.firstElementChild as HTMLElement)); });
+    assert.equal(body.dataset.folded, "false");
+    await act(async () => click(document.querySelector(".report-title")!));
+    assert.equal(body.dataset.folded, "true");
+    await render({...item, report: { kind: "task", sources: [{ session: "sess_dev" }, { session: "sess_ui" }] }}, "Ship？");
+    assert.equal(body.dataset.folded, "false");
+    await act(async () => click(document.querySelector(".report-tools button")!));
+    assert.equal(document.querySelectorAll(".report-response .work-actions .work-button").length, 2);
+    await render({...item}, <span className="markdown-image-status">Image loading</span>);
+    assert.equal(body.dataset.folded, "false");
+    await render({...item, id: "main_inbox_1", report: {kind: "inbox"}}, "Two");
+    assert.equal(body.dataset.folded, "false");
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("work previews render Markdown with separate context and no cross-session file or image loads", async () => {
+  const restore = installDom();
+  const root = createRoot(document.getElementById("root")!);
+  const {api} = hostClient();
+  const text = [
+    "**Before**",
+    "### Result\n\n[Notes](https://example.org/x) and `data`\n\n|a|b|\n|---|---|\n|1|2|\n\n[local](report.txt) ![](pic.jpg) [bad](javascript:alert) <script>alert()</script>",
+    "**After**",
+  ];
+  api.getSessionItemWindow = async () => ({
+    items: text.map((value, i) => ({ type: "assistant_message", id: "row"+i, sequence: i+1, created_at: new Date().toISOString(), content: [{type:"text",text:value}] })),
+    next_cursor: "", prev_cursor: "", has_more: false,
+  });
+  try {
+    await act(async () => root.render(<WorkPreview to={{session: "sess_dev", sequence: 2}} client={api} close={() => {}} open={() => {}} />));
+    const preview = document.querySelector(".work-preview")!;
+    assert.equal(preview.querySelector("h3")?.textContent, "Result");
+    assert.equal(preview.querySelector("td")?.textContent, "1");
+    assert.equal(preview.querySelector("code")?.textContent, "data");
+    assert.equal(preview.querySelectorAll("img,script,details[open]").length, 0);
+    assert.deepEqual(Array.from(preview.querySelectorAll("a"), a => a.href), ["https://example.org/x"]);
+    assert.deepEqual(Array.from(preview.querySelectorAll("details strong"), el => el.textContent), ["Before", "After"]);
+    assert.match(preview.textContent!, /report.txt/);
+    assert.ok(preview.querySelector("em")?.textContent);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("Add to chat appends a sidebar session to the current draft without Main Agent or navigation", async () => {
+  const restore = installDom();
+  localStorage.setItem("zotigo:sidebar-recent", "true");
+  const now = new Date().toISOString();
+  const ids = ["sess_current", "sess_source"];
+  const {api} = hostClient(false, {...emptyState, selectedConversationId: ids[0],
+    conversations: ids.map(id => ({id, title: id === ids[0] ? "Current" : "Other", project_id: null,
+      workspace_id: null, created_at: now, updated_at: now})),
+    bindings: ids.map(id => ({conversation_id: id, daemon_session_id: id, created_at: now})),
+  });
+  api.getDaemonFeatures = async () => [];
+  api.getSession = async id => ({id, state: "running", live: true, working: false, created_at: now});
+  api.listSessionItems = async () => ({items: [], next_cursor: "", prev_cursor: "", has_more: false});
+  api.listQueuedInputs = async () => [];
+  const sent: string[] = [];
+  api.sendConversationMessage = async input => { sent.push(input.conversationId + " " + input.text); return {}; };
+  const root = await mountHostShell(api);
+  try {
+    const editor = () => EditorView.findFromDOM(document.querySelector(".conversation .cm-content")!)!;
+    const add = async () => {
+      const other = document.querySelector('[data-session-id="sess_source"]');
+      assert.ok(other);
+      await act(async () => other.dispatchEvent(new window.MouseEvent("contextmenu", {bubbles:true, cancelable:true})));
+      const item = [...document.querySelectorAll(".session-context-menu button")].find(button => button.textContent === "Add to chat");
+      assert.ok(item);
+      await act(async () => click(item));
+      await flush();
+      assert.equal(document.querySelector(".session-context-menu"), null);
+    };
+    await act(async () => editor().dispatch({changes: {from: 0, insert: "Compare"}}));
+    await add();
+    await add();
+    assert.equal((await api.getDesktopState()).selectedConversationId, ids[0]);
+    assert.equal(editor().state.doc.toString(), "Compare @[Other](#session-sess_source) ");
+    assert.equal(editor().contentDOM.querySelectorAll(".inline-mention").length, 1);
+    assert.doesNotMatch(editor().contentDOM.textContent!, /#session/);
+    assert.deepEqual(sent, []);
+    await act(async () => document.querySelector("form.composer")!.dispatchEvent(new Event("submit", {bubbles:true, cancelable:true})));
+    assert.deepEqual(sent, ["sess_current Compare @[Other](#session-sess_source)"]);
+    await act(async () => click(document.querySelector(".sidebar-new-session")!));
+    await flush();
+    await add();
+    assert.equal(document.querySelector(".new-chat-composer .inline-mention")?.textContent, "Other");
+    assert.equal(sent.length, 1);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("task previews show the requested revision, with independent summary and requirement disclosures", async () => {
+  const restore = installDom();
+  const root = createRoot(document.getElementById("root")!);
+  const {api} = hostClient();
+  const created = new Date().toISOString();
+  const first = {
+    id: "task_sample", version: 1, title: "Review", goal: "Review the **changes**", state: "active" as const,
+    created, source: "turn", instruction: "Read [notes](https://example.org/doc)  \nNext\n\n- one\ntwo", acceptance: "Check `draft`",
+  };
+  let reads = 0;
+  api.mainOverview = async query => {
+    reads++;
+    assert.deepEqual(query, {view: "task", task: first.id});
+    return {
+      turns: [], tasks: {task_sample: [{ ...first, version: 2, title: "Revised" }, first]},
+      events: [1, 2].map(version => ({
+        id: "e" + version, version, task: first.id, title: "Source " + version, target: "sess_" + version,
+        summary: version === 1 ? "**Ready**\n\nOne caveat" : "New evidence", targetSequence: 21,
+        created, state: "reviewed" as const, review: {}, retries: 0,
+      })),
+    };
+  };
+  try {
+    await act(async () => root.render(<WorkPreview client={api} to={{task: first.id, version: 1}} close={() => {}} open={() => {}} />));
+    const preview = document.querySelector(".work-preview")!;
+    assert.equal(preview.querySelector("header strong")!.textContent, first.title);
+    assert.match(preview.querySelector(".task-meta")!.textContent!, /Historical assignment.*Version 1/);
+    assert.equal(preview.querySelector(".task-meta .work-button")!.getAttribute("title"), "Source 1");
+    assert.doesNotMatch(preview.textContent!, /Revised|New evidence/);
+    assert.equal(preview.querySelector(".task-summary strong")!.textContent, "Ready");
+    const requirements = preview.querySelector<HTMLDetailsElement>(".task-disclosure")!;
+    const toggle = preview.querySelector<HTMLButtonElement>(".summary-toggle")!;
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(requirements.open, false);
+    await act(async () => toggle.click());
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    assert.equal(requirements.open, false);
+    await act(async () => requirements.querySelector("summary")!.click());
+    assert.ok(requirements.open);
+    assert.match(requirements.textContent!, /Source 1/);
+    assert.equal(requirements.querySelector("strong")!.textContent, "changes");
+    assert.equal(requirements.querySelector("a")!.href, "https://example.org/doc");
+    assert.equal(requirements.querySelector("code")!.textContent, "draft");
+    assert.equal(requirements.querySelectorAll("p br").length, 1);
+    assert.equal(requirements.querySelectorAll("li br").length, 1);
+    assert.equal(reads, 1);
+  } finally { await act(async () => root.unmount()); restore(); }
+});
+
+test("a legacy task with an unbroken goal keeps its full text in the scrollable details", async () => {
+  const restore = installDom();
+  const root = createRoot(document.getElementById("root")!);
+  const {api} = hostClient();
+  const goal = "执行检查".repeat(500);
+  api.mainOverview = async () => ({
+    turns: [], events: [], tasks: {task_old: [{
+      id: "task_old", version: 1, goal, instruction: "[状态]: 未通过\n[原因]: 超时", state: "active", created: new Date().toISOString(), source: "turn",
+    }]},
+  });
+  try {
+    await act(async () => root.render(<WorkPreview client={api} to={{task: "task_old"}} close={() => {}} open={() => {}} />));
+    const header = document.querySelector(".work-preview header strong")!;
+    assert.equal(header.textContent, goal.slice(0, 48) + "…");
+    assert.equal(header.getAttribute("title"), goal);
+    assert.equal(document.querySelector(".work-preview section .task-field p")?.textContent, goal);
+    const instructions = document.querySelector(".task-field:last-child p")!;
+    assert.match(instructions.textContent!, /未通过\s*\[原因\]: 超时/);
+    assert.ok(instructions.querySelector("br"));
+  } finally { await act(async () => root.unmount()); restore(); }
+});

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { taskListTitle } from "../src/TaskLabel";
 import { RelatedTasks } from "../src/conversation/WorkLinks";
 import type { ClientApi } from "../shared/clientTypes";
 import type { MainOverview } from "../shared/mainAgent";
@@ -49,34 +50,33 @@ test("session inspector drops stale assignments on repeated selection and after 
       return query.session_id === "slow" ? pending : data(query.session_id);
     },
   };
-  const select = (id: string) =>
+  let opened = "";
+  const select = (id: string, active = true) =>
     act(async () => {
-      root.render(<RelatedTasks key={id} client={client} revision={0} id={id} show={() => {}} />);
+      root.render(<RelatedTasks key={id} active={active} client={client} revision={0} id={id} open={() => { opened = id; }} />);
     });
   try {
     for (const id of "ABCABCABCA") {
       await select(id);
       assert.equal(document.querySelectorAll(".related-heading").length, 1);
-      assert.deepEqual(
-        [...document.querySelectorAll(".related-row span")].map((el) => el.textContent),
-        Array(counts[id]).fill(id),
-      );
+      assert.equal(document.querySelector(".related-heading small")!.textContent, counts[id] + " open");
+      assert.equal(document.querySelector(".related-row"), null);
     }
-    assert.match(document.querySelector(".related-row small")!.textContent!, /#A0/);
     counts.A = 0;
     await act(async () => poll!());
-    assert.equal(document.querySelectorAll(".related-row").length, 0, "review settled without a new turn");
+    assert.equal(document.querySelector(".related-heading small")!.textContent, "0 open");
     await select("B");
-    const toggle = document.querySelector<HTMLButtonElement>(".related-heading")!;
-    await act(async () => toggle.click());
-    assert.equal(poll, undefined);
-    counts.B = 2;
-    await act(async () => toggle.click());
-    assert.equal(document.querySelectorAll(".related-row").length, 2);
+    await act(async () => document.querySelector<HTMLButtonElement>(".related-heading")!.click());
+    assert.equal(opened, "B");
+    await select("B", false);
+    assert.equal(poll, undefined, "pause refresh behind settings");
+    counts.B = 4;
+    await select("B");
+    assert.equal(document.querySelector(".related-heading small")!.textContent, "4 open");
     await select("slow");
     await select("C");
     await act(async () => finish(data("B")));
-    assert.equal(document.querySelectorAll(".related-row").length, 0);
+    assert.equal(document.querySelector(".related-heading small")!.textContent, "0 open");
   } finally {
     await act(async () => root.unmount());
     dom.window.close();
@@ -85,4 +85,13 @@ test("session inspector drops stale assignments on repeated selection and after 
       else Reflect.deleteProperty(globalThis, key);
     }
   }
+});
+
+test("compact task labels preserve matching clauses and distinguish long log IDs", () => {
+  const goal = "复查上游接口发布情况，核实最新的日志和线上异常情况。";
+  assert.equal(taskListTitle(goal), "复查上游接口发布情况…");
+  assert.equal(taskListTitle(goal, "上游 线上"), goal);
+  const log = "Check 20261223122901292CD7375525F4423287 now";
+  assert.equal(taskListTitle(log), "Check 202612…3287 now");
+  assert.equal(taskListTitle(log, "CD737"), log);
 });

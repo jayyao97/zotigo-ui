@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { completeCard, matchingSession, targetLabels, taskRows } from "../shared/taskSessions";
 import { mainRuntimePicker, runtimeTarget } from "../shared/mainRuntime";
 import { parseMainSettings, parseMainOverview } from "../backend/daemon/mainAgent";
-import { taskStatusKey, boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, taskHighlight, type MainEvent } from "../shared/mainAgent";
+import { taskLabelKey, taskStatusKey, boardColumn, mainQuery, mainUsageRows, reviewGroups, taskCards, taskHighlight, type MainEvent } from "../shared/mainAgent";
 
 test("older daemons do not advertise an initial access choice", () => {
   const data = { enabled: false, current_profile: "", initial_profile: "", review_enabled: false, review_profile: "" };
@@ -330,4 +331,79 @@ test("related task totals and session-specific status survive wire validation", 
   assert.equal(parsed.relatedTotal, 31);
   assert.equal(parsed.tasks?.task_a[0].relatedStatus, "verified");
   assert.equal(parseMainOverview({events:[],tasks:{task_a:[row]}}).relatedTotal, undefined);
+});
+
+test("personal acceptance requires every assignment and keeps the review outcome", () => {
+  const created_at = new Date().toISOString();
+  const task = { id:"task_demo", version:1, goal:"Deploy", state:"active", created_at, source_turn:"turn", completion_mode:"user" };
+  const review = { task_id:task.id, version:1, state:"reviewed", verdict:"verified", created_at, calls:1, retries:0 };
+  const input = { task_actions:true, tasks:{ task_demo:[task] }, events:[{ id:"event", title:"Deploy", review }] };
+  const data = parseMainOverview(input);
+  assert.equal(data.taskActions,true);
+  const [card] = taskCards(data);
+  assert.equal(card.column,"attention");
+  assert.equal(taskLabelKey(card),"panel.acceptance");
+  assert.equal(taskLabelKey({...card, events:[{ ...card.events[0], verdict:"partial" }]}),"main.verdict.partial");
+  task.completion_mode = "automatic";
+  assert.equal(taskLabelKey(taskCards(parseMainOverview(input))[0]),"panel.autoDone");
+  Object.assign(task, { state:"closed", version:2, user_action:"complete" });
+  const [done] = taskCards(parseMainOverview(input));
+  assert.equal(done.column,"closed");
+  assert.equal(taskLabelKey(done),"panel.completed");
+  assert.equal(done.events.length,0);
+});
+
+test("conversation tracking is optional and reported outcomes carry no verification or extra usage", () => {
+  const settings = { enabled: true, current_profile: "", initial_profile: "", review_enabled: false, review_profile: "",
+    context_enabled: true, context_profile: "" };
+  assert.equal(parseMainSettings(settings).tracking_enabled, undefined);
+  assert.equal(parseMainSettings({ ...settings, tracking_enabled: false }).tracking_enabled, false);
+  assert.throws(() => parseMainSettings({ ...settings, tracking_enabled: 1 }));
+  const id = "task_chat_01", created_at = "2026-12-23T10:00:00Z";
+  for (const [state, verdict, column, key] of [
+    ["waiting", undefined, "progress", "main.trackingProgress"],
+    ["reviewed", "blocked", "attention", "main.trackingBlocked"],
+    ["reviewed", "needs_user", "attention", "main.trackingDecision"],
+    ["recorded", undefined, "results", "main.trackingResult"],
+  ] as const) {
+    const data = parseMainOverview({ tasks: { [id]: [{ id, state: "active", version: 1, source_turn: "u", created_at, goal: "fix" }] },
+      events: [{ conversation: true, id, target: "sess_one", title: "fix",
+        review: { state, verdict, created_at, task_id: id, version: 1, calls: 0, retries: 0 } }] });
+    const [card] = taskCards(data);
+    assert.equal(card.column, column);
+    assert.equal(taskLabelKey(card), key);
+    assert.deepEqual(card.targets, ["sess_one"]);
+    assert.deepEqual(mainUsageRows(data), []);
+  }
+});
+
+test("alert details resolve the same revision, distinguish duplicate sessions and support session searches", () => {
+  const created_at = "2026-12-22T09:00:00Z";
+  const task = { id: "task_x", version: 1, goal: "Release", state: "active", created_at, source_turn: "edit" };
+  const review = { task_id: task.id, version: 1, state: "reviewed", verdict: "blocked", created_at, calls: 1, retries: 0 };
+  const alert = { id: "a", target: "phone", title: "Check", review };
+  const success = { id: "b", target: "tablet", title: "Check", review: { ...review, verdict: "verified" } };
+  const tasks = { task_x: [task] };
+  const [partial] = taskCards(parseMainOverview({ tasks, events: [alert] }));
+  const full = parseMainOverview({ tasks, events: [alert, success] });
+  const card = completeCard(partial, full);
+  assert.ok(card);
+  assert.deepEqual(targetLabels(card, () => "Check").map(target => target.label), ["Check · phone", "Check · tablet"]);
+  const [row] = taskRows([card], id => id === "tablet" ? "iPad testing" : "Phone testing", "release ipad");
+  assert.equal(matchingSession(row.names, task.goal, ["release", "ipad"]), "iPad testing");
+  assert.equal(taskRows([card], () => "Check", "missing").length, 0);
+  const workspace = (id: string) => id === "tablet" ? "Client" : "Store";
+  const [match] = taskRows([card], () => "Check", "release CLIENT check", workspace);
+  assert.deepEqual(match.context?.parts, ["Client", "Check"]);
+  assert.equal(match.context?.more, 1);
+  const reversed = {...card, events: [...card.events].reverse()};
+  const [blocked] = taskRows([reversed], () => "Check", "Release", workspace);
+  assert.equal(blocked.context?.name, "Store / Check");
+  assert.deepEqual(blocked.ids, ["tablet", "phone"]);
+  assert.equal(taskRows([reversed], () => "Check", "Client", workspace)[0].context?.id, "tablet");
+  assert.deepEqual(taskRows([partial], () => "Check", "client", workspace), []);
+  assert.equal(taskRows([partial], workspace, "", workspace)[0].context?.name, "Store");
+  assert.equal(taskRows([partial], id => id, "", workspace)[0].context?.name, "Store");
+  const revised = parseMainOverview({ tasks: { task_x: [{ ...task, version: 2 }] }, events: [alert, success] });
+  assert.equal(completeCard(partial, revised), undefined);
 });

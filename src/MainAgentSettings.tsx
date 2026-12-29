@@ -196,6 +196,12 @@ export function MainAgentSettings({ hostId, hostName, onOpenSession, onCodexRefr
             <span><strong>{t("main.contextProfile")}</strong><small>{t("main.contextProfileHelp")}</small></span>
             {profile("context", t("main.contextProfile"))}
           </label>
+          {settings.tracking_enabled !== undefined && <label className="settings-row">
+            <span><strong>{t("main.trackingEnable")}</strong><small>{t("main.trackingHelp")}</small></span>
+            <input className="main-switch" type="checkbox" role="switch" checked={settings.tracking_enabled}
+              disabled={busy || !settings.enabled || !settings.context_enabled}
+              onChange={e => void save({ tracking_enabled: e.target.checked })} />
+          </label>}
           {inbox && <label className="settings-row">
             <span><strong>{t("main.inboxEnable")}</strong><small>{inbox.help}</small></span>
             <input className="main-switch" type="checkbox" role="switch" checked={!!settings.inbox_enabled}

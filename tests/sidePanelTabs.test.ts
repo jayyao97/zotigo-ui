@@ -50,3 +50,15 @@ test("host restore retains file tabs and discards transient transcripts", () => 
   assert.equal(retainFileTabs({ ...state, activeTabId: "subagent:session-a-run" }).activeTabId, null);
   assert.equal(retainFileTabs(emptySidePanelTabs).activeTabId, null);
 });
+
+test("a launcher is reusable and choosing an existing tool does not duplicate it", () => {
+  const home = { id: "home", kind: "home" } as const;
+  const agent = { id: "subagents", kind: "subagents" } as const;
+  const initial = openSidePanelTab(emptySidePanelTabs, agent);
+  const first = openSidePanelTab(initial, home);
+  assert.deepEqual(openSidePanelTab(first, home), first);
+  assert.deepEqual(openSidePanelTab(first, agent), initial);
+  const files = openSidePanelTab(first, { id: "browser", kind: "browser" });
+  assert.deepEqual(files.tabs.map(tab => tab.id), ["subagents", "browser"]);
+  assert.deepEqual(closeSidePanelTab(files, "browser"), initial);
+});

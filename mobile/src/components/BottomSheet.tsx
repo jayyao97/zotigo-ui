@@ -40,6 +40,9 @@ export function BottomSheet({
   title: string;
   /** Keep the picker mounted while its confirmation is the visible step. */
   navigation?: {
+    /** Optional trailing action on the root page, outside its scroll area. */
+    action?: ReactNode;
+    contentKey?: string;
     step?: {
       title: string;
       backLabel: string;
@@ -55,7 +58,8 @@ export function BottomSheet({
   onDismiss?: () => void;
   children: ReactNode;
   disabled?: boolean;
-  scroll?: boolean;
+  /** Pages supply their own scroll views so Back retains each reading position. */
+  scroll?: boolean | "pages";
   anchorRef?: RefObject<View | null>;
 }) {
   useLocale();
@@ -64,16 +68,17 @@ export function BottomSheet({
   const step = navigation?.step;
   const heading = useRef<Text>(null);
   const inStep = !!step;
-  const wasInStep = useRef(false);
+  const page = step ? "step" : navigation?.contentKey;
+  const previousPage = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const changed = wasInStep.current !== inStep;
-    wasInStep.current = inStep;
+    const changed = previousPage.current !== page;
+    previousPage.current = page;
     if (!changed || !visible || Platform.OS !== "ios") return;
     const frame = requestAnimationFrame(() => {
       if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, "focus");
     });
     return () => cancelAnimationFrame(frame);
-  }, [inStep, visible]);
+  }, [page, visible]);
   const goBack = step?.onBack ?? back?.onPress ?? onClose;
   const detailInset = useContext(DetailPaneInsetContext);
   const wide = anchorRef ? detailInset > 0 : width >= 768;
@@ -123,7 +128,8 @@ export function BottomSheet({
     : detailInset + (detailWidth - panelWidth) / 2;
   // Keep the header controls fixed and move the title into scrollable
   // content if the model panel is narrow or the user prefers larger text.
-  const separateTitle = inStep && (fontScale > 1.2 || (panelWidth ?? width) / fontScale < 350);
+  const separateTitle = (inStep || !!navigation?.action) &&
+    (fontScale > 1.2 || (panelWidth ?? width) / fontScale < (inStep ? 350 : 380));
   const closeButton = (
     <IconButton outlined={!!navigation} icon={X} label={t("mobile.closeSheet")} disabled={disabled} onPress={onClose} />
   );
@@ -188,19 +194,22 @@ export function BottomSheet({
               <View style={{ flex: 1, alignItems: "flex-start" }}>
                 {step
                   ? <IconButton outlined icon={ChevronLeft} label={step.backLabel} onPress={step.onBack} />
-                  : closeButton}
+                  : back ? <IconButton outlined icon={ChevronLeft} label={back.label} onPress={back.onPress} />
+                    : closeButton}
               </View>
               {!separateTitle && (
                 <Text ref={heading} accessibilityRole="header" style={[styles.title, {
-                  textAlign: "center", maxWidth: step ? "45%" : "65%",
+                  textAlign: "center", maxWidth: step ? "45%" : navigation.action ? "36%" : "65%",
                 }]}>{step?.title ?? title}</Text>
               )}
-              <View style={{ flex: 1 }}>{step?.action}</View>
+              <View style={[{ flex: 1 }, !!navigation.action && { flexDirection: "row", justifyContent: "flex-end" }]}>
+                {step?.action ?? navigation.action}
+              </View>
             </View>
           ) : stack || (
             <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: back ? space.sm : 20, paddingRight: space.sm, paddingTop: space.sm }}>
               {back && <IconButton icon={ChevronLeft} label={back.label} onPress={back.onPress} disabled={disabled} />}
-              <Text accessibilityRole="header" style={[styles.title, { flex: 1 }]}>{title}</Text>
+              <Text ref={heading} accessibilityRole="header" style={[styles.title, { flex: 1 }]}>{title}</Text>
               {!back && closeButton}
             </View>
           )}
@@ -214,13 +223,14 @@ export function BottomSheet({
             <View style={{ position: "absolute", top: 0, right: 0, paddingTop: 8, paddingRight: 8, backgroundColor: colors.background }}>
               {closeButton}
             </View>
-          ) : scroll ? (
+          ) : scroll === true ? (
             <ScrollView
               keyboardShouldPersistTaps="handled"
               style={step && { display: "none" }}
               keyboardDismissMode="on-drag"
               contentContainerStyle={{ padding: 16, gap: 8 }}
             >
+              {!step && separateTitle && <Text ref={heading} accessibilityRole="header" style={styles.title}>{title}</Text>}
               {children}
             </ScrollView>
           ) : (
@@ -228,11 +238,14 @@ export function BottomSheet({
               style={{
                 display: step ? "none" : "flex",
                 flexShrink: 1,
-                paddingHorizontal: 16,
-                paddingBottom: 12,
+                paddingHorizontal: scroll === "pages" ? 0 : 16,
+                paddingBottom: scroll === "pages" ? 0 : 12,
                 gap: 8,
               }}
             >
+              {!step && separateTitle && (
+                <Text ref={heading} accessibilityRole="header" style={[styles.title, { paddingHorizontal: space.lg }]}>{title}</Text>
+              )}
               {children}
             </View>
           )}

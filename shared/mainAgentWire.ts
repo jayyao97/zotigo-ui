@@ -56,6 +56,7 @@ function parseEvent(value: unknown): MainEvent {
   const state = reviewStates.find(name => name === row.state);
   if (!state) throw new Error("Invalid review state");
   return {
+    ...(item.conversation === true && { conversation: true }),
     id: expectString(item.id, "trigger id"),
     notification: (["pending", "delivered", "suppressed"] as const).find(value => value === row.notification),
     title: expectString(item.title, "event title"),
@@ -99,6 +100,7 @@ function parseEvent(value: unknown): MainEvent {
 export function parseMainOverview(value: unknown): MainOverview {
   const data = expectRecord(value, "main agent overview");
   return {
+    ...(data.task_actions === true && {taskActions: true}),
     relatedTotal: expectOptionalNumber(data.related_total, "related total"),
     tasks: Object.fromEntries(Object.entries(expectRecord(data.tasks ?? {}, "tasks")).map(([id, history]) => [
       id, expectArray(history, "versions").map(value => {
@@ -107,6 +109,11 @@ export function parseMainOverview(value: unknown): MainOverview {
         if (!state || id !== v.id) throw new Error("Invalid task version");
         return {
           relatedStatus: relatedStatuses.find(s => v.related_status === s),
+          ...(typeof v.task_title === "string" && {title: v.task_title}),
+          ...(v.completion_mode === "user" && {needsAcceptance: true}),
+          ...(v.completion_mode === "automatic" && {automatic: true}),
+          ...(v.user_action === "complete" && {completed: true}),
+          ...(v.user_action === "reopen" && {reopened: true}),
           id, state, version: expectNumber(v.version, "version"), goal: expectString(v.goal, "goal"),
           source: expectString(v.source_turn, "source turn"), created: expectString(v.created_at, "created"),
           boardAt: expectOptionalString(v.board_at, "board date"),
@@ -227,6 +234,9 @@ export function parseHandoffPreview(value: unknown): HandoffPreview {
 export function parseMainSettings(value: unknown): MainSettings {
   const data = expectRecord(value, "main agent settings");
   return {
+    ...(data.tracking_enabled === undefined ? {} : {
+      tracking_enabled: expectBoolean(data.tracking_enabled, "conversation tracking"),
+    }),
     ...(data.choose_initial_approval === undefined ? {} : {
       choose_initial_approval: expectBoolean(data.choose_initial_approval, "initial access choice"),
     }),

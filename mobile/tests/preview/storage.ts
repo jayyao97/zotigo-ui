@@ -18,6 +18,7 @@ const data = new Map<string, string>(
     ? []
     : [
         ["zotigo.mobile.lastHost", "preview-home"],
+        ["zotigo:attention:v1:preview-home", JSON.stringify({ pins: {}, until: {}, resume: "#session-sess_release/2" })],
         ["zotigo.mobile.hosts.v1", JSON.stringify(fixtureHosts)],
       ],
 );

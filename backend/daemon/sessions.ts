@@ -308,6 +308,44 @@ export async function translateSelection(id: string, text: string, targetLanguag
   return { text: expectString(result.text, "translation text"), profile: typeof result.profile === "string" ? result.profile : undefined, model: typeof result.model === "string" ? result.model : undefined };
 }
 
+export async function searchPalette(query: string, scope: import("../../shared/zotigod").PaletteScope, cursor?: string): Promise<import("../../shared/zotigod").PaletteSearchResult> {
+  const filters = {
+    all: { group_by: "session" },
+    sessions: { types: ["session"] },
+    messages: { types: ["message"], group_by: "message" },
+    locations: { types: ["project", "workspace"] },
+  };
+  const value = expectRecord(await requestJSON("/search", {
+    ...jsonRequest("POST", { query, ...filters[scope], cursor, limit: 12 }), signal: AbortSignal.timeout(4000),
+  }), "search");
+  function ids(list: unknown): string[] {
+    if (!Array.isArray(list)) throw new Error("Invalid search locations");
+    return list.map(item => expectString(expectRecord(item, "location").id, "id"));
+  }
+  if (!Array.isArray(value.hits) || value.hits.length > 12) throw new Error("Invalid search results");
+  return {
+    projects: ids(value.projects), workspaces: ids(value.workspaces),
+    nextCursor: typeof value.next_cursor === "string" ? value.next_cursor : undefined,
+    partial: expectBoolean(value.partial, "partial"),
+    hits: value.hits.map(raw => {
+      const hit = expectRecord(raw, "search hit");
+      const session = expectString(hit.session, "session");
+      if (!/^sess_(?!review_)[a-zA-Z0-9_-]{1,200}$/.test(session)) throw new Error("Invalid session destination");
+      const sequence = hit.sequence == null ? undefined : expectNumber(hit.sequence, "sequence");
+      if (sequence !== undefined && (!Number.isSafeInteger(sequence) || sequence < 1)) throw new Error("Invalid message destination");
+      if (scope === "messages" && !sequence) throw new Error("Missing message destination");
+      return {
+        session, sequence, title: expectString(hit.title, "title"),
+        snippet: sequence ? expectString(hit.snippet, "snippet") : undefined,
+        sender: hit.sender === "user" || hit.sender === "assistant" ? hit.sender : undefined,
+        createdAt: typeof hit.created_at === "string" ? hit.created_at : undefined,
+        project: typeof hit.project === "string" ? hit.project : undefined,
+        workspace: typeof hit.workspace === "string" ? hit.workspace : undefined,
+      };
+    }),
+  };
+}
+
 export async function searchSession(id: string, query: string): Promise<import("../../shared/zotigod").SessionSearchResponse> {
   const value = expectRecord(await requestJSON(`/sessions/${encodeURIComponent(id)}/search?q=${encodeURIComponent(query)}`, { signal: AbortSignal.timeout(5000) }), "session search");
   if (!Array.isArray(value.hits)) throw new Error("search hits must be an array");

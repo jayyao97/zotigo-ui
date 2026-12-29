@@ -3,7 +3,7 @@ import { t } from "../../shared/i18n/index";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ArrowDown, ArrowUp, Search, X } from "lucide-react";
 import type { DisplayItem, SessionSearchHit, SessionSearchResponse } from "../../shared/zotigod";
-import { textRanges } from "./selectionText";
+import { expandMessage, textRanges } from "./selectionText";
 
 export function mergeSearchHits(local: SessionSearchHit[], remote: SessionSearchHit[]): SessionSearchHit[] {
   return [...new Map([...remote, ...local].map(hit => [hit.id, hit])).values()].sort((a, b) => b.sequence - a.sequence);
@@ -46,7 +46,7 @@ export function ConversationFind({ root, items, search, showHit, onOpen, onClose
     const key = (event: KeyboardEvent) => {
       if (!root.current || root.current.offsetParent === null) return;
       const target = event.target as HTMLElement;
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f" && !target.closest('[role="dialog"]') && (!target.closest('.cm-editor') || target.closest('.composer'))) {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f" && !target.closest('dialog, [role="dialog"]') && (!target.closest('.cm-editor') || target.closest('.composer'))) {
         event.preventDefault(); event.stopPropagation(); setOpen(true); input.current?.focus(); input.current?.select();
       }
     };
@@ -88,8 +88,7 @@ export function ConversationFind({ root, items, search, showHit, onOpen, onClose
     const highlight = () => {
       if (cancelled) return;
       target = locate(); if (!target) return;
-      const expand = target.querySelector<HTMLButtonElement>('.user-message-toggle[aria-expanded="false"]');
-      if (expand) { expand.click(); return; }
+      if (expandMessage(target)) return;
       observer?.disconnect();
       const ranges = textRanges(target, term);
       if (typeof Highlight !== "undefined" && CSS.highlights) CSS.highlights.set("conversation-find-active", new Highlight(...ranges));

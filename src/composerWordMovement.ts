@@ -1,9 +1,10 @@
+import { mentionTokens } from "../shared/attention";
 import { editorSkillTokens } from "../shared/skillCommands";
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 
 // CodeMirror's default groups classify contiguous Han characters as one word.
-// Use language-aware boundaries for prose while keeping skill widgets atomic.
+// Use language-aware boundaries for prose while keeping inline widgets atomic.
 export function composerWordPosition(text: string, position: number, forward: boolean, skills: string[]): number {
   let next = forward ? text.length : 0;
   const lineStart = position === 0 ? 0 : text.lastIndexOf("\n", position - 1) + 1;
@@ -20,7 +21,7 @@ export function composerWordPosition(text: string, position: number, forward: bo
   }
   if (forward && next === text.length && lineEnd !== -1) next = lineEnd + 1;
   if (!forward && next === 0 && lineStart > 0) next = lineStart - 1;
-  for (const token of editorSkillTokens(text, skills)) {
+  for (const token of [...editorSkillTokens(text, skills), ...mentionTokens(text)]) {
     if (next > token.from && next < token.to) next = forward ? token.to : token.from;
   }
   return next;

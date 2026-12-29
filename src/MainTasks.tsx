@@ -1,14 +1,18 @@
-import { Archive, ArrowUpRight, Bell, CalendarDays, ChevronDown, CircleAlert, CircleDashed, Columns3, Inbox, ListFilter } from "lucide-react";
-import { WorkButton } from "./conversation/WorkLinks";
-import { useEffect, useRef, useState } from "react";
-import type { ClientApi } from "../shared/clientTypes";
+import { TaskActions, useDecisions, useExpandedTasks, type TaskNavigation } from "./TaskActions";
+import { TaskDetails } from "./TaskDetails";
+import { TaskOrigin } from "./TaskLabel";
+import { taskRows, type TaskRow } from "../shared/taskSessions";
+import { anchor, mentionTokens } from "../shared/attention";
+import { Archive, Bell, CalendarDays, ChevronDown, CircleAlert, CircleDashed, Columns3, Inbox, ListFilter } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { ClientApi, DesktopWorkspace } from "../shared/clientTypes";
+import { useTaskSessions } from "./useTaskSessions";
 import { getLocale, t } from "../shared/i18n/index";
-import { boardColumns, mainQuery, mainUsageRows, taskCards, taskHighlight, taskStatusKey, type MainEvent, type MainOverview, type TaskCard } from "../shared/mainAgent";
+import { boardColumns, mainQuery, taskCards, taskHighlight, taskLabelKey, type TaskCard } from "../shared/mainAgent";
 import { formatLongDate, systemTimeZone, todayIn } from "../shared/usageModel";
 import { MainDate, useMainDate } from "./MainDate";
 
-type BoardClient = Pick<ClientApi, "mainOverview">;
-type Open = (id: string) => void;
+type BoardClient = Pick<ClientApi, "mainOverview" | "querySessions">;
 
 export function TaskAlerts({ client, active }: { client: BoardClient; active: boolean }) {
   const [count, setCount] = useState(0);
@@ -36,94 +40,26 @@ export function TaskAlerts({ client, active }: { client: BoardClient; active: bo
   return count ? <span className="task-alerts" role="status" aria-label={t("main.alerts", { count })}>{count}</span> : null;
 }
 
-function Receipt({ item, onOpen, hideTitle }: { item: MainEvent; onOpen: Open; hideTitle?: boolean }) {
-  const target = item.target;
-  return <div className="task-receipt">
-    {!hideTitle && (target ? <button type="button" onClick={() => onOpen(target)}>{item.title}<ArrowUpRight size={14} aria-hidden /></button> : <strong>{item.title}</strong>)}
-    {item.followup ? <small><time dateTime={item.followup.finished}>
-      {t("main.followup", { time: new Date(item.followup.finished).toLocaleString(getLocale()) })}
-    </time></small> : <small>{t(`main.state.${item.state}`)}{item.activity && " · " + t(`main.activity.${item.activity}`)}</small>}
-    {!item.followup && item.outcome && item.outcome !== "turn_completed" && <small>{t(item.outcome === "turn_failed" ? "main.executionFailed" : "main.executionInterrupted")}</small>}
-    {item.verdict && <small>{t(`main.verdict.${item.verdict}`)}</small>}
-    {item.summary && <p>{item.summary}</p>}
-    {item.followup && <><small>{t("main.followupEvidence")}</small><p>{item.followup.evidence}</p></>}
-    {item.state === "recorded" && item.error === "policy" ? <p>{t("main.policyRecorded")}</p>
-      : item.error && <p role="alert">{t("main.failure", { code: item.error })}</p>}
-    {target && !!(item.followup || item.targetSequence) && (
-      <WorkButton to={{ session: target, sequence: item.followup?.sequence, through: item.targetSequence }} />
-    )}
-    {item.handoff && <details><summary>{t("main.handoff")}</summary><p>{item.handoff}</p></details>}
-  </div>;
-}
-
-function TaskHistory({ client, card, onOpen }: { client: BoardClient; card: TaskCard; onOpen: Open }) {
-  const [data, setData] = useState<MainOverview>();
-  const [error, setError] = useState("");
-  const pending = useRef<{ client: BoardClient; task: string; result: Promise<MainOverview> } | null>(null);
-  useEffect(() => {
-    // Each successful board poll supplies a new card. Old executions and
-    // source-turn costs can finish without changing the current receipts.
-    let live = true;
-    if (pending.current?.client !== client || pending.current.task !== card.id) {
-      const result = client.mainOverview({ view: "task", task: card.id });
-      pending.current = { client, task: card.id, result };
-    }
-    const request = pending.current;
-    void request.result.then(result => {
-      if (live) { setData(result); setError(""); }
-    }, err => { if (live) setError(String(err)); }).finally(() => {
-      if (pending.current === request) pending.current = null;
-    });
-    return () => { live = false; };
-  }, [client, card]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p>{t("usage.loading")}</p>;
-  return <>
-    {data.tasks?.[card.id]?.map(v => <div key={v.version} className="task-receipt">
-      <b>{t("main.version", { version: v.version })}</b>
-      {v.version !== card.current?.version && <><p>{v.goal}</p>{v.acceptance && <p>{t("main.criteria")} · {v.acceptance}</p>}</>}
-      {v.instruction && <p>{t("main.instruction")} · {v.instruction}</p>}
-      <small>{t("main.task", { id: v.source })}</small>
-      {data.events.filter(e => e.version === v.version).map(e => <div key={e.id}>
-        {e.version !== card.current?.version && <Receipt item={e} onOpen={onOpen} />}
-        <small>{e.source !== v.source && e.source + " · "}{e.id}</small>
-        {e.targetTurn && <p>{e.target} · {e.targetTurn}</p>}
-        {e.batch && <p>{e.batch}</p>}
-        {e.followup && <>
-          <small>{t("main.initialReview")}{e.followup.previousVerdict && " · " + t(`main.verdict.${e.followup.previousVerdict}`)}</small>
-          {e.followup.previousSummary && <p>{e.followup.previousSummary}</p>}
-          <small>{t("main.followupEvidence")} · {e.followup.turn} · #{e.followup.sequence}</small>
-          <p>{e.followup.batch}</p>
-        </>}
-        {e.callback && <p>{t("main.evidence")} · {e.callback}</p>}
-      </div>)}
-    </div>)}
-    <p>{t("main.sharedCost")}</p>
-    {data.events.some(e => e.followup) && <p>{t("main.followupUsage")}</p>}
-    {mainUsageRows(data).map((row, i) => <div key={i}>
-      <small>{t(`main.${row.stage}`)} · {row.cost.model} · {row.cost.usage ? t("main.traceTokens", { tokens: (row.missing ? "≥ " : "") + row.cost.usage.total_tokens.toLocaleString() }) : t("main.noUsage")}</small>
-      {!!(row.missing || row.failures) && <small>{t("main.missing", { missing: row.missing ?? 0, failures: row.failures ?? 0 })}</small>}
-      <p>{row.source} {row.label}</p>
-    </div>)}
-  </>;
-}
-
 const columnIcons = { progress: CircleDashed, attention: CircleAlert, results: Inbox, closed: Archive };
 
-function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardClient; onOpen: Open; byDate: boolean }) {
-  const [history, setHistory] = useState(false);
+type ReferenceTask = (id: string, title: string) => void;
+
+function Task({ row, expanded, toggle, sessionTitle, decisions, client, onOpen, byDate, onReference, referenced, alerts }: TaskNavigation & {
+  expanded: boolean; toggle: () => void; decisions?: ReturnType<typeof useDecisions>;
+  onReference?: ReferenceTask; referenced: boolean; row: TaskRow;
+  client: BoardClient; byDate: boolean; alerts: boolean;
+}) {
+  const { card, context, names } = row;
   const created = new Date(card.created);
   const v = card.current;
   const item = taskHighlight(card);
-  const title = v?.goal || item?.title;
-  const status = !item ? t(v?.state === "active" ? "main.awaiting" : v?.state === "closed" ? "main.closedTask" : "main.state.cancelled")
-    : t(taskStatusKey(item));
+  const title = v?.title || v?.goal || item?.title;
+  const status = t(taskLabelKey(card));
   const preview = item?.summary || (v?.acceptance ? t("main.criteria") + " · " + v.acceptance : "");
-  const target = card.events.length === 1 ? item?.target : undefined;
   const Icon = columnIcons[card.column];
   return <article className="main-review" data-column={card.column}>
-    <details className="task-content">
-      <summary>
+    <details className="task-content" open={expanded}>
+      <summary onClick={event => { event.preventDefault(); toggle(); }}>
         <span className="main-review-heading">
           <span><Icon size={15} aria-hidden />{byDate && <span className="sr-only">{t(`main.group.${card.column}`)}</span>}{status}</span>
           <time dateTime={card.created} title={created.toLocaleString(getLocale())}>
@@ -132,6 +68,9 @@ function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardC
         </span>
         <span className="task-title">
           <strong>{title}</strong>
+          {context && <span className="task-origin" title={names.join("\n")}>
+            <TaskOrigin context={context}/>
+          </span>}
           {card.events.length > 1
             ? <span className="task-count">{t("main.trace", { count: card.events.length })}</span>
             : <span className="sr-only">{t("main.details")}</span>}
@@ -139,35 +78,36 @@ function Task({ card, client, onOpen, byDate }: { card: TaskCard; client: BoardC
         </span>
         {preview && <span className="task-preview">{preview}</span>}
       </summary>
-      {v && <small>{t("main.version", { version: v.version })}</small>}
-      {v?.acceptance && <p>{t("main.criteria")} · {v.acceptance}</p>}
-      {card.events.map(event => <Receipt key={event.id} item={event} onOpen={onOpen} hideTitle={card.events.length === 1 && event.title === title} />)}
+      {expanded && <TaskDetails key={v?.version} card={card} partial={alerts && !!v} client={client} sessionTitle={sessionTitle} onOpen={onOpen}/>}
     </details>
-    {(v || target) && <div className="task-links">
-      {target && <button type="button" aria-label={t("main.openTarget", { title: item.title })} onClick={() => onOpen(target)}>
-        {t("usage.openSession")}<ArrowUpRight size={14} aria-hidden />
-      </button>}
-      {v && <button type="button" aria-expanded={history} onClick={() => setHistory(!history)}>
-        {t("main.history")}<ChevronDown size={14} aria-hidden />
-      </button>}
-    </div>}
-    {history && v && <div className="task-history"><TaskHistory client={client} card={card} onOpen={onOpen} /></div>}
+    <div className="task-links">
+      <TaskActions card={card} alertClient={alerts ? client : undefined} decisions={decisions} sessionTitle={sessionTitle} onOpen={onOpen}
+        referenced={referenced} onReference={onReference}/>
+    </div>
   </article>;
 }
 
-export function MainTasks({ client, active, onOpen }: {
-  client: Pick<ClientApi, "mainOverview">;
+export function MainTasks({ client, active, onOpen, draft = "", onReference, sessionTitle: localTitle, workspaceTitle, pagedWorkspaces }: {
+  pagedWorkspaces?: DesktopWorkspace[];
+  sessionTitle?: TaskNavigation["sessionTitle"];
+  workspaceTitle?: (id: string) => string | undefined;
+  draft?: string;
+  onReference?: ReferenceTask;
+  client: BoardClient & Partial<Pick<ClientApi, "decideTask">>;
   active: boolean;
   onOpen: (id: string) => Promise<void>;
 }) {
+  const decisions = useDecisions(client);
+  const expanded = useExpandedTasks();
   const date = useMainDate();
   const [days, setDays] = useState(7);
   const [alerts, setAlerts] = useState(false);
   const [byDate, setByDate] = useState(false);
   const [filter, setFilter] = useState("");
+  const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [openError, setOpenError] = useState("");
-  const [result, setResult] = useState<{ key: string; events: TaskCard[] }>();
+  const [result, setResult] = useState<{ key: string; editable: boolean; events: TaskCard[] }>();
   const { day } = date;
   const key = alerts ? "attention" : day + "/" + days;
   const events = result?.key === key ? result.events : undefined;
@@ -180,7 +120,7 @@ export function MainTasks({ client, active, onOpen }: {
         if (!document.hidden) {
           const range = alerts ? undefined : mainQuery("board", day, days);
           const next = await client.mainOverview(range ?? { view: "attention" });
-          if (live) { setResult({ key, events: taskCards(next, range) }); setError(""); }
+          if (live) { setResult({ key, editable: !!next.taskActions, events: taskCards(next, range) }); setError(""); }
         }
       } catch (err) {
         if (live) setError(String(err));
@@ -191,17 +131,20 @@ export function MainTasks({ client, active, onOpen }: {
     setOpenError("");
     void poll();
     return () => { live = false; window.clearTimeout(timer); };
-  }, [active, client, day, days, key, alerts]);
+  }, [active, client, day, days, key, alerts, decisions.revision]);
 
+  const referenced = new Set(mentionTokens(draft).map(token => token.href));
   const statusFilter = alerts ? "attention" : filter;
-  const visible = (events ?? []).filter(item => !statusFilter || statusFilter === item.column);
-  const columns = new Map<string, TaskCard[]>();
+  const {title: sessionTitle, workspace} = useTaskSessions(client, active, events, localTitle, pagedWorkspaces);
+  const visible = taskRows((events ?? []).filter(item => !statusFilter || statusFilter === item.column),
+    sessionTitle, query.trim(), id => workspaceTitle?.(id) ?? workspace(id));
+  const columns = new Map<string, TaskRow[]>();
   if (!byDate) for (const column of boardColumns) {
-    if (statusFilter ? column === statusFilter : column !== "closed" || visible.some(item => item.column === column)) columns.set(column, []);
+    if (statusFilter ? column === statusFilter : column !== "closed" || visible.some(({card}) => card.column === column)) columns.set(column, []);
   }
   const zone = systemTimeZone();
   for (const item of visible) {
-    const group = byDate ? todayIn(zone, new Date(item.created)) : item.column;
+    const group = byDate ? todayIn(zone, new Date(item.card.created)) : item.card.column;
     if (!columns.has(group)) columns.set(group, []);
     columns.get(group)!.push(item);
   }
@@ -235,6 +178,7 @@ export function MainTasks({ client, active, onOpen }: {
           <ChevronDown size={14} aria-hidden />
         </label>
       </>}
+      <input type="search" placeholder={t("panel.filter")} aria-label={t("panel.filter")} value={query} onChange={e => setQuery(e.target.value)} />
       <button className="board-bell" type="button" aria-pressed={alerts} onClick={() => setAlerts(!alerts)}>
         <Bell size={15} aria-hidden />{t("main.allAlerts")}
       </button>
@@ -243,9 +187,10 @@ export function MainTasks({ client, active, onOpen }: {
       <MainDate {...date} />
       <button type="button" className="main-today" onClick={() => date.select(date.today)}>{t("main.today")}</button>
     </div>}
+    {decisions.error && <p role="alert">{decisions.error}</p>}
     {(error || openError) && <p role="alert">{error || openError}</p>}
     {!events && !error && <p className="usage-muted">{t("usage.loading")}</p>}
-    {events && !error && !visible.length && <p className="board-empty" role="status">{t(alerts ? "main.noAlerts" : "main.noMatches")}</p>}
+    {events && !error && !visible.length && <p className="board-empty" role="status">{t(alerts && !query.trim() ? "main.noAlerts" : "main.noMatches")}</p>}
     {!!visible.length && <div className={byDate || statusFilter ? "main-days" : "main-columns"}>
       {Array.from(columns, ([group, items]) => {
         const column = group as TaskCard["column"];
@@ -253,7 +198,9 @@ export function MainTasks({ client, active, onOpen }: {
         return <section key={group} data-column={byDate ? undefined : column}>
           <h2><Icon size={19} aria-hidden />{byDate ? formatLongDate(group, getLocale()) : t(`main.group.${column}`)} <span>{items.length}</span></h2>
           <div>
-            {items.map(item => <Task key={item.id} byDate={byDate} client={client} card={item}
+            {items.map(row => <Task key={row.card.id} alerts={alerts} decisions={result?.editable && !error && client.decideTask ? decisions : undefined} byDate={byDate} client={client} row={row}
+              sessionTitle={sessionTitle} expanded={expanded.ids.includes(row.card.id)} toggle={() => expanded.toggle(row.card.id)}
+              onReference={onReference} referenced={referenced.has(anchor({ task: row.card.id }))}
               onOpen={id => void onOpen(id).catch(err => setOpenError(String(err)))} />)}
             {!items.length && <p>{t("main.noItems")}</p>}
           </div>

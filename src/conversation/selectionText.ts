@@ -1,3 +1,11 @@
+// Search, references and deep links should reveal the same message body.
+export function expandMessage(row?: HTMLElement | null) {
+  const toggle = row?.querySelector<HTMLButtonElement>('.user-message-toggle[aria-expanded="false"]')
+    ?? row?.closest(".report-response")?.querySelector<HTMLButtonElement>('.report-title[aria-expanded="false"]');
+  toggle?.click();
+  return !!toggle;
+}
+
 const selectionChrome = 'button, input, textarea, [aria-hidden="true"], script, style, .turn-actions, .message-kicker, .message-skills, .user-message-toggle';
 
 // Triple-click paragraph selection can end at the next message's offset zero.

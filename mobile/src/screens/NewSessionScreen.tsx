@@ -1,3 +1,5 @@
+import { maxMessageImageCount } from "@zotigo/shared/messageImages";
+import { AttachmentSheet, useChatTarget } from "../features/conversation/AddToChat";
 import { profileLabel } from "@zotigo/shared/modelSettings";
 import { t } from "@zotigo/shared/i18n/index";
 import { useLocale } from "../platform/i18n";
@@ -91,7 +93,6 @@ export function NewSessionScreen() {
   const [pickerError, setPickerError] = useState("");
   const [profilesDirectory, setProfilesDirectory] = useState<string>();
   const [profileError, setProfileError] = useState("");
-  const [caret, setCaret] = useState(0);
   const [message, setMessage] = useState("");
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [images, setImages] = useState<MessageImageInput[]>([]);
@@ -114,6 +115,7 @@ export function NewSessionScreen() {
   // Same sources as a conversation's composer: photo library, camera, files.
   const [attachmentMenu, setAttachmentMenu] = useState(false);
   const pendingPicker = useRef<(() => void) | undefined>(undefined);
+  const attachmentsDisabled = busy || files.length + images.length >= maxMessageImageCount;
   function attach(source: AttachmentSource) {
     const open = () => {
       if (lock.current || !mounted.current) return;
@@ -142,6 +144,10 @@ export function NewSessionScreen() {
   const completed = useRef(false);
   const lock = useRef(false),
     mounted = useRef(true);
+  const {target:chatTarget, references, input, caret, moveCaret} = useChatTarget(message, !busy, value => {
+    if (lock.current) return;
+    setMessage(value);
+  });
   usePreventRemove(
     busy || !!message.trim() || !!files.length || !!images.length,
     ({ data }) => {
@@ -520,6 +526,7 @@ export function NewSessionScreen() {
             }
           />
         )}
+        {references}
         <ComposerSkills
           returnKey={skillReturn}
           text={message}
@@ -527,7 +534,7 @@ export function NewSessionScreen() {
           selected={skillNames}
           disabled={busy}
           onChange={(text, skills) => {
-            setCaret(caret + text.length - message.length);
+            moveCaret(text, caret + text.length - message.length);
             setMessage(text);
             setSkillNames(skills);
           }}
@@ -551,12 +558,9 @@ export function NewSessionScreen() {
           anchorRef={composerAnchor}
           input={
             <SkillInput
-              value={message}
+              {...input}
               skills={skillNames}
               editable={!busy}
-              caret={caret}
-              onCaret={setCaret}
-              onChange={setMessage}
               // A new conversation has no turn to steer, so both send it.
               onSubmit={() => {
                 // An open skill menu takes Return first, as on the Web.
@@ -568,7 +572,7 @@ export function NewSessionScreen() {
           policy={policy}
           modelLabel={modelLabel}
           disabled={{
-            attach: busy || files.length + images.length >= 5,
+            attach: busy,
             policy: contextLocked,
             model: contextLocked || !catalog,
           }}
@@ -586,7 +590,7 @@ export function NewSessionScreen() {
           }
         />
       </View>
-      <BottomSheet
+      <AttachmentSheet target={chatTarget}
         anchorRef={composerAnchor}
         visible={attachmentMenu}
         title={t("attachmentMenu.addAttachment")}
@@ -597,10 +601,10 @@ export function NewSessionScreen() {
           open?.();
         }}
       >
-        <ChoiceRow title={t("mobile.photoLibrary")} onPress={() => attach("library")} />
-        <ChoiceRow title={t("mobile.camera")} onPress={() => attach("camera")} />
-        <ChoiceRow title={t("mobile.chooseFile")} onPress={() => attach("files")} />
-      </BottomSheet>
+        <ChoiceRow disabled={attachmentsDisabled} title={t("mobile.photoLibrary")} onPress={() => attach("library")} />
+        <ChoiceRow disabled={attachmentsDisabled} title={t("mobile.camera")} onPress={() => attach("camera")} />
+        <ChoiceRow disabled={attachmentsDisabled} title={t("mobile.chooseFile")} onPress={() => attach("files")} />
+      </AttachmentSheet>
       <BottomSheet
         anchorRef={composerAnchor}
         visible={panelVisible}

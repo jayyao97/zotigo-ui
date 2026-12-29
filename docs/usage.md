@@ -166,6 +166,15 @@ at four bytes per token once per turn. Repeated requests can include it again.
 After a crash, unfinished summaries appear on their start day as interrupted
 with unknown charges. The daemon does not retry them automatically.
 
+On supported hosts, enable **Track tasks from conversations** after turning on
+automatic summaries. It starts off. The same summary call can use recent task
+titles from that session to add or update unfinished commitments from new
+direct requests. The board links back to the source session. A reported
+resolution is a result, without independent verification. Close or reopen
+tasks on the board, or ask Main Agent to correct the goal. Tracking
+does not dispatch work, schedule reminders or make another model call.
+Disabling summaries stops tracking. Existing tasks remain.
+
 **Highlight important updates in chat** is off by default. To use it, enable
 Main Agent, open the main conversation once, then enable automatic summaries
 and turn on this switch. The summary model
@@ -203,8 +212,8 @@ needing attention across all dates. Expand a task to see its result and open
 its session. Expand a usage stage to see token details.
 
 On Desktop and Web, select the first icon in the left toolbar to open
-**Main Agent**. Use the title bar to switch between chat, **Task board**
-and **Usage**. Select a session directly in the project tree to continue
+**Main Agent**. Select **Tasks** at the top right to open the task list alongside chat.
+Its toolbar opens the full **Task board** or **Usage**. Select **Main Agent** to return. Select a session directly in the project tree to continue
 working there. On narrow Web screens, open the sidebar from the title bar.
 The following report controls apply to Desktop and Web.
 
@@ -253,15 +262,37 @@ can limit coverage. The page does not estimate currency amounts.
 
 ### Following a delegation
 
-Task reports and session updates have separate dated headings. Use **View original** for a cited message or **View conversation** for the exchange near completion. The preview reads stored text without opening the target conversation or acknowledging its unread messages. **Open session** takes you into the live conversation. A report with several sources can have several links. Older reports may only have a heading.
+On Desktop and Web, click a report heading with a chevron to expand or collapse its text. Reports with question marks, tables and session reminders stay visible in full. Use the conversation icon to preview the original message or nearby conversation. If there are several sources, choose one first. The checklist opens the task. After submission, the receipt shows only the available session and task links. Queued and unconfirmed submissions retain their text labels.
+
+On Desktop and Web, task previews and **Related tasks** show the status, version and progress together. Choose **Expand** for a longer update or open the requirements to check the full goal, instructions and acceptance criteria. When you open an earlier assignment, its progress and sources belong to that version.
+
+Previews render Markdown tables, code and web links. Expand the previous or next message for context, or choose **Open session** for images and local files. Previewing saved text leaves the conversation’s unread status unchanged.
+
+Each mobile report keeps its title, update and actions together. If an older heading ends mid-sentence, tap the checklist to read the full goal in the task details.
+
+Tap **View original** to preview a report’s source, **Open session** to continue working or the checklist to see progress and expand requirements. The task board lets you expand several rows at once. The second line shows the execution workspace and session when available. Filter by task, workspace or session name. In **Needs attention**, search covers the alert sources. Expanding a row loads the full assignment. On supported hosts, use **…** to mark a task complete, close it or reopen it. These actions only change tracking.
+
+In an ordinary chat, Main Agent or a new draft, tap **+ → Add to chat** and select sessions. Tap **Done** to return to the draft. On iPad you can also tap **+** beside a sidebar session or long-press its row. Remove individual references above the message field. Adding references keeps the chat open and does not send anything.
 
 A dispatch row records the submission status at that time. Select **View task** for the assignment, acceptance criteria and result. Open **Session details → Related tasks** in the execution session (**… → Related tasks** on mobile). The list opens on unfinished assignments, including blocked and partial results. Choose **Ended** or **All** to inspect earlier work. Each page shows up to five tasks, one per task ID. Older hosts show at most 20 assignments and may include completed work under Open. One conversation can cover several tasks. An assignment can be older than the current version. Previewing it never reruns it. Links in assistant replies navigate only within the selected host.
+
+### Tasks beside the conversation
+
+In Desktop and Web, open **Tasks** from the conversation toolbar or the right panel. Select **+** to open a new tab and choose **Tasks**. The host has one task tab. While selected, it follows you between conversations. Closing the tab leaves the tasks themselves unchanged. It includes alerts across dates and the last seven days of work. The Results and Ended groups start collapsed. The task panel and board show the execution workspace and session below the title. Duplicate names and unavailable labels are omitted. A count such as **+2** indicates two more sessions. Combine keywords from the task title, goal, workspace and session name to find tasks. The panel opens matching groups. Select a task row or board card to expand or collapse it in place. You can keep several open to compare results. The source and session links stay together. For multiple results, each starts with its session link. Expand the rows beneath them to inspect follow-up evidence, task instructions and acceptance criteria. **History and usage** includes available instruction excerpts. Tasks, Background notifications and file previews share the same right panel width. Drag the divider in any tab to adjust the split for this window. Select **↗** to open the execution session. When there are several, choose one from the menu. Use the board button for other dates.
+
+**Session details → Related tasks** opens the task tab filtered to that conversation, including older assignments. Expand a row to read that assignment’s version in place. This list is read-only. Select the × on the conversation filter to return to the previous list. Switching conversations clears the filter.
+
+Hover over a row, focus it with the keyboard or expand it to see the controls. On touch screens they stay visible. Select **+** to add the task to the Main Agent draft. From another session this takes you to the main conversation. Add several tasks or select the checkmark in the side panel to remove a reference. Right-click a sidebar session and choose **Add to chat** to append a reference to the current draft, including a regular or new chat. This keeps the current chat open and works even when Main Agent is off. Nothing sends automatically.
+
+On supported hosts, select **…** on a task row or card to mark work complete, close it without accepting it, or reopen a closed task. Ending tracking does not stop a running session. Reopening starts a fresh revision and does not revive watches or rerun work. Human completion preserves earlier review results. Tasks requiring personal acceptance stay in Needs attention after successful review.
 
 ## Workspace session order
 
 Drag a session onto another row to reorder it, or onto its workspace title to move it to the top. The sidebar shows the new order as soon as you drop it.
 
 ## Activity view
+
+On Desktop and Web, following a session link or returning to the previous conversation keeps your current sidebar view and Activity filter. Use the locate button to find the current session in the project tree.
 
 The project tree and pinned items omit the dedicated Main Agent workspace and its project when it has no other workspaces. Existing ordinary sessions in that workspace appear under Ungrouped. The main conversation stays out of Activity, even when unread. Use the **Main Agent** shortcut to open it.
 
@@ -282,10 +313,26 @@ Open **Settings → Archive management** or follow **View archives** after archi
 
 ## Search
 
-Press ⌘K / Ctrl+K, or click the search icon in the sidebar. The palette searches
-recent sessions by title, project or Workspace on the current host, lists
-matching Workspaces, and offers quick actions such as creating a session or a
-project. Use the arrow keys and Enter to open a result, Esc to close.
+Press ⌘K / Ctrl+K or click the sidebar search icon. The palette opens on
+**All** with recent sessions and quick actions. On hosts with unified search,
+switch tabs without retyping your query.
+
+| Tab | Results |
+| --- | --- |
+| All | Projects, workspaces and one result per session, with an excerpt when available |
+| Sessions | Session titles only |
+| Messages | Individual messages, newest first, with author and time when available |
+| Projects and workspaces | Matching locations, without pagination |
+
+Scroll down or use the arrow keys to load more sessions or messages. Click
+anywhere on the result or press Enter to open the session at the match.
+Press Esc to close the palette. Separate words with spaces to match them in
+any order within one title or one message. For message search include at
+least one word of two or more characters. Otherwise the phrase is literal.
+
+Message text search uses 2–64 characters. Archived sessions and workspaces
+are excluded. There is no date cutoff. New messages can take a little time
+to be indexed. Older hosts retain the original search without tabs.
 
 Inside a conversation, ⌘F / Ctrl+F searches its messages, including ones not yet
 loaded.
@@ -300,7 +347,9 @@ notice.
 
 ## Files panel
 
-Open the side panel at the top right and choose **Browse files**, or press ⌘P / Ctrl+P.
+Open the side panel at the top right. Choose **Browse files** on a new tab (**+**), or press ⌘P / Ctrl+P.
+File tabs, text reading positions, subagents and background notifications follow the conversation. An empty conversation shows the open task tab if available. Returning to a file restores its position. Use the folder button to reveal the tree in a narrow panel.
+Closing the last tab collapses the panel. Hiding the panel keeps the tabs and applies across conversations in this window.
 ⌘⌥B / Ctrl+Alt+B shows or hides the side panel. Project paths, a Workspace's
 **Browse files**, Artifacts, Notes and Markdown directory links open the same
 panel.
@@ -479,7 +528,7 @@ the app itself updates through its own distribution channel.
 
 | macOS | Windows / Linux | Action |
 | --- | --- | --- |
-| ⌘K | Ctrl+K | Search sessions and Workspaces |
+| ⌘K | Ctrl+K | Search sessions, Workspaces and messages |
 | ⌘P | Ctrl+P | Open the files panel |
 | ⌘⌥B | Ctrl+Alt+B | Show or hide the side panel |
 | ⌘F | Ctrl+F | Find in conversation |
@@ -492,12 +541,10 @@ On an iPad with a hardware keyboard, the mobile composer follows the same rules:
 
 The Feishu Channel connection settings on Desktop, Web and mobile accept a trusted COT hostname. Clear the field to use the default, `fsopen.bytedance.net`.
 
-## Pick up where you left off
+## Saved messages and activity
 
-Open **Overview** in Main Agent. Desktop and Web show a collapsible section above the chat. On mobile, tap the overview row. Pick up where you left off shows a recent question near the saved position, when available. Tap it for the original exchange. Opening the full conversation changes your reply destination. Opening a preview keeps your draft and read state in place.
-
-* The bookmark beside a message lets you **Save for later**, **In one hour** or **Set reading position**. In one hour saves directly to Later and moves the message back to To do on this device when due, without sending a notification. An explicit position takes precedence over the automatically remembered one. Clear it to resume automatic tracking.
-* Activity has Recent, Unread, To do and Later. To do includes live approvals, blocking questions, explicitly saved messages and delivered task decisions. Approvals and questions must be answered in their original session. Handling a saved message or decision leaves its task and read state unchanged. The clock moves an item to Later for one hour. Bring it back at any time. These marks and positions are local to this client and host.
-* Type @ at the start of a word in an existing conversation. Pick a matching workspace session, task or message in loaded history. On Desktop use arrow keys and Tab. The reference is added to the editable draft. The label and identifier become part of the prompt when sent.
-* Describe several assignments together or use **Multiple assignments** to start a list. Give each item its own destination, constraints and desired report. The model decides how to split them and can ask for clarification. Check the individual receipts. An uncertain submission requires verification before retrying. The retry control prepares an editable request for just that failed call. It never resubmits the batch.
-* While reading earlier messages or drafting a reply, tap the new updates count to return to the latest reports. Overview shows a bounded sample of recent changes. Open Activity for older unread conversations.
+* The bookmark beside a message lets you **Save for later** or **In one hour**. In one hour saves directly to Later and moves the message back to To do on this device when due, without sending a notification.
+* Activity has Recent, Unread, To do and Later. To do includes live approvals, blocking questions, explicitly saved messages and delivered task decisions. Approvals and questions must be answered in their original session. Handling a saved message or decision leaves its task and read state unchanged. The clock moves an item to Later for one hour. Bring it back at any time. These marks are local to this client and host.
+* Type @ at the start of a word in an existing conversation. Pick a session or task. Filter by type to see more matches. Type keywords to include closed tasks. Type @ again to add another reference. On Desktop and Web use the arrow keys and press Enter or Tab to insert the selected reference. Press Escape to dismiss the menu. Desktop and Web show a compact label. Hover for the full draft label or delete the reference as one unit. On the Main Agent board, choose **+** on multiple task cards to append them to the draft without leaving the board or sending a message. The label and identifier become part of the prompt when sent.
+* Describe several assignments together or use **Multiple assignments** to start a list. Find it in the **+** menu beside the Main Agent message field. Give each item its own destination, constraints and desired report. The model decides how to split them and can ask for clarification. Use **Open session** on a receipt to visit its destination and **View task** to check its details. An uncertain submission requires verification before retrying. The retry control prepares an editable request for just that failed call. It never resubmits the batch.
+* While reading earlier messages or drafting a reply, tap the new updates count to return to the latest reports. Open **Activity → Unread** for unread conversations.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useClient } from "./ClientContext";
 import { t } from "../shared/i18n";
-import { branchCommit, updateLabel, isBackgroundTasksConflictError, type UpdateAction, type UpdateChannel, type UpdateStatus } from "../shared/updates";
+import { branchCommit, validBranchName, updateLabel, isBackgroundTasksConflictError, type UpdateAction, type UpdateChannel, type UpdateStatus } from "../shared/updates";
 import type { ClientApi } from "../shared/clientTypes";
 import type { HostProfile } from "../shared/hosts";
 
@@ -242,8 +242,11 @@ function UpdateCard({ api, target, title, hostId, machineId, onState, peer, issu
       {status && <>
         <div className="settings-row"><span><strong>{status.version}</strong><small>{status.commit.slice(0, 12)}{status.custom ? ` · ${t("updates.custom")}` : ""}</small></span></div>
         <ChannelPicker key={status.channel} status={status} peer={peer} title={title}
-          editing={choosing} setEditing={setChoosing} disabled={busy || updating || !!active} load={() => api.updateComponent(target, "branches", undefined, hostId)}
-          choose={(channel,pair) => void perform("channel",channel,false,pair)} />
+          editing={choosing} setEditing={setChoosing} disabled={busy || updating || !!active}
+          choose={(channel,pair) => {
+            if (channel === status.channel && (!pair || peer?.channel === `paired:${channel.slice(7)}`)) void perform("check");
+            else void perform("channel",channel,false,pair);
+          }} />
         <div className="settings-row"><span aria-live="polite"><strong>{status.phase === "idle" && status.checked_at ? t("updates.checked") : t(`updates.phase.${status.phase}`)}</strong>
           <small>{status.target ? t("updates.available", { version: updateLabel(status)! }) : status.checked_at ? t("updates.latest") : t("updates.unchecked")}</small>
           {target === "daemon" && <small>{t("updates.daemonHelp")}</small>}
@@ -271,10 +274,10 @@ function UpdateCard({ api, target, title, hostId, machineId, onState, peer, issu
   </section>;
 }
 
-function ChannelPicker({ status, peer, title, disabled, load, choose, editing, setEditing }: {
+function ChannelPicker({ status, peer, title, disabled, choose, editing, setEditing }: {
   editing: boolean; setEditing: (value: boolean) => void;
   status: UpdateStatus; peer?: UpdateStatus; title: string; disabled: boolean;
-  load: () => Promise<UpdateStatus>; choose: (channel: UpdateChannel, pair?: boolean) => void;
+  choose: (channel: UpdateChannel, pair?: boolean) => void;
 }) {
   const daemon = status.component === "daemon";
   const paired = status.channel.startsWith("paired:");
@@ -282,21 +285,17 @@ function ChannelPicker({ status, peer, title, disabled, load, choose, editing, s
   const canPair = !daemon && peer?.branch_updates;
   const [pair, setPair] = useState(!peer?.channel.startsWith("branch:"));
   useEffect(() => { setEditing(false); }, [status.channel, setEditing]);
-  const [names, setNames] = useState<string[]>();
-  const [error, setError] = useState("");
   const [name, setName] = useState("");
+  const trimmed = name.trim();
+  const valid = validBranchName(trimmed);
   const follow = daemon && peer?.channel.startsWith("branch:") ? peer.channel.slice(7) : "";
-  async function open() {
-    setPair(!peer?.channel.startsWith("branch:"));
-    setEditing(true); setNames(undefined); setError(""); setName("");
-    try {
-      const list = (await load()).branches ?? [];
-      setNames(list);
-      if (branch && list.includes(status.channel.slice(7))) setName(status.channel.slice(7));
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-  }
   function change(value: string) {
-    if (value === "git" || value === "change") { void open(); return; }
+    if (value === "git" || value === "change") {
+      setPair(!peer?.channel.startsWith("branch:"));
+      setName(branch ? status.channel.slice(7) : "");
+      setEditing(true);
+      return;
+    }
     setEditing(false);
     if ((value === "paired" || value === "follow") && follow) choose(`paired:${follow}`);
     else if (value === "stable" || value === "development") choose(value);
@@ -304,7 +303,7 @@ function ChannelPicker({ status, peer, title, disabled, load, choose, editing, s
   return <>
     <label className="settings-row update-source">
       <span><strong>{t("updates.channel")}</strong>
-        <small>{branch || paired ? status.channel.slice(7) : t("updates.channelHelp")}</small>
+        {!editing && <small>{branch || paired ? status.channel.slice(7) : t("updates.channelHelp")}</small>}
         {status.branch_build && <small>{t("updates.branchBuild")}</small>}
         {!daemon && status.daemon_commit && <small>{t("updates.pin", { commit: status.daemon_commit.slice(0,12) })}</small>}
         {!daemon && branch && !peer?.branch_updates && <small>{t("updates.remoteHelp")}</small>}
@@ -319,29 +318,35 @@ function ChannelPicker({ status, peer, title, disabled, load, choose, editing, s
         {(paired || (follow && status.branch_updates)) && <option value="paired">{t("updates.paired")}</option>}
       </select>
     </label>
-    {editing && <div className="settings-row update-branch">
+    {editing && <form className="settings-row update-branch" onSubmit={event => {
+      event.preventDefault();
+      if (disabled || !valid) return;
+      setEditing(false);
+      choose(`branch:${trimmed}`, !!canPair && pair);
+    }}>
       <span>
+        <strong>{t("updates.branch")}</strong>
         <small>{t("updates.branchHelp")}</small>
-        {!names && !error && <small role="status">{t("updates.loadingBranches")}</small>}
-        {(error || names?.length === 0) && <small role="alert">{error || t("updates.noBranches")}</small>}
-        {!!names?.length && canPair && <label>
+        {canPair && <label>
           <input className="main-switch" type="checkbox" checked={pair} disabled={disabled || !!peer?.channel.startsWith("paired:")}
             onChange={event => setPair(event.target.checked)} /> {t("updates.pairLocal")}
         </label>}
       </span>
-      {!!names?.length && <select aria-label={t("updates.branch")} disabled={disabled} value={name}
-        title={name} onChange={event => setName(event.target.value)}>
-        <option value="" disabled>{t("updates.chooseBranch")}</option>
-        {names.map(item => <option key={item} value={item}>{item}</option>)}
-      </select>}
       <div className="update-actions">
-        <button className="settings-secondary-button" onClick={() => setEditing(false)}>{t("app.cancel")}</button>
-        {!!names?.length
-          ? <button className="settings-secondary-button" disabled={disabled || !name} onClick={() => {
-            setEditing(false); choose(`branch:${name}`, !!canPair && pair);
-          }}>{t("updates.checkBranch")}</button>
-          : <button className="settings-secondary-button" disabled={disabled || (!names && !error)} onClick={() => void open()}>{t("updates.recheck")}</button>}
+        <input className="update-branch-name" aria-label={t("updates.branch")} disabled={disabled}
+          autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={t("updates.branchPlaceholder")}
+          value={name} aria-invalid={!!trimmed && !valid} onInput={event => setName(event.currentTarget.value)}
+          onKeyDown={event => {
+            if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              setEditing(false);
+            }
+          }} />
+        <button type="button" className="settings-secondary-button" onClick={() => setEditing(false)}>{t("app.cancel")}</button>
+        <button type="submit" className="settings-secondary-button" disabled={disabled || !valid}>{t("updates.checkBranch")}</button>
       </div>
-    </div>}
+      {trimmed && !valid && <small className="error" role="alert">{t("updates.invalidBranch")}</small>}
+    </form>}
   </>;
 }

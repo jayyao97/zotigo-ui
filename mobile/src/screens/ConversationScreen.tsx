@@ -1,11 +1,13 @@
+import { AttachmentSheet, useChatTarget } from "../features/conversation/AddToChat";
 import type { ProfilesResponse } from "@zotigo/shared/zotigod";
 import { profileLabel } from "@zotigo/shared/modelSettings";
 import { SidebarPreviewContext } from "../platform/visibility";
-import { DeskHome, Mentions, personalFor } from "../features/conversation/Attention";
+import { WorkPreview } from "../features/conversation/WorkPreview";
+import { Mentions } from "../features/conversation/Attention";
 import { mainReport, taskRefreshSequence } from "@zotigo/shared/workLinks";
-import { anchor, lastPoint, incoming, isText, retryDraft } from "@zotigo/shared/attention";
+import { incoming, retryDraft } from "@zotigo/shared/attention";
 import type { WorkLink } from "@zotigo/shared/workLinks";
-import { DispatchLinks, ReportHeading, ReportLinks, RelatedTasks } from "../features/conversation/WorkLinks";
+import { DispatchLinks, ReportRow, RelatedTasks } from "../features/conversation/WorkLinks";
 import { mainSessionId, runtimeSwitches } from "@zotigo/shared/runtimeSwitches";
 import { interactionState } from "@zotigo/shared/interactionState";
 import { t } from "@zotigo/shared/i18n/index";
@@ -40,7 +42,7 @@ import {
 } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AttachmentFiles } from "../components/AttachmentFiles";
-import { BottomSheet, ChoiceRow } from "../components/BottomSheet";
+import { ChoiceRow } from "../components/BottomSheet";
 import { ComposerFrame } from "../components/ComposerFrame";
 import { ComposerSkills } from "../components/ComposerSkills";
 import { ContextUsage } from "../components/ContextUsage";
@@ -107,7 +109,6 @@ function ConversationContent() {
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const header = useHeaderHeight();
-  const [caret, setCaret] = useState(0);
   const composerAnchor = useRef<View>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -325,12 +326,6 @@ function ConversationContent() {
       };
     }, [timeline]),
   );
-  const personal = personalFor(client);
-  useEffect(() => {
-    if (!following || !focused.current || !reading || deferReport || state.status !== "connected") return;
-    const point = lastPoint(id, state.items);
-    if (point) void personal.change("follow", anchor(point));
-  }, [id, state.items, following, reading, deferReport, state.status, personal]);
   const selectText = useCallback(
     (value: {
       action: "reference" | "translate";
@@ -430,16 +425,6 @@ function ConversationContent() {
     () => (scroll.inverted ? [...data].reverse() : data),
     [data, scroll.inverted],
   );
-  const tracking = useRef({ following, id, personal, reading });
-  tracking.current = { following, id, personal, reading };
-  const visibleReading = useCallback(({ viewableItems }: { viewableItems: { item: TimelineRow }[] }) => {
-    const current = tracking.current;
-    if (current.following || !current.reading || !focused.current) return;
-    const entries = viewableItems.flatMap(({ item }) =>
-      item.kind === "item" && isText(item.item) ? [item.item.sequence] : [],
-    );
-    if (entries.length) void current.personal.change("last", anchor({ session: current.id, sequence: Math.min(...entries) }));
-  }, []);
   const turnActions = useMemo(
     () => sessionTurnActions(id === mainSessionId ? durable.filter(item => !mainReport(id, item)) : durable),
     [durable, id],
@@ -479,21 +464,25 @@ function ConversationContent() {
   const sheet = {
     listOpen,
     openList: () => setListOpen(true),
-    to: workStack.at(-1),
+    pages: workStack,
     anchor: composerAnchor,
     show: showWork,
     close: closeWork,
     back: workStack.length > 1 || listOpen ? () => setWorkStack(stack => stack.slice(0, -1)) : undefined,
   };
   const canEdit = composer.loaded && defaultSendMode.ready && !busy && !client.signal.aborted;
+  const {target:chatTarget, references, input, caret, moveCaret} = useChatTarget(draft.text, canEdit && !saved.attempt && !switching, value => {
+    if (lock.current) return;
+    update({text:value});
+  });
   const fill = useCallback((text: string) => {
     if (!canEdit || occupied) {
       Alert.alert(t("desk.draft"));
       return;
     }
     update({ text });
-    setCaret(text.length);
-  }, [occupied, update, canEdit]);
+    moveCaret(text, text.length);
+  }, [occupied, update, canEdit, moveCaret]);
 
   const renderItem = useCallback(
     ({ item: row }: { item: TimelineRow }) => {
@@ -544,28 +533,26 @@ function ConversationContent() {
           />
         );
       return (
-        <>
-        <ReportHeading item={item} id={id}/>
-        <MessageCard
-          onWork={showWork}
-          sessionId={id}
-          interactionPending={item.interaction ? interactionState(item, state.items, state.status === "connected", pending.interactions) : undefined}
-          item={item}
-          openFile={openFile}
-          live={previewIds.has(item.id)}
-          turnAction={turnActions.get(item.id)}
-          onFork={forkFrom}
-          forkDisabled={busy || switching || !!turn}
-          projection={projection}
-          onSubagent={setOptionPane}
-          subagentDisabled={busy}
-          revealReasoning={row.revealReasoning}
-          onSelectText={selectText}
-          onLocateMessage={(target) => setHistory({ target })}
-          onSelecting={leaveLatest}
-        />
-        <ReportLinks item={item} id={id} show={showWork}/>
-        </>
+        <ReportRow item={item} id={id} show={showWork} onToggle={leaveLatest}>
+          <MessageCard
+            onWork={showWork}
+            sessionId={id}
+            interactionPending={item.interaction ? interactionState(item, state.items, state.status === "connected", pending.interactions) : undefined}
+            item={item}
+            openFile={openFile}
+            live={previewIds.has(item.id)}
+            turnAction={turnActions.get(item.id)}
+            onFork={forkFrom}
+            forkDisabled={busy || switching || !!turn}
+            projection={projection}
+            onSubagent={setOptionPane}
+            subagentDisabled={busy}
+            revealReasoning={row.revealReasoning}
+            onSelectText={selectText}
+            onLocateMessage={(target) => setHistory({ target })}
+            onSelecting={leaveLatest}
+          />
+        </ReportRow>
       );
     },
     [
@@ -682,7 +669,7 @@ function ConversationContent() {
       keyboardVerticalOffset={header}
     >
       {id === mainSessionId
-        ? <DeskHome sheet={sheet} hidden={keyboardVisible} batch={() => fill(t("desk.template") + "\n1. \n2. ")} />
+        ? <WorkPreview {...sheet} />
         : <RelatedTasks revision={taskRefreshSequence(state.items)} key={id} id={id} sheet={sheet} />}
       {(connectingNotice || !!state.error || !!error) && (
         <View style={{ paddingHorizontal: 16, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -714,7 +701,6 @@ function ConversationContent() {
       <FlatList
         style={{ flex: 1 }}
         data={listData}
-        onViewableItemsChanged={visibleReading}
         renderItem={renderItem}
         keyExtractor={(item) => item.key}
         // Opening a conversation creates a native text view per paragraph;
@@ -857,7 +843,8 @@ function ConversationContent() {
           }
         />
         {updates>0&&<Action secondary label={t("desk.new",{count:updates})} onPress={()=>{setUpdates(0);scroll.scrollToLatest()}}/>}
-        {canEdit&&!saved.attempt&&<Mentions id={id} items={state.items} text={draft.text} caret={caret} change={(text,next)=>{update({text});setCaret(next)}}/>}
+        {canEdit&&!saved.attempt&&<Mentions key={id} text={draft.text} caret={caret} change={(text,next)=>{update({text});moveCaret(text,next)}}/>}
+        {references}
         <ComposerSkills
           returnKey={skillReturn}
           text={draft.text}
@@ -866,7 +853,7 @@ function ConversationContent() {
           sessionId={id}
           disabled={!canSend || !!saved.attempt}
           onChange={(text, skills) => {
-            setCaret(caret + text.length - draft.text.length);
+            moveCaret(text, caret + text.length - draft.text.length);
             update({ text, skills });
           }}
         />
@@ -874,12 +861,9 @@ function ConversationContent() {
           anchorRef={composerAnchor}
           input={
             <SkillInput
-              value={draft.text}
+              {...input}
               skills={draft.skills}
               editable={canEdit && !saved.attempt}
-              caret={caret}
-              onCaret={setCaret}
-              onChange={(text) => update({ text })}
               // Same conditions as the send button; Return does nothing else.
               onSubmit={(alternate) => {
                 // An open skill menu takes Return first, as on the Web.
@@ -1002,7 +986,7 @@ function ConversationContent() {
           nav.goBack();
         }}
       />
-      <BottomSheet
+      <AttachmentSheet target={chatTarget}
         anchorRef={composerAnchor}
         visible={attachmentMenu}
         title={t("attachmentMenu.composerActions")}
@@ -1028,6 +1012,16 @@ function ConversationContent() {
           disabled={attachmentsDisabled}
           onPress={() => openAttachmentPicker(composer.attachFiles)}
         />
+        {id === mainSessionId && (
+          <ChoiceRow
+            title={t("desk.batch")}
+            disabled={!canSend || occupied}
+            onPress={() => {
+              setAttachmentMenu(false);
+              fill(t("desk.template") + "\n1. \n2. ");
+            }}
+          />
+        )}
         <ChoiceRow
           title={
             defaultSendMode.mode === "steering"
@@ -1049,7 +1043,7 @@ function ConversationContent() {
             );
           }}
         />
-      </BottomSheet>
+      </AttachmentSheet>
       {history && (
         <ConversationHistory
           sessionId={id}

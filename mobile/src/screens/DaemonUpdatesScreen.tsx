@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, AppState } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { t } from "@zotigo/shared/i18n/index";
-import { branchCommit, updateLabel, type AffectedBackgroundTask, type UpdateChannel, type UpdateStatus } from "@zotigo/shared/updates";
+import { branchCommit, validBranchName, updateLabel, type AffectedBackgroundTask, type UpdateChannel, type UpdateStatus } from "@zotigo/shared/updates";
 import { SettingsPage } from "../components/SettingsLayout";
 import { BottomSheet, ChoiceRow } from "../components/BottomSheet";
-import { Action, ListGroup, ListRow, Loading, Notice, Section, errorText } from "../components/ui";
+import { Action, ListGroup, ListRow, Loading, Notice, Section, TextField, errorText } from "../components/ui";
 import { useDaemon } from "../platform/context";
 import { useLocale } from "../platform/i18n";
 import type { DaemonClient } from "../core/client";
@@ -65,7 +65,9 @@ export function DaemonUpdatesScreen() {
   const [busy, setBusy] = useState(false);
   const [running, setRunning] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
-  const [branches, setBranches] = useState<string[]>();
+  const [branchName, setBranchName] = useState<string>();
+  const branch = branchName?.trim() ?? "";
+  const valid = validBranchName(branch);
   const [choosingChannel, setChoosingChannel] = useState(false);
   const [readRevision, setReadRevision] = useState(0);
   const alive = useRef(true);
@@ -230,7 +232,10 @@ export function DaemonUpdatesScreen() {
   };
   const changeChannel = (channel: UpdateChannel) => {
     setChoosingChannel(false);
-    if (channel === status?.channel) return;
+    if (channel === status?.channel) {
+      if (channel.startsWith("branch:")) void check();
+      return;
+    }
     void perform(async () => {
       setStatus(await client.updates("channel", { channel }));
       // Changing the channel only looks; it never installs.
@@ -267,7 +272,7 @@ export function DaemonUpdatesScreen() {
               subtitle={status.channel.includes(":") ? status.channel.slice(7) : t("updates.channelHelp")}
               value={status.channel.includes(":") ? t(status.channel.startsWith("paired:") ? "updates.paired" : "updates.git") : t(status.channel === "stable" ? "updates.stable" : "updates.development")}
               disabled={locked}
-              onPress={() => { setBranches(undefined); setChoosingChannel(true); }}
+              onPress={() => { setBranchName(undefined); setChoosingChannel(true); }}
             />
             <ListRow title={phase!} subtitle={available} />
           </ListGroup>
@@ -284,17 +289,22 @@ export function DaemonUpdatesScreen() {
       {!stalled && action === "cancel" && <Action label={t("updates.cancel")} disabled={cancelling} onPress={cancel} />}
       {!stalled && action === "update" && <Action primary label={t("updates.now")} disabled={busy || opening} onPress={() => void update()} />}
       {!stalled && action === "check" && <Action label={t("updates.check")} disabled={busy || opening} onPress={() => void check()} />}
-      <BottomSheet visible={choosingChannel} title={t(branches ? "updates.chooseBranch" : "updates.channel")}
-        back={branches ? { label: t("updates.channel"), onPress: () => setBranches(undefined) } : undefined} onClose={() => setChoosingChannel(false)}>
-        {status?.branch_updates && !branches && <ChoiceRow title={busy ? t("updates.loadingBranches") : t("updates.git")} subtitle={t("updates.branchHelp")}
-          disabled={busy} onPress={() => void perform(async () => {
-            try { setBranches((await client.updates("branches")).branches ?? []); }
-            catch (err) { setChoosingChannel(false); throw err; }
-          })} />}
-        {branches?.length === 0 && <Notice text={t("updates.noBranches")} />}
-        {branches?.map(name => <ChoiceRow key={name} title={name} selected={status?.channel === "branch:" + name}
-          onPress={() => changeChannel(`branch:${name}`)} />)}
-        {!branches && (["stable", "development"] as const).map((channel) => (
+      <BottomSheet visible={choosingChannel} title={t(branchName !== undefined ? "updates.git" : "updates.channel")}
+        back={branchName !== undefined ? { label: t("updates.channel"), onPress: () => setBranchName(undefined) } : undefined}
+        onClose={() => setChoosingChannel(false)}>
+        {status?.branch_updates && branchName === undefined && (
+          <ChoiceRow title={t("updates.git")} subtitle={t("updates.branchHelp")} disabled={locked}
+            onPress={() => setBranchName(status.channel.startsWith("branch:") ? status.channel.slice(7) : "")} />
+        )}
+        {branchName !== undefined && <>
+          <TextField label={t("updates.branch")} placeholder={t("updates.branchPlaceholder")}
+            value={branchName} onChangeText={setBranchName} autoFocus spellCheck={false} autoComplete="off"
+            returnKeyType="go" onSubmitEditing={() => { if (valid && !locked) changeChannel(`branch:${branch}`); }} />
+          {branch && !valid ? <Notice error text={t("updates.invalidBranch")} /> : <Notice text={t("updates.branchHelp")} />}
+          <Action primary label={t("updates.checkBranch")} disabled={locked || !valid}
+            onPress={() => changeChannel(`branch:${branch}`)} />
+        </>}
+        {branchName === undefined && (["stable", "development"] as const).map((channel) => (
           <ChoiceRow
             key={channel}
             title={t(channel === "stable" ? "updates.stable" : "updates.development")}

@@ -1,3 +1,4 @@
+import { mentionTokens } from "./attention";
 import type { SkillSummary } from "./zotigod";
 
 export interface SkillCommandQuery {
@@ -38,8 +39,10 @@ export function skillTokens(prompt: string, names: readonly string[]): { from: n
 // Only explicitly selected (or undo-restored) names are treated as tokens.
 export function editorSkillTokens(prompt: string, names: readonly string[]) {
   const known = new Set(names);
+  // A reference whose entire title is "$name" must never invoke a skill.
+  const labels = new Set(prompt.includes("@[$") ? mentionTokens(prompt).map(token => token.from + 1) : []);
   return [...prompt.matchAll(/\[\$([a-zA-Z0-9][a-zA-Z0-9_.:/-]*)\]/g)]
-    .filter(match => known.has(match[1]))
+    .filter(match => known.has(match[1]) && !labels.has(match.index!))
     .map(match => ({ from: match.index!, to: match.index! + match[0].length, name: match[1] }));
 }
 

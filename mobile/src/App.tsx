@@ -1,3 +1,4 @@
+import { ChatTargetProvider } from "./features/conversation/AddToChat";
 import { MainSettingsScreen, MainTasksScreen, MainUsageScreen } from "./features/main/MainScreens";
 import { ModelSettingsScreen } from "./screens/ModelSettingsScreen";
 import { clampSidebarWidth } from "@zotigo/shared/sidebarWidth";
@@ -252,7 +253,7 @@ export default function App() {
           onStateChange={state => { if (state && state.index > 0) launch.current = null; }}
           theme={theme}
         >
-          <SidebarPreviewProvider>
+          <ChatTargetProvider><SidebarPreviewProvider>
           <Stack.Navigator
             layout={({ children, state, descriptors }) => (
               <View style={{ flex: 1, backgroundColor: colors.background, overflow: "hidden" }}
@@ -535,7 +536,7 @@ export default function App() {
               options={{ title: t("updates.title") }}
             />
           </Stack.Navigator>
-          </SidebarPreviewProvider>
+          </SidebarPreviewProvider></ChatTargetProvider>
         </NavigationContainer>
       </DaemonContext.Provider>
       </MainLaunchContext.Provider>

@@ -1,5 +1,5 @@
 import { t, getLocale } from "./i18n/index";
-import { taskCards, taskHighlight, taskStatusKey, type MainOverview, type TaskVersion } from "./mainAgent";
+import { taskCards, taskLabelKey, type MainOverview, type TaskVersion } from "./mainAgent";
 import { mainSessionId } from "./runtimeSwitches";
 import type { DisplayItem, SessionItemsResponse } from "./zotigod";
 
@@ -18,7 +18,6 @@ export type Dispatch = {
   task?: string;
   version?: number;
   status: "accepted" | "queued" | "outcome_unknown";
-  title?: string;
 };
 export const relatedFilters = ["open", "ended", "all"] as const;
 export type RelatedFilter = typeof relatedFilters[number];
@@ -81,6 +80,12 @@ export function mainReport(id: string, item: DisplayItem): Report | undefined {
   return report?.kind === kind ? report : { kind };
 }
 
+// Dispatch titles can contain the whole delegated prompt. Keep navigation
+// labels independent of the prompt and identify parallel receipts by order.
+export function dispatchLabel(index: number, count: number) {
+  return count > 1 ? t("work.openSource", { number: index + 1 }) : t("work.open");
+}
+
 export function dispatchRows(items: DisplayItem[]): Dispatch[] {
   const rows = new Map<string, Dispatch>();
   for (const item of items) {
@@ -109,7 +114,6 @@ export function dispatchRows(items: DisplayItem[]): Dispatch[] {
         task_version: version,
         status,
         command_id: key,
-        title,
       } = data as Record<string, unknown>;
       if (
         typeof session !== "string" ||
@@ -123,7 +127,6 @@ export function dispatchRows(items: DisplayItem[]): Dispatch[] {
         command: key,
         session,
         task: typeof task === "string" && taskID.test(task) ? task : undefined,
-        title: typeof title === "string" ? title : undefined,
         version: positive(version) ? version : undefined,
         status,
       });
@@ -189,6 +192,7 @@ type Reader = {
 };
 export interface WorkDetail {
   heading: string;
+  task?: { title?: string; version: string; status: string; instruction?: string; acceptance?: string; summaries: string[] };
   paragraphs: string[];
   links: { title: string; to: Source }[];
   before?: string;
@@ -207,46 +211,44 @@ function original(row?: DisplayItem) {
   );
 }
 
+export function taskDetail(to: { task: string; version?: number }, data: MainOverview): WorkDetail {
+  const versions = data.tasks?.[to.task];
+  const version = to.version ? versions?.find((v) => v.version === to.version) : versions?.[0];
+  if (!version) throw Error(t("work.unavailable"));
+  const card = taskCards(data).find((c) => c.id === to.task);
+  const latest = versions?.[0];
+  const status = card ? t(taskLabelKey(card))
+    : latest?.state === "closed" ? t(latest.completed ? "panel.completed" : "main.closedTask")
+    : latest?.state === "cancelled" ? t("main.state.cancelled") : t("main.awaiting");
+  const matches = data.events.filter((e) => e.task === to.task && e.version === version.version);
+  const task = {
+    title: version.title,
+    version: t("main.version", { version: version.version }),
+    status: latest && latest.version !== version.version ? t("work.newer", { version: latest.version }) : status,
+    instruction: version.instruction,
+    acceptance: version.acceptance,
+    summaries: [...new Set(matches.flatMap((e) => (e.summary ? [e.summary] : [])))],
+  };
+  return {
+    heading: version.goal,
+    task,
+    paragraphs: task.summaries,
+    links: matches.flatMap((e) =>
+      e.target && sessionID.test(e.target)
+        ? [
+            {
+              title: e.title,
+              to: { session: e.target, sequence: e.followup?.sequence, through: e.targetSequence },
+            },
+          ]
+        : [],
+    ),
+  };
+}
+
 // Read an isolated history window. Do not advance the live SSE or read cursor.
 export async function workDetail(to: WorkLink, read: Reader): Promise<WorkDetail> {
-  if ("task" in to) {
-    const data = await read.task(to.task);
-    const versions = data.tasks?.[to.task];
-    const version = to.version ? versions?.find((v) => v.version === to.version) : versions?.[0];
-    if (!version) throw Error(t("work.unavailable"));
-    const card = taskCards(data).find((c) => c.id === to.task);
-    const event = card && taskHighlight(card);
-    const latest = versions?.[0];
-    const status =
-      latest?.state === "closed"
-        ? t("main.closedTask")
-        : latest?.state === "cancelled"
-          ? t("main.state.cancelled")
-          : event
-            ? t(taskStatusKey(event))
-            : t("main.awaiting");
-    const matches = data.events.filter((e) => e.task === to.task && e.version === version.version);
-    return {
-      heading: version.goal,
-      paragraphs: [
-        t("main.version", { version: version.version }),
-        latest && latest.version !== version.version ? t("work.newer", { version: latest.version }) : status,
-        version.instruction && t("main.instruction") + "\n" + version.instruction,
-        version.acceptance && t("main.criteria") + "\n" + version.acceptance,
-        ...new Set(matches.flatMap((e) => (e.summary ? [e.summary] : []))),
-      ].filter((p): p is string => !!p),
-      links: matches.flatMap((e) =>
-        e.target && sessionID.test(e.target)
-          ? [
-              {
-                title: e.title,
-                to: { session: e.target, sequence: e.followup?.sequence, through: e.targetSequence },
-              },
-            ]
-          : [],
-      ),
-    };
-  }
+  if ("task" in to) return taskDetail(to, await read.task(to.task));
   const sequence = to.sequence ?? to.through;
   if (!sequence) throw Error(t("work.unavailable"));
   const { items } = await read.window(to.session, sequence);

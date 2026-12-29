@@ -6,6 +6,22 @@ import { DaemonClient } from "../src/core/client";
 const connection = { id: "a", name: "Home", baseUrl: "https://home.test", token: "t" };
 const ok = (data: unknown) => Response.json({ code: "ok", data });
 
+test("task context uses one snapshot and falls back to session titles only on older hosts", async () => {
+  for (const status of [200, 404, 405, 403]) {
+    const paths: string[] = [];
+    const client = new DaemonClient(connection, async address => {
+      const path = new URL(address).pathname;
+      paths.push(path);
+      if (path === "/catalog/sessions") return ok({sessions: []});
+      return status === 200 ? ok({sessions: [], workspaces: [{id: "w", title: "Client"}]}) : new Response("", {status});
+    });
+    const result = client.taskCatalog(new AbortController().signal);
+    if (status === 403) await assert.rejects(result);
+    else assert.equal((await result).workspaces.length, status === 200 ? 1 : 0);
+    assert.deepEqual(paths, status === 404 || status === 405 ? ["/catalog/snapshot", "/catalog/sessions"] : ["/catalog/snapshot"]);
+  }
+});
+
 test("reading settings and reports never provisions a conversation", async () => {
   const requests: string[] = [];
   const client = new DaemonClient(connection, async (address, init) => {
@@ -46,5 +62,18 @@ test("reject mismatched report windows and never replay a failed write", async (
   await assert.rejects(client.mainOverview({ view: "attention" }));
   await assert.rejects(client.changeMainSettings({ review_enabled: true }));
   assert.equal(attempts, 1);
+  client.dispose();
+});
+
+test("task decisions target the inspected revision and do not retry stale writes", async () => {
+  const attempts: unknown[] = [];
+  const client = new DaemonClient(connection, async (address, init) => {
+    assert.equal(new URL(address).pathname, "/main-agent/task");
+    assert.equal(init?.method, "POST");
+    attempts.push(JSON.parse(String(init.body)));
+    return Response.json({ code: "conflict", message: "Version changed" }, { status: 409 });
+  });
+  await assert.rejects(client.decideTask("task_release", 2, "close"));
+  assert.deepEqual(attempts, [{ task_id: "task_release", task_version: 2, action: "close" }]);
   client.dispose();
 });

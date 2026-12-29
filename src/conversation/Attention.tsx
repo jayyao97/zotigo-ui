@@ -1,3 +1,4 @@
+import { highlightTerms } from "../highlightTerms";
 import { createPortal } from "react-dom";
 import {
   useLayoutEffect,
@@ -9,9 +10,8 @@ import {
   useEffect,
   useContext,
 } from "react";
-import { Bookmark, X, Check, Clock, BookmarkCheck, Undo2 } from "lucide-react";
+import { Bookmark, Check, Clock, BookmarkCheck, Undo2 } from "lucide-react";
 import {
-  resumeText,
   isText,
   Personal,
   caption,
@@ -21,7 +21,10 @@ import {
   emptyIndex,
   filters,
   insertMention,
+  mentionOptionTitle,
+  shortMentionTitle,
   mentionQuery,
+  type MentionScope,
   references,
   dueTime,
   type Filter,
@@ -32,7 +35,7 @@ import type { ClientApi } from "../../shared/clientTypes";
 import type { DisplayItem } from "../../shared/zotigod";
 import type { WorkLink } from "../../shared/workLinks";
 
-export function useDesk(client: ClientApi, scope: string, active: boolean, enabled: boolean) {
+export function useDesk(client: ClientApi, scope: string, active: boolean, enabled: boolean, sessionTitle: (id: string) => string | undefined) {
   const key = localKey(scope);
   const personal = useMemo(
     () =>
@@ -92,31 +95,8 @@ export function useDesk(client: ClientApi, scope: string, active: boolean, enabl
       window.removeEventListener("focus", refresh);
     };
   }, [client, active, enabled]);
-  const agenda = inbox(index, marks, now);
-  const link = agenda.resume?.to;
-  const [excerpt, setExcerpt] = useState("");
-  const id = link && "session" in link ? link.session : "";
-  const seq = link && "session" in link ? link.sequence : undefined;
-  useEffect(() => {
-    setExcerpt("");
-    if (!active || !id || !seq) return;
-    let live = true;
-    const timer = setTimeout(
-      () =>
-        void client.getSessionItemWindow(id, seq).then(
-          (d) => {
-            if (live) setExcerpt(resumeText(d.items, seq));
-          },
-          () => {},
-        ),
-      200,
-    );
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [client, id, seq, active]);
-  return { personal, marks, index, error, excerpt, ...agenda };
+  const agenda = inbox(index, marks, now, sessionTitle);
+  return { personal, marks, index, error, ...agenda };
 }
 type Desk = ReturnType<typeof useDesk>;
 export const Marker = createContext<{ desk: Desk; retry: (id: string) => void } | null>(null);
@@ -132,10 +112,9 @@ function BookmarkMenu({ id, desk }: { id: string; desk: Desk }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const saved = !!desk.marks.pins[id];
-  const point = desk.marks.resume === id;
   const later = desk.marks.until[id] > Date.now();
-  const Icon = saved || point ? BookmarkCheck : Bookmark;
-  const label = t(saved ? "desk.bookmarkSaved" : point ? "desk.bookmarkResume" : "desk.bookmark");
+  const Icon = saved ? BookmarkCheck : Bookmark;
+  const label = t(saved ? "desk.bookmarkSaved" : "desk.bookmark");
   function close() {
     set(false);
     trigger.current?.focus({ preventScroll: true });
@@ -220,10 +199,6 @@ function BookmarkMenu({ id, desk }: { id: string; desk: Desk }) {
             >
               {later ? <Undo2 size={16} /> : <Clock size={16} />} {t(later ? "desk.now" : "desk.saveLater")}
             </button>
-            <hr />
-            <button type="button" onClick={() => choose(point ? "clear" : "resume")}>
-              <BookmarkCheck size={16} /> {t(point ? "desk.clear" : "desk.point")}
-            </button>
           </div>,
           document.body,
         )}
@@ -236,41 +211,29 @@ function Line({ e, desk, show }: { e: Entry; desk: Desk; show: Show }) {
   return (
     <div className="desk-line">
       <button className="desk-title" title={e.title} onClick={() => show(e.to)}>
-        <small>
-          {caption(e)} {e.kind === "resume" && desk.excerpt ? e.title : dueTime(e)}
-        </small>
-        <span>{(e.kind === "resume" && desk.excerpt) || e.title}</span>
+        <small>{caption(e)} {dueTime(e)}</small>
+        <span>{e.title}</span>
       </button>
-      {e.kind === "resume"
-        ? desk.marks.resume && (
+      {e.kind !== "change" && (
+        <>
+          <button
+            aria-label={t(later ? "desk.now" : "desk.hour")}
+            title={t(later ? "desk.now" : "desk.hour")}
+            onClick={() => void desk.personal.change(later ? "now" : "later", e.key)}
+          >
+            {later ? <Undo2 size={15} /> : <Clock size={15} />}
+          </button>
+          {(e.kind === "saved" || e.kind === "decision") && (
             <button
-              aria-label={t("desk.clear")}
-              title={t("desk.clear")}
-              onClick={() => void desk.personal.change("clear", e.key)}
+              aria-label={t("desk.done")}
+              title={t("desk.done")}
+              onClick={() => void desk.personal.change("done", e.key)}
             >
-              <X size={15} />
+              <Check size={15} />
             </button>
-          )
-        : e.kind !== "change" && (
-            <>
-              <button
-                aria-label={t(later ? "desk.now" : "desk.hour")}
-                title={t(later ? "desk.now" : "desk.hour")}
-                onClick={() => void desk.personal.change(later ? "now" : "later", e.key)}
-              >
-                {later ? <Undo2 size={15} /> : <Clock size={15} />}
-              </button>
-              {(e.kind === "saved" || e.kind === "decision") && (
-                <button
-                  aria-label={t("desk.done")}
-                  title={t("desk.done")}
-                  onClick={() => void desk.personal.change("done", e.key)}
-                >
-                  <Check size={15} />
-                </button>
-              )}
-            </>
           )}
+        </>
+      )}
     </div>
   );
 }
@@ -319,76 +282,29 @@ export function ActivityDesk({
     </div>
   );
 }
-export function Overview({
-  desk,
-  show,
-  all,
-  batch,
-}: {
-  desk: Desk;
-  show: Show;
-  all: (f: Filter) => void;
-  batch: () => void;
-}) {
-  const [open, set] = useState(true);
-  return (
-    <div className="desk overview">
-      <div className="desk-top">
-        <button aria-expanded={open} onClick={() => set(!open)}>
-          {open ? "⌄" : "›"} {t("desk.today")} · {t("desk.due")} {desk.due.length}
-        </button>
-        <button onClick={batch}>{t("desk.batch")}</button>
-      </div>
-      {open && (
-        <>
-          {(desk.error || desk.personal.failed || desk.index.partial) && (
-            <small>{t(desk.error ? "desk.error" : desk.personal.failed ? "desk.failed" : "desk.partial")}</small>
-          )}
-          <div className="desk-grid">
-            {desk.resume && <Line e={desk.resume} desk={desk} show={show} />}
-            {desk.due.slice(0, 2).map((e) => (
-              <Line key={e.key} {...{ e, desk, show }} />
-            ))}
-            {desk.index.changes.slice(0, 2).map((e) => (
-              <Line key={e.key} {...{ e, desk, show }} />
-            ))}
-          </div>
-          <div className="desk-more">
-            <button onClick={() => all("due")}>
-              {t("desk.all")} · {t("desk.due")}
-            </button>
-            <button onClick={() => all("unread")}>{t("desk.changes")} ↗</button>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
 export function Mentions({
   client,
   prompt,
   caret,
-  items,
-  id,
   onChange,
 }: {
   client: ClientApi;
   prompt: string;
   caret: number;
-  items: DisplayItem[];
-  id: string;
   onChange: (text: string, caret: number) => void;
 }) {
   const m = mentionQuery(prompt, caret);
-  const [index, set] = useState(emptyIndex);
+  const menu = useRef<HTMLDivElement>(null);
+  const [index, set] = useState<typeof emptyIndex>();
   const [highlight, select] = useState<string>();
   const [dismissed, dismiss] = useState(false);
   useEffect(() => dismiss(false), [prompt, caret]);
   const term = dismissed ? undefined : m?.query;
-  useEffect(() => {
-    set(emptyIndex);
+  const [scope, setScope] = useState<MentionScope>("all");
+  useLayoutEffect(() => {
+    set(undefined);
     select(undefined);
-    if (term === undefined) return;
+    if (term === undefined) { setScope("all"); return; }
     let live = true;
     const timer = setTimeout(
       () =>
@@ -396,7 +312,7 @@ export function Mentions({
           (v) => {
             if (live) set(v);
           },
-          () => {},
+          () => { if (live) set(emptyIndex); },
         ),
       180,
     );
@@ -405,22 +321,28 @@ export function Mentions({
       clearTimeout(timer);
     };
   }, [term, client]);
-  const results = m && !dismissed ? references(index.links, id, items, m.query) : [];
-  // Session/task results can arrive after the user highlighted a local message.
+  const pending = term !== undefined && !index;
+  const visible = !!(m && !dismissed && index?.links.length);
+  const results = visible && index ? references(index.links, scope) : [];
   const selected = Math.max(
     0,
     results.findIndex((e) => e.key === highlight),
   );
+  useLayoutEffect(() => {
+    menu.current?.querySelector('.mention-option[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [selected, scope, index]);
   function choose(e: Entry) {
     if (!m) return;
     const next = insertMention(prompt, m, e);
     onChange(next.text, next.caret);
   }
-  useEffect(() => {
-    if (!results.length) return;
+  useLayoutEffect(() => {
+    if (!pending && !visible) return;
+    const form = menu.current?.closest<HTMLFormElement>("form.composer");
+    if (!form) return;
     function keys(e: KeyboardEvent) {
       if (
-        e.isComposing ||
+        e.isComposing || e.keyCode === 229 ||
         e.shiftKey ||
         e.ctrlKey ||
         e.metaKey ||
@@ -429,32 +351,56 @@ export function Mentions({
         !e.target.closest("form.composer [contenteditable=true], form.composer textarea")
       )
         return;
+      if (!pending && !results.length && e.key !== "Escape") return;
       if (e.key === "Escape") {
         dismiss(true);
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        select(results[(selected + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length].key);
-      } else if (e.key === "Tab" && results[selected]) choose(results[selected]);
-      else return;
+        if (results.length) select(results[(selected + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length].key);
+      } else if ((e.key === "Tab" || e.key === "Enter") && results[selected]) choose(results[selected]);
+      else if (e.key !== "Enter") return;
       e.preventDefault();
       e.stopPropagation();
     }
-    document.addEventListener("keydown", keys, true);
-    return () => document.removeEventListener("keydown", keys, true);
+    form.addEventListener("keydown", keys, true);
+    return () => form.removeEventListener("keydown", keys, true);
   });
-  if (!results.length) return null;
+  if (pending) return <div hidden ref={menu} />;
+  if (!visible) return null;
+  const labels = results.map(e => mentionOptionTitle(e, term ?? "") || caption(e));
+  const counts = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
   return (
-    <div className="desk desk-mentions" aria-label={t("desk.mention")}>
-      {results.map((e, i) => (
-        <button
-          type="button"
-          key={e.key}
-          aria-pressed={i === selected}
-          onMouseDown={(v) => v.preventDefault()}
-          onClick={() => choose(e)}
-        >
-          <small>{caption(e)}</small> {e.title}
-        </button>
-      ))}
+    <div ref={menu} className="desk desk-mentions" aria-label={t("desk.mention")}>
+      <div className="mention-filters" role="group" aria-label={t("desk.mention")}>
+        {(["all", "session", "task"] as const).map(value => (
+          <button key={value} type="button" aria-pressed={scope === value}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => {
+              setScope(value);
+              select(undefined);
+              menu.current?.closest("form.composer")?.querySelector<HTMLElement>('[contenteditable=true],textarea')?.focus();
+            }}>
+            {t(value === "all" ? "searchPalette.all" : value === "session" ? "desk.session" : "desk.task")}
+          </button>
+        ))}
+      </div>
+      <div className="mention-options" key={scope}>
+        {!results.length && <small>{t("searchPalette.empty")}</small>}
+        {results.map((e, i) => {
+          const full = shortMentionTitle(e.title) || caption(e);
+          const label = counts.get(labels[i])! > 1 ? full : labels[i];
+          const status = e.status && t(e.status === "awaiting" ? "desk.awaiting" : `work.status.${e.status}`);
+          return (
+            <button className="mention-option" type="button" key={e.key} title={e.title}
+              aria-label={[caption(e), full, status].filter(Boolean).join(" · ")}
+              aria-pressed={i === selected} onMouseDown={event => event.preventDefault()} onClick={() => choose(e)}>
+              {scope === "all" && <small>{caption(e)}</small>}
+              <span>{highlightTerms(label, term ?? "")}</span>
+              {status && <small className={e.status === "attention" ? "needs-attention" : undefined}>{status}</small>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
