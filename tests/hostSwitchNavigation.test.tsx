@@ -2063,6 +2063,8 @@ test("dispatch receipts and Back leave the user's current Activity filter and si
     assert.equal(document.querySelector(".conversation .overview"), null);
     assert.deepEqual([...document.querySelectorAll(receipt)].map(e => e.textContent), ["Open session", "View task"]);
     assert.doesNotMatch(document.querySelector(".work-actions")!.textContent!, /Inspect logs/);
+    assert.equal(document.querySelector(".dispatch-receipt > .sr-only")?.textContent, "Submitted");
+    assert.equal(document.querySelector(".dispatch-receipt > span svg"), null);
     await press("form.composer .composer-add-wrap > button");
     const batch = Array.from(document.querySelectorAll(".attachment-menu button")).find(e => e.textContent === "Multiple assignments");
     assert.ok(batch);

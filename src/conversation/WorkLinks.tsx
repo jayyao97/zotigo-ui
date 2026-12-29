@@ -5,7 +5,7 @@ import { useExpandedTasks } from "../TaskActions";
 import { TaskLabel, taskListTitle } from "../TaskLabel";
 import { Mark, Marker } from "./Attention";
 import { dispatchIssues } from "../../shared/attention";
-import { ArrowUpRight, Bell, Check, ChevronDown, ChevronRight, Clock, CircleAlert, ListChecks, MessageSquare, X } from "lucide-react";
+import { ArrowUpRight, Bell, ChevronDown, ChevronRight, Clock, CircleAlert, ListChecks, MessageSquare, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientApi } from "../../shared/clientTypes";
 import { t } from "../../shared/i18n/index";
@@ -146,14 +146,16 @@ export function WorkMessage({
         </div>
       ))}
       {rows.map((row, index) => {
-        const Status = row.status === "accepted" ? Check : row.status === "queued" ? Clock : CircleAlert;
+        const Status = row.status === "queued" ? Clock : CircleAlert;
         const status = t(`work.${row.status}`);
         return (
           <div className="work-actions dispatch-receipt" key={row.command}>
-            <span className={row.status} title={status}>
-              <Status size={15} aria-hidden />
-              <span className={row.status === "accepted" ? "sr-only" : undefined}>{status}</span>
-            </span>
+            {row.status === "accepted" ? <span className="sr-only">{status}</span> : (
+              <span className={row.status}>
+                <Status size={15} aria-hidden />
+                {status}
+              </span>
+            )}
             <WorkButton to={{ session: row.session }} label={dispatchLabel(index, rows.length)} />
             {row.task && <WorkButton compact to={{ task: row.task, version: row.version }} />}
           </div>

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { SaveMark } from "./Attention";
 import { useCallback, useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import Check from "lucide-react-native/icons/check";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import Bell from "lucide-react-native/icons/bell";
 import { t } from "@zotigo/shared/i18n/index";
@@ -117,10 +116,10 @@ export function DispatchLinks({ rows, show }: { rows: Dispatch[]; show: Show }) 
     <View>
       {rows.map((row, index) => (
         <View key={row.command} style={{paddingHorizontal:space.lg, flexDirection:"row", alignItems:"center", flexWrap:"wrap", columnGap:space.md}}>
-          {row.status === "accepted"
-            ? <Check size={16} color={colors.muted} accessible accessibilityLabel={t("work.accepted")}/>
-            : <Text style={styles.muted}>{t(`work.${row.status}`)}</Text>}
-          <SessionAction jump label={dispatchLabel(index, rows.length)} onPress={() => show({session:row.session})}/>
+          {row.status !== "accepted" && <Text style={styles.muted}>{t(`work.${row.status}`)}</Text>}
+          <SessionAction jump label={dispatchLabel(index, rows.length)}
+            context={row.status === "accepted" ? dispatchLabel(index, rows.length) + " · " + t("work.accepted") : undefined}
+            onPress={() => show({session:row.session})}/>
           {!!row.task && <IconButton icon={ListChecks} label={t("work.task") + " · " + dispatchLabel(index, rows.length)}
             onPress={() => show({task:row.task!,version:row.version})}/>}
         </View>

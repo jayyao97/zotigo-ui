@@ -169,7 +169,8 @@ try {
   })()`);
   assert.deepEqual(order, [true, true], 'Each inverted cell keeps its heading, report and actions in order');
   checks.push('Adjacent reports stay grouped under native reversed cell layout');
-  await wait(`!!document.querySelector('[aria-label="Submitted"]')`, 'accessible submission status');
+  await wait(`!!document.querySelector('[aria-label="Open session · Submitted"]')`, 'submission status on the session action');
+  assert.equal(await evaluate(`!!document.querySelector('[aria-label="Submitted"]')`), false);
   assert.equal(await evaluate("document.body.innerText.includes('Long assignment instruction')"), false);
   checks.push('Dispatch links keep submission status and omit long instructions');
   assert.equal(await evaluate("!!document.querySelector('[aria-label=Overview]')"), false);
