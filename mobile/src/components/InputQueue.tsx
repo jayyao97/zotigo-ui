@@ -89,15 +89,14 @@ export function InputQueue({
     setError("");
     try {
       await action();
-      if (active.current) setEditing(undefined);
+      setEditing(undefined);
     } catch (e) {
-      if (active.current) setError(errorText(e));
+      setError(errorText(e));
     } finally {
       lock.current = false;
-      if (active.current) {
-        setBusy(false);
-        setRevision((value) => value + 1);
-      }
+      // A blurred screen may stay mounted. Only polling is focus-bound.
+      setBusy(false);
+      setRevision((value) => value + 1);
     }
   }
   function images(item: QueuedInput, indices: number[], removable = false) {

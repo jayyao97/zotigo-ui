@@ -769,6 +769,7 @@ function ConversationContent() {
           </Pressable>
         )}
         <InputQueue
+          key={id}
           sessionId={id}
           refresh={composer.queueRevision}
           pending={promptPreviews.filter((item) => item.queuedPreview)}
