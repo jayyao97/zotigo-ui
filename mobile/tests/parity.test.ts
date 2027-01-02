@@ -351,3 +351,16 @@ test("switching hosts aborts the native video upload without replaying it", asyn
   await assert.rejects(sent, /aborted/);
   assert.equal(calls, 1);
 });
+
+test("pausing is distinct from approval and invalid queue flags are rejected", async () => {
+  const row = { id: "q", state: "queued", editable: true, revision: 1 };
+  let data: unknown = { id: "s", state: "pausing", working: true };
+  const client = new DaemonClient(host, async () => Response.json({ code: "ok", data }));
+  assert.equal((await client.session("s")).state, "pausing");
+  data = { items: [{ ...row, image_editing_supported: "true" }] };
+  assert.equal((await client.queuedInputs("s"))?.[0].image_editing_supported, false);
+  for (const invalid of [{ revision: 1.5 }, { revision: -1 }, { cancellable: "false" }]) {
+    data = { items: [{ ...row, ...invalid }] };
+    await assert.rejects(client.queuedInputs("s"), /Invalid input queue/);
+  }
+});

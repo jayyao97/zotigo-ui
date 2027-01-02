@@ -1,3 +1,4 @@
+import { parseQueueFields } from "@zotigo/shared/inputQueue";
 import { parseIndex } from "@zotigo/shared/attention";
 import type { MainQuery, MainRuntime, MainSettingsChange } from "@zotigo/shared/mainAgent";
 import { parseMainOverview, parseMainSettings, parseHandoffPreview } from "@zotigo/shared/mainAgentWire";
@@ -285,21 +286,12 @@ export class DaemonClient {
         undefined,
         signal,
       );
-      if (
-        !Array.isArray(data.items) ||
-        data.items.some(
-          (item) =>
-            !item ||
-            typeof item.id !== "string" ||
-            (item.text !== undefined && typeof item.text !== "string") ||
-            !["queued", "paused", "sending"].includes(item.state) ||
-            !Number.isInteger(item.revision) ||
-            typeof item.editable !== "boolean" ||
-            (item.cancellable !== undefined && typeof item.cancellable !== "boolean"),
-        )
-      )
-        throw new Error("Invalid input queue.");
-      return data.items;
+      if (!Array.isArray(data.items)) throw new Error("Invalid input queue.");
+      return data.items.map((item) => {
+        if (!item || typeof item.id !== "string" || (item.text !== undefined && typeof item.text !== "string"))
+          throw new Error("Invalid input queue.");
+        return { ...item, ...parseQueueFields(item) };
+      });
     } catch (e) {
       if (e instanceof ApiError && [404, 405].includes(e.status)) return null;
       throw e;
