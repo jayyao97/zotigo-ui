@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { withConnection } from "../backend/hosts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -64,3 +65,25 @@ function temporaryDirectory(): string {
   directories.push(directory);
   return directory;
 }
+
+test("remote selection skips identical saves but retries a failed write", (t) => {
+  const dir = temporaryDirectory();
+  initializePreferencesStore(dir);
+  const selection = { projectId: "p", workspaceId: "w", sessionId: "s" };
+  const host = { id: "remote", name: "Test", baseUrl: "https://example.test", token: "" };
+  const writes = t.mock.method(fs, "renameSync");
+  withConnection(host, () => {
+    setCatalogSelection(selection);
+    setCatalogSelection({ ...selection });
+    assert.equal(writes.mock.callCount(), 1);
+    writes.mock.mockImplementationOnce(() => { throw new Error("disk full"); });
+    const changed = { ...selection, sessionId: "other" };
+    assert.throws(() => setCatalogSelection(changed), /disk full/);
+    assert.deepEqual(getCatalogSelection(), selection);
+    setCatalogSelection(changed);
+    closePreferencesStore();
+    initializePreferencesStore(dir);
+    assert.deepEqual(getCatalogSelection(), changed);
+  });
+  assert.equal(getCatalogSelection().sessionId, null);
+});

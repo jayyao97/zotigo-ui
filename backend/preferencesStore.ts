@@ -48,14 +48,16 @@ export function getCatalogSelection(): CatalogSelection {
 
 export function setCatalogSelection(selection: CatalogSelection): void {
   const hostId = currentHost()?.id;
-  if (hostId && hostId !== "local") { preferences.hostSelections ??= {}; preferences.hostSelections[hostId] = { ...selection }; savePreferences(); return; }
-  if (
-    preferences.selection.projectId === selection.projectId
-    && preferences.selection.workspaceId === selection.workspaceId
-    && preferences.selection.sessionId === selection.sessionId
-  ) return;
-  preferences.selection = { ...selection };
-  savePreferences();
+  const remote = hostId && hostId !== "local";
+  const current = remote ? preferences.hostSelections?.[hostId] : preferences.selection;
+  if (current && current.projectId === selection.projectId && current.workspaceId === selection.workspaceId
+    && current.sessionId === selection.sessionId) return;
+
+  const next = remote
+    ? { ...preferences, hostSelections: { ...preferences.hostSelections, [hostId]: { ...selection } } }
+    : { ...preferences, selection: { ...selection } };
+  savePreferences(next);
+  preferences = next;
 }
 
 export function getCatalogOrder(scope: string): string[] {
@@ -92,10 +94,10 @@ function loadPreferences(filePath: string): Preferences {
   }
 }
 
-function savePreferences(): void {
+function savePreferences(next = preferences): void {
   if (!preferencesPath) throw new Error("preferences store is not initialized");
   const temporaryPath = `${preferencesPath}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(preferences, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(temporaryPath, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(temporaryPath, preferencesPath);
 }
 
