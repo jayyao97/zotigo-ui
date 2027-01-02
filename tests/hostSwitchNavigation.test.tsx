@@ -2353,3 +2353,30 @@ test("a legacy task with an unbroken goal keeps its full text in the scrollable 
     assert.ok(instructions.querySelector("br"));
   } finally { await act(async () => root.unmount()); restore(); }
 });
+
+test("a pausing turn keeps the stop control visible and rejects repeated stops", async () => {
+  const restore = installDom();
+  const id = "already-stopping";
+  const now = new Date().toISOString();
+  const { api } = hostClient(false, { ...emptyState, selectedConversationId: id,
+    conversations: [{ id, title: "Stopping", project_id: null, workspace_id: null, created_at: now, updated_at: now }],
+    bindings: [{ conversation_id: id, daemon_session_id: id, created_at: now }],
+  });
+  api.getSession = async () => ({ id, state: "pausing", live: true, working: true, created_at: now });
+  api.listSessionItems = async () => ({
+    items: [{ id: "start", sequence: 1, type: "turn_started", turn: { id: "turn-1" }, created_at: now }],
+    next_cursor: "", prev_cursor: "", has_more: false,
+  });
+  api.listQueuedInputs = async () => [];
+  api.subscribeSessionEvents = async () => {};
+  const root = await mountHostShell(api);
+  try {
+    await flush();
+    const stop = document.querySelector<HTMLButtonElement>('button[aria-label="Stop requested"]');
+    assert.ok(stop);
+    assert.equal(stop.disabled, true);
+  } finally {
+    await act(async () => root.unmount());
+    restore();
+  }
+});

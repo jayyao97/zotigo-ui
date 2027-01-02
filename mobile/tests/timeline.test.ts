@@ -884,3 +884,99 @@ test("a profile change and a completed handoff both supersede an older session r
     await running;
   }
 });
+
+test("a new turn supersedes a delayed pausing snapshot of the previous turn", async () => {
+  const stream = streamBody();
+  let release: (() => void) | undefined;
+  let state = "running";
+  const client = new DaemonClient(connection, async url => {
+    if (url.includes("/items?")) return json(page([item(10, "turn_started")]));
+    if (url.includes("/events?")) return stream.response();
+    const snapshot = { ...session, state };
+    if (state === "pausing") await new Promise<void>(resolve => { release = resolve; });
+    return json(snapshot);
+  });
+  const timeline = new Timeline(client, "s");
+  const running = timeline.start();
+  try {
+    await waitFor(timeline, s => s.status === "connected");
+    state = "pausing";
+    const pending = timeline.refreshSession();
+    state = "paused";
+    timeline.accept({ type: "item", item: item(11, "turn_interrupted") });
+    state = "running";
+    timeline.accept({ type: "item", item: item(12, "turn_started") });
+    release!();
+    await pending;
+    await waitFor(timeline, s => s.session?.state === "running");
+  } finally {
+    release?.();
+    timeline.stop();
+    await running;
+  }
+});
+
+test("replaying many turns coalesces detail reads and ignores an obsolete error", async () => {
+  const stream = streamBody();
+  let rejectRead: ((error: Error) => void) | undefined;
+  let replaying = false;
+  let reads = 0;
+  const client = new DaemonClient(connection, async url => {
+    if (url.includes("/items?")) return json(page([item(10)]));
+    if (url.includes("/events?")) return stream.response();
+    if (!replaying) return json(session);
+    reads++;
+    if (reads === 1) await new Promise<void>((_, reject) => { rejectRead = reject; });
+    return json({ ...session, model: "read-" + reads });
+  });
+  const timeline = new Timeline(client, "s");
+  const running = timeline.start();
+  try {
+    await waitFor(timeline, s => s.status === "connected");
+    replaying = true;
+    for (let i = 11; i <= 50; i++)
+      timeline.accept({ type: "item", item: item(i, i % 2 ? "turn_started" : "turn_completed") });
+    assert.equal(reads, 1);
+    rejectRead!(new Error("obsolete request"));
+    await waitFor(timeline, s => s.session?.model === "read-2");
+    assert.equal(reads, 2);
+    assert.equal(timeline.snapshot().error, "");
+  } finally {
+    rejectRead?.(new Error("stopped"));
+    timeline.stop();
+    await running;
+  }
+});
+
+test("a successful reconnect supersedes errors from an earlier session read", async () => {
+  const first = streamBody(), second = streamBody();
+  let streams = 0;
+  let delayNextRead = false;
+  let rejectRead: ((error: Error) => void) | undefined;
+  const client = new DaemonClient(connection, async url => {
+    if (url.includes("/items?")) return json(page([item(10)]));
+    if (url.includes("/events?")) return ++streams === 1 ? first.response() : second.response();
+    if (delayNextRead) {
+      delayNextRead = false;
+      await new Promise<void>((_, reject) => { rejectRead = reject; });
+    }
+    return json(session);
+  });
+  const timeline = new Timeline(client, "s");
+  const running = timeline.start();
+  try {
+    await waitFor(timeline, s => s.status === "connected");
+    delayNextRead = true;
+    const pending = timeline.refreshSession();
+    first.close();
+    await waitFor(timeline, s => s.status === "connected" && streams === 2);
+    rejectRead!(new Error("obsolete timeout"));
+    await pending;
+    assert.equal(timeline.snapshot().error, "");
+  } finally {
+    rejectRead?.(new Error("stopped"));
+    timeline.stop();
+    second.close();
+    await running;
+  }
+});

@@ -661,6 +661,7 @@ export const zhCN: Record<MessageKey, Message> = {
   "state.created": "已创建",
   "state.starting": "正在启动",
   "state.running": "运行中",
+  "state.pausing": "正在停止",
   "state.paused": "已暂停",
   "state.ended": "已结束",
   "state.failed": "失败",
@@ -1940,7 +1941,6 @@ export const zhCN: Record<MessageKey, Message> = {
   "repositories.importedSnapshotHelp": "这是来源迁移时保留的分支快照，包含未推送分支。原目录中后续产生的提交不会自动同步。",
   "repositories.useDefault": "使用默认分支",
   "models.conflict": "若配置已在其他地方修改，请重新加载后再保存。当前草稿已保留。",
-  "contextUsageBadge.used": "% 已使用",
   "conversationTimeline.questionExpired": "问题已过期",
   "mobileUi.archiveTitle": "归档这个对话？",
   "mobileUi.manageDevices": "管理设备",
@@ -1997,7 +1997,6 @@ export const zhCN: Record<MessageKey, Message> = {
   "mobileUi.goToPath": "前往路径",
   "mobileUi.unsaved": "未保存",
   "mobileUi.manageWorkspace": "管理工作区",
-  "mobileUi.lastKnownUsage": "上次已知用量",
   "mobileUi.deviceUnreachable": "{name} 没有响应。请确认它已开机，并且当前网络可以访问。",
   "mobileUi.usageChartHint": "点击某一天或某一周，下方明细会切换到该时段；再次点击取消。左右滑动查看更早的月份。"
 };

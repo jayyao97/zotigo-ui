@@ -2,6 +2,7 @@ import { isCodexActivity } from "./codexActivity";
 import { isDelegation, managedSubagents } from "./subagentRounds";
 import { isCompletionTriggerCall } from "./completionTriggerDisplay";
 import { t } from "./i18n/index";
+import { isActiveSessionState } from "./zotigod";
 import type { CommandImageMetadata, DisplayDelta, DisplayItem, DisplaySubagent, DisplayToolCall, DisplayToolResult, SessionCommandResponse, SessionState, ZotigoSession } from "./zotigod";
 import type { DaemonSessionBinding } from "./clientTypes";
 
@@ -53,7 +54,7 @@ export type ReasoningDisplayGroup =
 const toolProgressPreviewLimit = 16 * 1024;
 
 export function sessionAllowsActiveTurn(state: SessionState | undefined): boolean {
-  return state === undefined || state === "starting" || state === "running" || state === "paused";
+  return state === undefined || isActiveSessionState(state);
 }
 
 export function authoritativeSessionItems(

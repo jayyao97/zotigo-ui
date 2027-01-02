@@ -661,6 +661,7 @@ export const en = {
   "state.created": "created",
   "state.starting": "starting",
   "state.running": "running",
+  "state.pausing": "stopping",
   "state.paused": "paused",
   "state.ended": "ended",
   "state.failed": "failed",
@@ -1941,7 +1942,6 @@ export const en = {
   "repositories.importedSnapshotHelp": "Saved when this source was migrated, including unpublished branches. Later commits in the original checkout are not synchronized automatically.",
   "repositories.useDefault": "Use default branch",
   "models.conflict": "If the configuration changed elsewhere, reload before saving. Your draft has been kept.",
-  "contextUsageBadge.used": "% used",
   "conversationTimeline.questionExpired": "Question expired",
   "mobileUi.archiveTitle": "Archive this conversation?",
   "mobileUi.manageDevices": "Manage devices",
@@ -1998,7 +1998,6 @@ export const en = {
   "mobileUi.goToPath": "Go to path",
   "mobileUi.unsaved": "Unsaved",
   "mobileUi.manageWorkspace": "Manage workspace",
-  "mobileUi.lastKnownUsage": "last known usage",
   "mobileUi.deviceUnreachable": "{name} did not respond. Check that it is on and reachable from this network.",
   "mobileUi.usageChartHint": "Tap a day or week to show its details below; tap it again to clear. Scroll sideways for earlier months."
 } as const;

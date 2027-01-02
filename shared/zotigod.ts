@@ -1,4 +1,10 @@
-export type SessionState = "created" | "starting" | "running" | "paused" | "offline" | "ended" | "failed";
+const activeSessionStates = ["starting", "running", "pausing", "paused"] as const;
+export type ActiveSessionState = typeof activeSessionStates[number];
+export type SessionState = ActiveSessionState | "created" | "offline" | "ended" | "failed";
+
+export function isActiveSessionState(value: unknown): value is ActiveSessionState {
+  return activeSessionStates.some(state => state === value);
+}
 
 export type ApprovalPolicy = "manual" | "auto" | "bypass_permissions";
 
@@ -322,8 +328,6 @@ export interface DisplayDelta {
   tool_name?: string;
   subagent?: DisplaySubagent;
 }
-
-export type ActiveSessionState = "starting" | "running" | "pausing" | "paused";
 
 export type SessionDisplayEvent =
   | { type: "activity"; revision: number; catalog_revision?: number; active: Record<string, ActiveSessionState> }

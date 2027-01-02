@@ -908,7 +908,7 @@ function ConversationContent() {
                   filled
                   icon={Square}
                   label={t("mobile.stopResponse")}
-                  disabled={busy || !state.session?.live}
+                  disabled={busy || !state.session?.live || state.session.state === "pausing"}
                   onPress={() => void run(() => client.pause(id, turn))}
                 />
               ) : (

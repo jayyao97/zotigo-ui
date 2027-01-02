@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { parseSession, parseSessionListResponse } from "../backend/daemon/sessionParsers";
+import { parseSessionEventFrame } from "../backend/daemon/eventStream";
+import { sessionAllowsActiveTurn } from "../shared/sessionDisplay";
 import http from "node:http";
 import { after, before, test } from "node:test";
 
@@ -173,7 +176,7 @@ before(async () => {
     if (request.method === "GET" && (request.url === "/catalog/sessions" || request.url === "/catalog/sessions?sync_codex=true")) {
       return writeOK(response, {
         sessions: [{
-          runtime: { ...session(), context_usage: { status: "unavailable" } },
+          runtime: { ...session(), state: "pausing", working: true, context_usage: { status: "unavailable" } },
           organization: organization(),
           availability: "ready",
         }],
@@ -453,6 +456,20 @@ test("fork sends a stable request ID and optional exact boundary and parses line
   assert.deepEqual(requests.at(-1), { method: "POST", url: "/sessions/session-1/fork", body: { request_id: "request-1", through_turn_id: "turn-2" } });
   await forkSession("session-1", "request-2");
   assert.deepEqual(requests.at(-1)?.body, { request_id: "request-2" });
+});
+
+test("a stopping turn stays active in session details, lists, catalog and activity events", async () => {
+  const stopping = { ...session(), state: "pausing", working: true };
+  const detail = parseSession(stopping, "detail");
+  assert.equal(detail.state, "pausing");
+  assert.ok(detail.working && sessionAllowsActiveTurn(detail.state));
+  const page = parseSessionListResponse({ sessions: [stopping, codexSession()] });
+  assert.deepEqual(page.sessions.map(row => row.state), ["pausing", "created"]);
+  const active = { [detail.id]: detail.state };
+  const event = parseSessionEventFrame({ event: "activity", id: "", data: [JSON.stringify({ revision: 1, active })] });
+  assert.deepEqual(event, { type: "activity", revision: 1, active });
+  assert.equal((await listCatalogSessions())[0].runtime?.state, detail.state);
+  assert.throws(() => parseSession({ ...stopping, state: "invalid" }, "detail"), /not supported/);
 });
 
 function session() {

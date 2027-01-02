@@ -1,7 +1,7 @@
-import type { SessionReadState, AgentKind, ApprovalPolicy, ChangeApprovalPolicyResponse, ChangeProfileResponse, SessionCommandResponse, SessionListResponse, SessionState, TitleSuggestionResponse, ZotigoSession } from "../../shared/zotigod";
+import { isActiveSessionState } from "../../shared/zotigod";
+import type { SessionReadState, AgentKind, ApprovalPolicy, ChangeApprovalPolicyResponse, ChangeProfileResponse, SessionCommandResponse, SessionListResponse, TitleSuggestionResponse, ZotigoSession } from "../../shared/zotigod";
 import { expectRecord, expectNumber, expectString, expectOptionalNumber, expectOptionalString, expectOptionalBoolean, parseOptionalArray } from "./validation";
 
-const sessionStates = new Set<SessionState>(["created", "starting", "running", "paused", "offline", "ended", "failed"]);
 const approvalPolicies = new Set<ApprovalPolicy>(["manual", "auto", "bypass_permissions"]);
 
 export function parseSessionListResponse(value: unknown): SessionListResponse {
@@ -28,7 +28,7 @@ export function parseSession(value: unknown, context: string): ZotigoSession {
   const record = expectRecord(value, context);
   const state = expectString(record.state, `${context} state`);
   const fork = record.forked_from === undefined ? undefined : expectRecord(record.forked_from, `${context} forked_from`);
-  if (!isSessionState(state)) {
+  if (!isActiveSessionState(state) && state !== "created" && state !== "offline" && state !== "ended" && state !== "failed") {
     throw new Error(`${context} state is not supported: ${state}`);
   }
   const approvalPolicy = expectString(record.approval_policy, `${context} approval_policy`);
@@ -161,10 +161,6 @@ export function parseCommandImageMetadata(value: unknown, context: string) {
     width: expectOptionalNumber(record.width, `${context} width`),
     height: expectOptionalNumber(record.height, `${context} height`),
   };
-}
-
-function isSessionState(value: string): value is SessionState {
-  return sessionStates.has(value as SessionState);
 }
 
 function isApprovalPolicy(value: string): value is ApprovalPolicy {

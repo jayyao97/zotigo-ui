@@ -58,6 +58,7 @@ export class Timeline {
   private sessionRead = 0;
   private publishedRead = 0;
   private refreshing?: number;
+  private refreshQueued = false;
   private usageRevision = 0;
   constructor(
     readonly client: DaemonClient,
@@ -374,7 +375,10 @@ export class Timeline {
           "approval_decision",
         ].includes(event.item.type)
       )
-        void this.refreshSession({ force: event.item.type === "profile_changed" }).catch((error) => {
+        void this.refreshSession({
+          force: event.item.type === "profile_changed",
+          afterCurrent: newer && event.item.type !== "approval_decision",
+        }).catch((error) => {
           if (this.controller && !this.controller.signal.aborted)
             this.publish({
               error:
@@ -448,25 +452,33 @@ export class Timeline {
       this.publish({ session: { ...this.state.session, read_state: state } });
     return state;
   }
-  async refreshSession({ force = false } = {}) {
-    if (this.refreshing && !force) return;
-    const read = ++this.sessionRead;
-    this.refreshing = read;
-    const controller = this.controller;
-    const usageRevision = this.usageRevision;
-    try {
-      const session = await this.client.session(this.id);
-      if (
-        controller === this.controller &&
-        !controller?.signal.aborted &&
-        !this.client.signal.aborted
-      )
-        this.publishSession(read, usageRevision === this.usageRevision
-          ? session
-          : { ...session, context_usage: this.state.session?.context_usage });
-    } finally {
-      if (this.refreshing === read) this.refreshing = undefined;
+  async refreshSession({ force = false, afterCurrent = false } = {}) {
+    if (this.refreshing && !force) {
+      // Coalesce replayed turn boundaries into one read after the current one.
+      if (afterCurrent) this.refreshQueued = true;
+      return;
     }
+    const controller = this.controller;
+    const active = () => controller === this.controller && !controller?.signal.aborted && !this.client.signal.aborted;
+    do {
+      const read = ++this.sessionRead;
+      this.refreshing = read;
+      this.refreshQueued = false;
+      const usageRevision = this.usageRevision;
+      try {
+        const session = await this.client.session(this.id);
+        if (this.refreshing !== read || !active()) return;
+        if (!this.refreshQueued)
+          this.publishSession(read, usageRevision === this.usageRevision
+            ? session
+            : { ...session, context_usage: this.state.session?.context_usage });
+      } catch (error) {
+        if (this.refreshing !== read || !active()) return;
+        if (!this.refreshQueued && read >= this.publishedRead) throw error;
+      } finally {
+        if (this.refreshing === read) this.refreshing = undefined;
+      }
+    } while (this.refreshQueued && active());
   }
   pending() {
     return pendingHumanRequestIDs(this.state.items, this.state.session?.state);

@@ -1,4 +1,5 @@
 import { fetchDaemon } from "../daemonHttp";
+import { isActiveSessionState } from "../../shared/zotigod";
 import type { DisplayDelta, SessionDisplayEvent } from "../../shared/zotigod";
 import { expectRecord, expectString, expectOptionalString } from "./validation";
 import { ZotigodRequestError, UnsupportedSessionEventsError, getDaemonConfig } from "./http";
@@ -100,7 +101,7 @@ export function parseSessionEventFrame(frame: SseFrame): SessionDisplayEvent | n
     const revision = snapshot.revision;
     if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid activity revision");
     const active = Object.entries(expectRecord(snapshot.active, "active sessions")).map(([id, state]) => {
-      if (state !== "starting" && state !== "running" && state !== "paused" && state !== "pausing") throw new Error("Invalid active session state");
+      if (!isActiveSessionState(state)) throw new Error("Invalid active session state");
       return [id, state] as const;
     });
     // Newer daemons advance catalog_revision when they change the session list themselves.

@@ -171,7 +171,7 @@ export const SessionTimeline = memo(function SessionTimeline({
     return {turnActions: turns, latestResponse: undefined};
   }, [orderedItems, sessionId]);
   const recordedActiveTurn = latestActiveTurn(items);
-  const activeTurn = itemsAuthoritative && (session?.state === "starting" || session?.state === "running")
+  const activeTurn = itemsAuthoritative && (session?.state === "starting" || session?.state === "running" || session?.state === "pausing")
     ? recordedActiveTurn
     : null;
   const openTurn = itemsAuthoritative && session && sessionAllowsActiveTurn(session.state) ? recordedActiveTurn : null;

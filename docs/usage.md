@@ -391,6 +391,8 @@ the preview shows up to 131,072 characters.
 - The composer sends in one of two modes: **steering** adds the message to the
   running turn, **queue** sends it after the turn finishes. ⌘Enter / Ctrl+Enter
   uses the other mode; the default is set in **Settings → General**.
+- While a turn is stopping, the Stop button is disabled to prevent duplicate
+  requests. You can stop the next turn once it starts.
 - Tool calls, approvals, subagents, Markdown, Mermaid diagrams and images are
   rendered inline. Approval requests can be approved, or denied with an optional
   reason. Each session has its own approval mode (Manual, Auto or Full access).

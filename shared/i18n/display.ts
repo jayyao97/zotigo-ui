@@ -2,7 +2,7 @@ import { t, type MessageKey } from "./index";
 
 const states: Record<string, MessageKey> = {
   created: "state.created", starting: "state.starting", running: "state.running",
-  paused: "state.paused", ended: "state.ended", failed: "state.failed",
+  pausing: "state.pausing", paused: "state.paused", ended: "state.ended", failed: "state.failed",
   offline: "state.offline", idle: "state.idle", ready: "state.ready",
   error: "state.error", pending: "state.pending", preparing: "state.preparing",
   archived: "state.archived", connected: "state.connected", connecting: "state.connecting",

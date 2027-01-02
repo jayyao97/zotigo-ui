@@ -1225,8 +1225,9 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
   const runtimeOccupied = selectedSession?.error_code === "runtime_occupied";
   const attachmentsBlocked = composerAttachments.some(file => file.upload?.state === "uploading" || file.upload?.state === "failed");
   const canSubmitSelectedPrompt = Boolean(selectedConversation && !runtimeOccupied && !switching && !isBusy && !attachmentsBlocked && hasComposerDraft);
+  const stopping = selectedSession?.state === "pausing" || pauseRequestedTurnId === selectedActiveTurnId;
   const showStopControl = Boolean(
-    selectedSession?.state === "running" && selectedActiveTurnId && !hasComposerDraft && !isBusy,
+    (selectedSession?.state === "running" || selectedSession?.state === "pausing") && selectedActiveTurnId && !hasComposerDraft && !isBusy,
   );
   sessionItemsRef.current = sessionItems;
   selectedSessionIdRef.current = selectedBinding?.daemon_session_id ?? null;
@@ -4345,7 +4346,7 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
             {updates>0&&<button className="desk-progress" onClick={()=>{closeSearchWindow();requestAnimationFrame(()=>scrollConversationToBottom())}}>{t("desk.new",{count:updates})} ↓</button>}
             <PendingInteractionNotice items={actionableSessionItems} sessionState={selectedSession?.state} onOpen={(id) => {
               closeSearchWindow();
-              stickToBottomRef.current = false;
+              setStickToBottom(false);
               requestAnimationFrame(() => {
                 const card = document.getElementById(`interaction-${id}`);
                 card?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -4470,8 +4471,8 @@ export default function App({ onConfigureModels, onOpenSettings, onOpenUsage, on
                     <button
                       type="button"
                       className="send-button stop"
-                      aria-label={pauseRequestedTurnId === selectedActiveTurnId ? t("app.stopRequested") : t("app.stopRunningTurn")}
-                      disabled={pauseRequestedTurnId === selectedActiveTurnId}
+                      aria-label={stopping ? t("app.stopRequested") : t("app.stopRunningTurn")}
+                      disabled={stopping}
                       onClick={() => void requestStopSelectedTurn()}
                     >
                       <Square size={12} strokeWidth={2.2} fill="currentColor" />
