@@ -289,7 +289,6 @@ export function incoming(items: DisplayItem[], after: number) {
 export function localKey(scope: string) {
   return "zotigo:attention:v1:" + encodeURIComponent(scope);
 }
-export type Agenda = ReturnType<typeof inbox>;
 export type Filter = "recent" | "unread" | "due" | "later";
 export const filters = ["recent", "unread", "due", "later"] as const;
 export function caption(e: Entry) {
